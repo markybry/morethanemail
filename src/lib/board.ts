@@ -199,7 +199,7 @@ export async function loadWorkspace(
       },
     },
   });
-  // Finished cards stay on show until archived; then they're only in the List.
+  // Finished cards stay on show until archived; then they're only in Summary.
   const lanes = ws.lanes.map((l) => ({ ...l, shown: l.finished ? l.placements.filter((p) => !p.archivedAt) : l.placements }));
   const placedIds = new Set(ws.lanes.flatMap((l) => l.placements.map((p) => p.email.threadId)));
   const emails: Record<string, BoardEmail> = {};

@@ -33,7 +33,7 @@ function Frame({ user, children }: { user: User; children: React.ReactNode }) {
   return (
     <div className="flex h-full flex-col md:flex-row">
       <header className="felt flex shrink-0 items-center gap-2 px-3 py-2 text-side-strong md:hidden">
-        <button onClick={() => setMenuOpen(true)} className="rounded-lg px-2 py-1 text-xl" aria-label="Open menu">
+        <button onClick={() => setMenuOpen(true)} className="btn btn-icon btn-side px-2 py-1 text-xl" aria-label="Open menu">
           ☰
         </button>
         <Logo size={24} className="shrink-0" />

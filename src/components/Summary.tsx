@@ -7,7 +7,7 @@ import { nextAction } from "@/lib/cards";
 import { isOverdue, senderName, timeAgo } from "@/lib/format";
 import { byDue, TaskLine, useOffBoardCards, type OnBoard, type TaskRow } from "./TasksView";
 
-// The top of the List, seen through the open label (All shows everything): one
+// The top of the Summary tab, seen through the open label (All shows everything): one
 // next action per card, new replies, cards stuck too long, and what you opened
 // lately. The numbers jump to their section, here or in the list below.
 export function Summary({
@@ -96,7 +96,7 @@ export function Summary({
           {onlyOverdue && (
             <p className="mb-2 text-xs text-muted">
               Only the {overdue} overdue.{" "}
-              <button onClick={() => setOnlyOverdue(false)} className="font-semibold text-terracotta hover:underline">
+              <button onClick={() => setOnlyOverdue(false)} className="btn">
                 Show all
               </button>
             </p>

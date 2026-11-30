@@ -268,14 +268,14 @@ export function CalendarBoard({
               </p>
             </div>
             <div className="ml-auto flex flex-wrap items-center gap-1.5">
-              <div role="group" aria-label="Calendar view" className="inline-flex rounded-full bg-oat p-0.5">
+              <div role="group" aria-label="Calendar view" className="inline-flex gap-0.5 rounded-full border border-line-strong bg-oat p-0.5">
                 {(["month", "week", "day"] as const).map((v) => (
                   <button
                     key={v}
                     onClick={() => setView(v)}
                     aria-pressed={view === v}
                     className={`rounded-full px-3 py-0.5 text-sm font-semibold capitalize transition ${
-                      view === v ? "bg-cream text-walnut shadow-sm" : "text-muted hover:text-bark"
+                      view === v ? "bg-cream text-walnut shadow-sm ring-1 ring-line-strong" : "bg-row text-bark hover:text-terracotta"
                     }`}
                   >
                     {v}
@@ -422,7 +422,7 @@ function AddButton({ day, onAdd }: { day: Date; onAdd: () => void }) {
   return (
     <button
       onClick={onAdd}
-      className="rounded-full px-1.5 text-sm leading-none font-bold text-muted opacity-0 transition group-hover/day:opacity-100 hover:bg-oat hover:text-terracotta focus:opacity-100 max-md:opacity-100"
+      className="btn btn-icon opacity-0 group-hover/day:opacity-100 focus:opacity-100 max-md:opacity-100"
       aria-label={`New card due ${day.toLocaleDateString([], { dateStyle: "full" })}`}
       title="New card due this day"
     >
@@ -462,12 +462,12 @@ function MonthCell({ day, items, mail, isToday, outside, onOpen, onOpenMail, onA
         <MailChip key={e.threadId} email={e} onOpen={onOpenMail} />
       ))}
       {total > shownItems.length + shownMail.length && (
-        <button onClick={() => setAll(true)} className="px-1 text-left text-[0.6875rem] font-semibold text-muted hover:text-terracotta">
+        <button onClick={() => setAll(true)} className="btn text-[0.6875rem]">
           +{total - shownItems.length - shownMail.length} more
         </button>
       )}
       {all && total > SHOWN_PER_DAY && (
-        <button onClick={() => setAll(false)} className="px-1 text-left text-[0.6875rem] font-semibold text-muted hover:text-terracotta">
+        <button onClick={() => setAll(false)} className="btn text-[0.6875rem]">
           Show fewer
         </button>
       )}
@@ -520,7 +520,7 @@ function DayView({ day, items, mail, isToday, onOpen, onOpenMail, onAdd }: DayPr
         <div className="mb-2 flex items-center gap-2">
           <h3 className="text-sm font-semibold text-terracotta">Due {isToday ? "today" : "this day"}</h3>
           <span className="text-xs text-muted">{items.length}</span>
-          <button onClick={onAdd} className="ml-auto text-xs font-semibold text-muted hover:text-terracotta">
+          <button onClick={onAdd} className="btn ml-auto">
             + Add
           </button>
         </div>
@@ -658,7 +658,7 @@ function MailChip({ email, onOpen, roomy }: { email: BoardEmail; onOpen: (e: Boa
   return (
     <button
       onClick={() => onOpen(email)}
-      className={`block w-full rounded-lg border border-dashed border-line bg-cream/70 text-left transition hover:border-solid hover:border-info-ink/40 hover:bg-cream ${
+      className={`block w-full rounded-lg border border-dashed border-info-ink/30 bg-info-bg/50 text-left transition hover:border-solid hover:border-info-ink/40 hover:bg-info-bg ${
         roomy ? "px-3 py-2" : "px-1.5 py-0.5"
       } ${email.unread ? "font-semibold" : ""}`}
       title={`${senderName(latest.from)}: ${email.subject}`}

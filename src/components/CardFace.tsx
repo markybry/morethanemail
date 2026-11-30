@@ -18,7 +18,7 @@ export const CardBoardContext = createContext<{
   statusOf: (threadId: string) => string | null;
   moveTo: (threadId: string, statusId: string | null) => void;
   canFile: (threadId: string) => boolean;
-  file: (threadId: string) => void; // filed in the List: just information
+  file: (threadId: string) => void; // filed in Summary: just information
   label: (threadId: string) => void; // add a label, without filing
   remove: (threadId: string) => void; // to Gmail's Trash
 } | null>(null);

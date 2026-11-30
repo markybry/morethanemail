@@ -44,7 +44,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
             </a>
           )}
           {googleEnabled && (
-            <a href="/api/auth/google?reconnect=1" className="block text-center text-xs text-muted hover:text-terracotta hover:underline">
+            <a href="/api/auth/google?reconnect=1" className="btn w-full">
               Google access stopped working? Reconnect it
             </a>
           )}

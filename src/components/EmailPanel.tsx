@@ -86,7 +86,7 @@ export function EmailPanel(p: Props) {
               <span>{senderName(latest.from)}</span>
               {emailCount > 1 && <span>· {emailCount} emails</span>}
               {emailCount === 1 && !email.local && (
-                <a href={gmailLink(email.threadId)} target="_blank" rel="noreferrer" className="hover:text-terracotta">
+                <a href={gmailLink(email.threadId)} target="_blank" rel="noreferrer" className="btn">
                   Open in Gmail ↗
                 </a>
               )}
@@ -203,13 +203,13 @@ function AddToCard({ email, choices, onAdd }: { email: BoardEmail; choices: Card
   if (!open)
     return (
       <div className="px-5 pt-3">
-        <button onClick={() => setOpen(true)} className="text-sm font-semibold text-terracotta hover:underline">
+        <button onClick={() => setOpen(true)} className="btn">
           ⊕ Add to another card…
         </button>
       </div>
     );
   return (
-    <Section title="Add to a card" action={<button onClick={() => setOpen(false)} className="text-xs text-muted hover:text-bark">Cancel</button>}>
+    <Section title="Add to a card" action={<button onClick={() => setOpen(false)} className="btn">Cancel</button>}>
       <p className="mb-2 text-xs text-muted">This card&apos;s email, notes and next actions move into the card you pick, and it gets that card&apos;s labels.</p>
       <input
         autoFocus
@@ -276,7 +276,7 @@ function Emails({
       ) : (
         <div className="space-y-2">
           {threads.map((t) => (
-            <div key={t.threadId} className="rounded-lg border border-line">
+            <div key={t.threadId} className="box rounded-lg border border-line">
               <div className="flex items-baseline gap-2 px-3 py-2 text-sm">
                 <button onClick={() => toggle(t.threadId)} className="min-w-0 flex-1 text-left" aria-expanded={open.has(t.threadId)}>
                   <span className="mr-1 text-muted">{open.has(t.threadId) ? "▾" : "▸"}</span>
@@ -286,7 +286,7 @@ function Emails({
                     {t.newReply && <span className="text-accent-ink"> · new reply</span>}
                   </span>
                 </button>
-                <a href={gmailLink(t.threadId)} target="_blank" rel="noreferrer" className="shrink-0 text-xs text-muted hover:text-terracotta">
+                <a href={gmailLink(t.threadId)} target="_blank" rel="noreferrer" className="btn shrink-0">
                   Gmail ↗
                 </a>
                 {t.threadId !== email.threadId && (
@@ -326,7 +326,7 @@ function AddEmail({ onCard, onAdd }: { onCard: Set<string>; onAdd: (thread: Thre
 
   if (!open)
     return (
-      <button onClick={() => setOpen(true)} className="mt-2 text-sm font-semibold text-terracotta hover:underline">
+      <button onClick={() => setOpen(true)} className="btn mt-2">
         + Add an email to this card
       </button>
     );
@@ -354,7 +354,7 @@ function AddEmail({ onCard, onAdd }: { onCard: Set<string>; onAdd: (thread: Thre
         <button disabled={busy || !query.trim()} className="btn-press rounded-xl bg-oat px-3 text-sm font-semibold text-bark disabled:opacity-50">
           {busy ? "…" : "Search"}
         </button>
-        <button type="button" onClick={() => setOpen(false)} className="text-sm text-muted">
+        <button type="button" onClick={() => setOpen(false)} className="btn">
           Cancel
         </button>
       </form>
@@ -451,7 +451,7 @@ function Labels({
           <span
             key={id}
             className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-sm ${
-              id === here ? "border-terracotta/50 bg-accent-soft text-accent-ink" : "border-line bg-cream text-bark"
+              id === here ? "border-terracotta/50 bg-accent-soft text-accent-ink" : "border-line bg-row text-bark"
             }`}
           >
             <Link href={`/l/${encodeURIComponent(id)}?thread=${email.threadId}`} className="hover:underline">
@@ -460,7 +460,7 @@ function Labels({
             <button
               disabled={busy}
               onClick={() => run(() => setEmailLabels(email.threadId, [], [id]))}
-              className="text-muted hover:text-red-600 disabled:opacity-40"
+              className="btn btn-icon btn-danger"
               title={id === "INBOX" ? "Archive (remove from Inbox)" : "Remove this label in Gmail"}
             >
               <span className="glyph">✕</span>
@@ -505,7 +505,7 @@ function Labels({
                 </button>
                 <button
                   onClick={() => setQuery(`${l.name}/`)}
-                  className="shrink-0 px-2 py-1 text-xs font-semibold text-muted hover:text-terracotta"
+                  className="btn shrink-0"
                   title={`Make a new label inside ${l.name.split("/").join(" › ")}`}
                 >
                   + sub-label
@@ -526,7 +526,7 @@ function Labels({
       {ownName === null ? (
         <button
           onClick={() => setOwnName(email.subject.split("/").join("-").slice(0, 80))}
-          className="mt-2 text-sm font-semibold text-terracotta hover:underline"
+          className="btn mt-2"
           title="Create a new Gmail label for this card and look at it through that label"
         >
           ⇪ New label for this card
@@ -559,7 +559,7 @@ function Labels({
           <button disabled={busy || !ownName.trim()} className="btn-press rounded-xl bg-moss px-3 py-1 text-sm font-bold text-cream disabled:opacity-50">
             Create
           </button>
-          <button type="button" onClick={() => setOwnName(null)} className="text-sm text-muted">
+          <button type="button" onClick={() => setOwnName(null)} className="btn">
             Cancel
           </button>
         </form>
@@ -596,7 +596,7 @@ function Links({ email, onChange }: { email: BoardEmail; onChange: (e: BoardEmai
                 onChange({ ...email, links: email.links.filter((x) => x.id !== l.id) });
                 await deleteLink(l.id);
               }}
-              className="text-xs text-muted opacity-0 group-hover:opacity-100 hover:text-red-600 max-md:opacity-100"
+              className="btn btn-danger opacity-0 group-hover:opacity-100 max-md:opacity-100"
             >
               Remove
             </button>
@@ -671,7 +671,7 @@ function Notes({ email, onChange }: { email: BoardEmail; onChange: (e: BoardEmai
                   onChange({ ...email, notes: email.notes.filter((x) => x.id !== n.id) });
                   await deleteNote(n.id);
                 }}
-                className="ml-auto opacity-0 group-hover:opacity-100 hover:text-red-600"
+                className="btn btn-danger ml-auto opacity-0 group-hover:opacity-100"
               >
                 Delete
               </button>

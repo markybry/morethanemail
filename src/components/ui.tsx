@@ -60,9 +60,7 @@ export function ConfirmButton({
   return (
     <button
       onClick={() => (armed ? (setArmed(false), void onConfirm()) : setArmed(true))}
-      className={`rounded ${small ? "px-1 text-xs" : "px-2 py-1 text-sm"} ${
-        armed ? "bg-red-600 text-white" : "text-muted hover:bg-oat hover:text-red-600"
-      }`}
+      className={`btn btn-danger ${small ? "" : "px-2.5 py-1 text-sm"} ${armed ? "border-red-600! bg-red-600! text-white!" : ""}`}
     >
       {armed ? confirmLabel : [...label].length === 1 ? <span className="glyph">{label}</span> : label}
     </button>

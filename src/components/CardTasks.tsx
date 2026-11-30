@@ -186,7 +186,7 @@ export function TaskList(p: Props) {
 
       {done.length > 0 && (
         <div className="mt-2">
-          <button onClick={() => setShowDone((v) => !v)} className="text-xs text-muted hover:text-bark" aria-expanded={showDone}>
+          <button onClick={() => setShowDone((v) => !v)} className="btn" aria-expanded={showDone}>
             {showDone ? "▾" : "▸"} {done.length} done
           </button>
           {showDone && (
@@ -256,7 +256,7 @@ function SortableTask({
       {onMakeNext && (
         <button
           onClick={onMakeNext}
-          className="shrink-0 text-xs text-muted opacity-0 group-hover:opacity-100 hover:text-terracotta focus:opacity-100 max-md:opacity-100"
+          className="btn shrink-0 opacity-0 group-hover:opacity-100 focus:opacity-100 max-md:opacity-100"
           title="Move to the top: make this the next action"
         >
           ↑ Next
@@ -276,7 +276,7 @@ function RemoveButton({ onClick }: { onClick: () => void }) {
   return (
     <button
       onClick={onClick}
-      className="shrink-0 text-faint opacity-0 group-hover:opacity-100 hover:text-red-600 focus:opacity-100 max-md:opacity-100"
+      className="btn btn-icon btn-danger shrink-0 opacity-0 group-hover:opacity-100 focus:opacity-100 max-md:opacity-100"
       title="Delete task"
       aria-label="Delete task"
     >

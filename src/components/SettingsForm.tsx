@@ -77,7 +77,7 @@ function Appearance() {
     <Card title="Appearance">
       <div className="mb-4">
         <span className="text-sm font-semibold text-walnut">UI size</span>
-        <div className="mt-1 flex w-fit overflow-hidden rounded-full border border-line-strong bg-cream text-xs font-semibold">
+        <div className="mt-1 flex w-fit overflow-hidden rounded-full border border-line-strong bg-row text-xs font-semibold">
           {scales.map(([s, name]) => (
             <button
               key={s}
@@ -96,7 +96,7 @@ function Appearance() {
       </div>
       <div className="mb-4">
         <span className="text-sm font-semibold text-walnut">Animation</span>
-        <div className="mt-1 flex w-fit overflow-hidden rounded-full border border-line-strong bg-cream text-xs font-semibold">
+        <div className="mt-1 flex w-fit overflow-hidden rounded-full border border-line-strong bg-row text-xs font-semibold">
           {motions.map(([m, name]) => (
             <button
               key={m}
@@ -114,7 +114,7 @@ function Appearance() {
       </div>
       <div className="mb-4">
         <span className="text-sm font-semibold text-walnut">Cards show</span>
-        <div className="mt-1 flex w-fit overflow-hidden rounded-full border border-line-strong bg-cream text-xs font-semibold">
+        <div className="mt-1 flex w-fit overflow-hidden rounded-full border border-line-strong bg-row text-xs font-semibold">
           {(["compact", "detailed"] as const).map((d) => (
             <button
               key={d}
@@ -137,7 +137,7 @@ function Appearance() {
             key={id}
             onClick={() => setTheme(id as ThemeId)}
             className={`rounded-xl border px-3 py-2 text-left text-sm transition ${
-              theme.id === id ? "border-terracotta bg-accent-soft font-semibold text-accent-ink" : "border-line bg-cream text-bark hover:border-line-strong"
+              theme.id === id ? "border-terracotta bg-accent-soft font-semibold text-accent-ink" : "border-line-strong bg-row text-bark hover:border-terracotta"
             }`}
             aria-pressed={theme.id === id}
           >
@@ -165,15 +165,15 @@ function Pinned() {
       {pinned.length === 0 && <p className="text-sm text-muted">Nothing pinned. Pin a label here, or with 📌 on it in the sidebar.</p>}
       <ul className="space-y-1">
         {pinned.map((id, i) => (
-          <li key={id} className="flex items-center gap-2 rounded-xl bg-cream px-3 py-1.5 text-sm">
+          <li key={id} className="flex items-center gap-2 rounded-xl border border-line bg-row px-3 py-1.5 text-sm">
             <span className="min-w-0 flex-1 truncate text-walnut">{name(id)}</span>
-            <button disabled={i === 0} onClick={() => move(i, -1)} className="px-1 text-muted disabled:opacity-30" title="Move up">
+            <button disabled={i === 0} onClick={() => move(i, -1)} className="btn btn-icon" title="Move up">
               ↑
             </button>
-            <button disabled={i === pinned.length - 1} onClick={() => move(i, 1)} className="px-1 text-muted disabled:opacity-30" title="Move down">
+            <button disabled={i === pinned.length - 1} onClick={() => move(i, 1)} className="btn btn-icon" title="Move down">
               ↓
             </button>
-            <button onClick={() => togglePin(id)} className="px-1 text-xs font-semibold text-muted hover:text-terracotta">
+            <button onClick={() => togglePin(id)} className="btn">
               Unpin
             </button>
           </li>
@@ -229,7 +229,7 @@ function Allowed({ initial }: { initial: string[] }) {
                   setList(await unallowSender(a));
                   setBusy("");
                 }}
-                className="shrink-0 text-xs font-semibold text-muted hover:text-terracotta disabled:opacity-50"
+                className="btn shrink-0"
               >
                 Back to tray
               </button>
@@ -265,7 +265,7 @@ function Ignored({ initial }: { initial: string[] }) {
                   setList(await unignoreSender(a));
                   setBusy("");
                 }}
-                className="shrink-0 text-xs font-semibold text-muted hover:text-terracotta disabled:opacity-50"
+                className="btn shrink-0"
               >
                 Stop ignoring
               </button>

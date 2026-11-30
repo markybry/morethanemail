@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useMail } from "./MailContext";
 
-// Filing means giving it a label: only labelled things are kept in the List.
+// Filing means giving it a label: only labelled things are kept in Summary.
 // Asked when something with no label is filed. Pick a label, or type a new one
 // ("Clients/JR" nests it). Anything not worth a label is ignored or deleted instead.
 export function FileUnder({
@@ -103,7 +103,7 @@ export function FileUnder({
         </ul>
         {error && <p className="mt-2 text-xs text-red-600">{error}</p>}
         <div className="mt-3 flex justify-end">
-          <button onClick={onClose} className="text-sm font-semibold text-muted hover:text-bark">
+          <button onClick={onClose} className="btn">
             {busy ? (labelOnly ? "Adding…" : "Filing…") : "Cancel"}
           </button>
         </div>

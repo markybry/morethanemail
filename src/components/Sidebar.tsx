@@ -30,7 +30,7 @@ export function Sidebar({ user, mobileOpen, onClose }: Props) {
         <div className="flex items-center gap-2 px-4 py-4">
           <Logo size={28} className="animate-pop shrink-0 hover:animate-wiggle" />
           <span className="font-display text-lg font-semibold tracking-tight text-side-strong">More Than Email</span>
-          <button onClick={onClose} className="ml-auto rounded-full px-2 text-xl text-side-muted md:hidden" aria-label="Close menu">
+          <button onClick={onClose} className="btn btn-icon btn-side ml-auto text-xl md:hidden" aria-label="Close menu">
             ×
           </button>
         </div>
@@ -53,7 +53,7 @@ export function Sidebar({ user, mobileOpen, onClose }: Props) {
             <div className="truncate font-semibold text-side-strong">{user.name}</div>
             <div className="truncate text-side-muted">{user.isDemo ? "Demo mode · sample emails" : user.email}</div>
             <form action="/api/auth/logout" method="post">
-              <button className="mt-2 text-side-muted transition hover:text-side-accent">Sign out</button>
+              <button className="btn btn-side mt-2">Sign out</button>
             </form>
           </div>
         </div>

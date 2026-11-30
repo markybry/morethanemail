@@ -13,8 +13,9 @@
 */
 @theme {
   --color-paper: #f6efe3; /* page and board background */
-  --color-cream: #fffaf1; /* card faces, header bars */
+  --color-cream: #fffaf1; /* sections, card faces, header bars */
   --color-oat: #ebdfcc; /* subtle fills, secondary buttons */
+  --color-row: color-mix(in srgb, var(--color-cream) 45%, var(--color-oat)); /* rows and boxes inside a section */
   --color-walnut: #3b2f26; /* strongest text, dark surfaces */
   --color-bark: #5a4636; /* secondary text */
   --color-ink: #3a2f27; /* body text */
@@ -284,9 +285,10 @@ h3,
   font-family: var(--theme-display), ui-serif, Georgia, serif;
 }
 
-/* Paper surfaces (columns, panels). */
+/* Surfaces never match what they sit on: the page is paper, a section on it is
+   cream, and a row, card or box inside a section is the row tint (further down). */
 .paper {
-  background-color: var(--color-paper);
+  background-color: var(--color-cream);
   background-image: var(--grain);
 }
 
@@ -689,9 +691,9 @@ html[data-theme="dev"] {
   --radius-2xl: 0.375rem;
   --radius-3xl: 0.5rem;
 
-  --color-paper: #f6f8fa;
+  --color-paper: #eceff3;
   --color-cream: #ffffff;
-  --color-oat: #eaeef2;
+  --color-oat: #e2e7ec;
   --color-walnut: #1f2328;
   --color-bark: #424a53;
   --color-ink: #1f2328;
@@ -812,7 +814,8 @@ html[data-theme="dark"] {
 
   --color-paper: #111318; /* page and board */
   --color-cream: #1a1d24; /* cards, panels */
-  --color-oat: #252933; /* subtle fills */
+  --color-oat: #313745; /* subtle fills */
+  --color-row: #252a34;
   --color-walnut: #f1f3f7; /* strongest text */
   --color-bark: #c3c8d2; /* secondary text */
   --color-ink: #e4e7ec; /* body text */
@@ -946,9 +949,9 @@ html[data-theme="light"] {
   --radius-2xl: 0.625rem;
   --radius-3xl: 0.75rem;
 
-  --color-paper: #f4f5f7; /* page and board */
-  --color-cream: #ffffff; /* cards, panels */
-  --color-oat: #eceef2; /* subtle fills */
+  --color-paper: #eceef2; /* page and board */
+  --color-cream: #ffffff; /* sections, cards, panels */
+  --color-oat: #e3e6ec; /* subtle fills */
   --color-walnut: #14171c; /* strongest text */
   --color-bark: #3d4450; /* secondary text */
   --color-ink: #1d2128; /* body text */
@@ -1076,9 +1079,9 @@ html[data-theme="studio"] {
   --radius-2xl: 0.875rem;
   --radius-3xl: 1.125rem;
 
-  --color-paper: #f7f7fa; /* page and board */
-  --color-cream: #ffffff; /* cards, panels */
-  --color-oat: #f0f0f5; /* subtle fills */
+  --color-paper: #efeff5; /* page and board */
+  --color-cream: #ffffff; /* sections, cards, panels */
+  --color-oat: #e6e6ef; /* subtle fills */
   --color-walnut: #16161d; /* strongest text */
   --color-bark: #45455a; /* secondary text */
   --color-ink: #1f1f29; /* body text */
@@ -1112,28 +1115,28 @@ html[data-theme="studio"] {
   --color-card-line: #e7e7ef;
 
   /* Statuses: soft panels, each with its own colour in the bar and count. */
-  --lane-1-bg: #f0f0f7;
-  --lane-1-ring: #e7e7ef;
+  --lane-1-bg: #e2e2ec;
+  --lane-1-ring: #d6d6e2;
   --lane-1-bar: #5b5bd6;
   --lane-1-text: #1f1f29;
-  --lane-2-bg: #f0f0f7;
-  --lane-2-ring: #e7e7ef;
+  --lane-2-bg: #e2e2ec;
+  --lane-2-ring: #d6d6e2;
   --lane-2-bar: #0ea5c6;
   --lane-2-text: #1f1f29;
-  --lane-3-bg: #f0f0f7;
-  --lane-3-ring: #e7e7ef;
+  --lane-3-bg: #e2e2ec;
+  --lane-3-ring: #d6d6e2;
   --lane-3-bar: #d08a12;
   --lane-3-text: #1f1f29;
-  --lane-4-bg: #f0f0f7;
-  --lane-4-ring: #e7e7ef;
+  --lane-4-bg: #e2e2ec;
+  --lane-4-ring: #d6d6e2;
   --lane-4-bar: #8e4ec6;
   --lane-4-text: #1f1f29;
-  --lane-5-bg: #f0f0f7;
-  --lane-5-ring: #e7e7ef;
+  --lane-5-bg: #e2e2ec;
+  --lane-5-ring: #d6d6e2;
   --lane-5-bar: #12a079;
   --lane-5-text: #1f1f29;
-  --lane-6-bg: #f0f0f7;
-  --lane-6-ring: #e7e7ef;
+  --lane-6-bg: #e2e2ec;
+  --lane-6-ring: #d6d6e2;
   --lane-6-bar: #6e6e85;
   --lane-6-text: #1f1f29;
 }
@@ -1275,6 +1278,94 @@ html[data-motion="off"] *::after {
       0 2px 0 var(--color-card-edge),
       0 8px 16px -8px rgb(0 0 0 / 0.25);
   }
+
+  /* Inside a cream section or dialog, rows and boxes take the row tint; one
+     level further in they go back to cream, so each stands off what's behind it. */
+  .box,
+  :is(.paper, .bg-cream) .list-row {
+    background: var(--color-row);
+  }
+  .box .box,
+  .list-row .box,
+  .paper .inset-area .list-row {
+    background: var(--color-cream);
+  }
+  .paper .inset-area .list-row .box {
+    background: var(--color-row);
+  }
+
+  /* A small button. Every button looks like one: filled, edged, with a lip. */
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.25rem;
+    padding: 0.0625rem 0.5rem;
+    border: 1px solid var(--color-line-strong);
+    border-radius: var(--radius-lg);
+    background: var(--color-oat);
+    box-shadow: 0 1px 0 var(--color-line-strong);
+    color: var(--color-bark);
+    font-size: 0.75rem;
+    font-weight: 600;
+    line-height: 1.25rem;
+    white-space: nowrap;
+    text-decoration: none;
+    cursor: pointer;
+    transition:
+      border-color 0.15s,
+      color 0.15s,
+      opacity 0.15s;
+  }
+  .btn:hover {
+    border-color: var(--color-terracotta);
+    color: var(--color-terracotta);
+  }
+  .btn:active {
+    transform: translateY(1px);
+    box-shadow: none;
+  }
+  .btn:disabled {
+    opacity: 0.45;
+    cursor: default;
+  }
+  .btn[aria-pressed="true"] {
+    border-color: var(--color-terracotta);
+    background: var(--color-accent-soft);
+    color: var(--color-accent-ink);
+  }
+  .btn-icon {
+    min-width: 1.5rem;
+    padding-inline: 0.25rem;
+  }
+  .btn-danger:hover {
+    border-color: var(--color-bad-ink);
+    background: var(--color-bad-bg);
+    color: var(--color-bad-ink);
+  }
+  /* On the sidebar and the phone's top bar. */
+  .btn-side {
+    border-color: color-mix(in srgb, var(--color-side-strong) 30%, transparent);
+    background: color-mix(in srgb, var(--color-side-strong) 10%, transparent);
+    box-shadow: none;
+    color: var(--color-side-strong);
+  }
+  .btn-side:hover {
+    border-color: var(--color-side-accent);
+    color: var(--color-side-accent);
+  }
+}
+/* The calendar's cards, inside a section. */
+html .paper .card-tactile {
+  background-color: var(--color-row);
+}
+/* The clean themes drop the raised edge, so their buttons get an outline instead. */
+html:is([data-theme="light"], [data-theme="dark"], [data-theme="dev"], [data-theme="studio"]) .btn-press:not(.list-row) {
+  border: 1px solid color-mix(in srgb, currentColor 30%, transparent);
+}
+html[data-theme="pixel"] .btn {
+  border: 2px solid var(--color-ink);
+  box-shadow: 2px 2px 0 var(--color-ink);
 }
 html[data-theme="pixel"] .list-row {
   border-radius: 0;

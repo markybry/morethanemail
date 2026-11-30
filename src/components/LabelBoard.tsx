@@ -77,7 +77,7 @@ const OTHER_TABS = ["CATEGORY_UPDATES", "CATEGORY_PROMOTIONS", "CATEGORY_SOCIAL"
 const VIEW_KEY = "mte.view"; // the last view picked: "list" (the default), "tasks", "lanes" or "calendar"
 type BoardView = "lanes" | "calendar" | "list" | "tasks";
 const VIEWS: { id: BoardView; name: string }[] = [
-  { id: "list", name: "☰ List" },
+  { id: "list", name: "☀ Summary" },
   { id: "tasks", name: "✓ Tasks" },
   { id: "lanes", name: "▥ Lanes" },
   { id: "calendar", name: "▦ Calendar" },
@@ -152,7 +152,7 @@ export function LabelBoard({
     },
     [lens, labelNames],
   );
-  // The same test for bare label ids (the List's sent mail and recently opened).
+  // The same test for bare label ids (Summary's sent mail and recently opened).
   const inLensIds = useCallback(
     (ids: string[]) => {
       if (!lens) return true;
@@ -487,7 +487,7 @@ export function LabelBoard({
       setEmails((prev) => (prev[threadId] ? { ...prev, [threadId]: { ...prev[threadId], done: true, doneLaneId: to } } : prev));
   };
 
-  // Clear a finished status's cards off the board: they're kept in the List.
+  // Clear a finished status's cards off the board: they're kept in Summary.
   // Seen through a label, only the cards shown here go.
   const archiveDone = async (laneId: string, ids: string[]) => {
     const lane = lanes.find((l) => l.id === laneId);
@@ -640,7 +640,7 @@ export function LabelBoard({
   }, [allNewReplies]);
 
 
-  // The mail still to triage: shown in the List tab, and used by "open next".
+  // The mail still to triage: shown in the Summary tab, and used by "open next".
   // Primary first, then the tray, so triage keys step on into the tray.
   const firstList = isInbox ? [...inboxMain, ...inboxTray] : shownUnsorted;
 
@@ -826,7 +826,7 @@ export function LabelBoard({
 
   // A new card with no email, from the "+" in each view: in a status (Lanes), due
   // on a day (Calendar) or filed as information (File). One made in a finished
-  // status goes straight to the List.
+  // status goes straight to Summary.
   const newCard = async (
     title: string,
     opts: { laneId?: string; dueDate?: string | null; dueTime?: boolean; filed?: boolean; task?: boolean } = {},
@@ -1085,7 +1085,7 @@ export function LabelBoard({
           onView={changeView}
           columns={[
             ...(view !== "lanes"
-              ? [{ id: view, name: view === "list" ? "List" : view === "tasks" ? "Tasks" : "Calendar", count: null }]
+              ? [{ id: view, name: view === "list" ? "Summary" : view === "tasks" ? "Tasks" : "Calendar", count: null }]
               : [...shownLanes.map((l) => ({ id: l.id, name: l.name, count: l.threadIds.length })), { id: "add", name: "+ Status", count: null }]),
           ]}
         />
@@ -1297,10 +1297,10 @@ export function LabelBoard({
           className="card-tactile fixed inset-x-4 bottom-4 z-40 mx-auto flex max-w-md items-center gap-3 rounded-2xl px-3 py-2 text-sm text-bark"
         >
           <span className="min-w-0 flex-1 truncate">{undo.text}</span>
-          <button onClick={undo.run} className="font-bold text-terracotta hover:underline">
+          <button onClick={undo.run} className="btn">
             Undo
           </button>
-          <button onClick={() => setUndo(null)} className="text-muted hover:text-bark" aria-label="Dismiss">
+          <button onClick={() => setUndo(null)} className="btn btn-icon" aria-label="Dismiss">
             <span className="glyph">✕</span>
           </button>
         </div>
@@ -1311,7 +1311,7 @@ export function LabelBoard({
           className="card-tactile fixed inset-x-4 bottom-4 z-40 mx-auto flex max-w-md items-start gap-2 rounded-2xl px-3 py-2 text-sm text-red-700"
         >
           <span className="flex-1">{saveError}</span>
-          <button onClick={() => setSaveError("")} className="text-muted hover:text-bark" aria-label="Dismiss">
+          <button onClick={() => setSaveError("")} className="btn btn-icon" aria-label="Dismiss">
             <span className="glyph">✕</span>
           </button>
         </div>
@@ -1429,7 +1429,7 @@ function Lane({
   rows: Row[] | null;
   showEmptyRows: boolean; // empty sub-labels stay hidden except while a card is being dragged
   rowOf: (e: BoardEmail | undefined) => string;
-  cheer: boolean; // its cards were just archived to the List
+  cheer: boolean; // its cards were just archived to Summary
   onArchive: () => void; // a finished status: clear its cards off the board
   onNew: (title: string) => Promise<void>; // a new card with no email, in this status
   width: ReturnType<typeof useStoredWidth>;
@@ -1463,20 +1463,20 @@ function Lane({
           <button
             onClick={onArchive}
             className="btn-press ml-1 rounded-lg bg-cream/80 px-2 py-0.5 text-xs font-semibold text-bark hover:text-terracotta"
-            title="Clear these done cards off the board. They're kept in the List (Gmail is left alone)."
+            title="Clear these done cards off the board. They're kept in Summary (Gmail is left alone)."
           >
             Archive
           </button>
         )}
         {lane.finished && (
-          <span className="text-xs text-muted" title="Finished: cards here are done. Archive clears them off the board; they're kept in the List">
+          <span className="text-xs text-muted" title="Finished: cards here are done. Archive clears them off the board; they're kept in Summary">
             <span className="glyph">✓</span>
           </span>
         )}
-        <div className="ml-auto flex items-center opacity-0 transition group-hover:opacity-100 max-md:opacity-100">
+        <div className="ml-auto flex items-center gap-0.5 opacity-0 transition group-hover:opacity-100 max-md:opacity-100">
           <button
             onClick={() => onReopenChange(!lane.reopenOnReply)}
-            className={`px-1 text-xs ${lane.reopenOnReply ? "font-bold text-terracotta" : "text-muted"}`}
+            className="btn btn-icon"
             title={
               lane.reopenOnReply
                 ? "New replies send cards back to the first column. Click to stop."
@@ -1488,20 +1488,20 @@ function Lane({
           </button>
           <button
             onClick={() => onFinishedChange(!lane.finished)}
-            className={`px-1 text-xs ${lane.finished ? "font-bold text-terracotta" : "text-muted"}`}
+            className="btn btn-icon"
             title={
               lane.finished
-                ? "Finished: cards here are done (Archive keeps them in the List). Click to stop."
-                : "Mark as finished: cards here count as done, and can be archived to the List"
+                ? "Finished: cards here are done (Archive keeps them in Summary). Click to stop."
+                : "Mark as finished: cards here count as done, and can be archived to Summary"
             }
             aria-pressed={lane.finished}
           >
             <span className="glyph">✓</span>
           </button>
-          <button disabled={isFirst} onClick={() => onMove(-1)} className="px-1 text-muted disabled:opacity-30" title="Move left">
+          <button disabled={isFirst} onClick={() => onMove(-1)} className="btn btn-icon" title="Move left">
             <span className="glyph">‹</span>
           </button>
-          <button disabled={isLast} onClick={() => onMove(1)} className="px-1 text-muted disabled:opacity-30" title="Move right">
+          <button disabled={isLast} onClick={() => onMove(1)} className="btn btn-icon" title="Move right">
             <span className="glyph">›</span>
           </button>
           <ConfirmButton label="✕" confirmLabel="Delete status?" onConfirm={onDelete} small />
@@ -1511,11 +1511,11 @@ function Lane({
         {lane.finished && lane.threadIds.length === 0 &&
           (cheer ? (
             <p key="cheer" className="animate-pop rounded-2xl border-2 border-moss/50 bg-ok-bg px-3 py-4 text-center text-xs font-bold text-ok-ink">
-              <span className="animate-wiggle mr-1 inline-block">✓</span> Archived to the List
+              <span className="animate-wiggle mr-1 inline-block">✓</span> Archived to Summary
             </p>
           ) : (
             <p className="rounded-2xl border-2 border-dashed border-line px-3 py-4 text-center text-xs text-muted">
-              Drop a card here when it&apos;s done. Archive clears done cards off the board; they&apos;re kept in the List.
+              Drop a card here when it&apos;s done. Archive clears done cards off the board; they&apos;re kept in Summary.
             </p>
           ))}
         {rows ? (
@@ -1538,7 +1538,7 @@ function Lane({
         ) : (
           <button
             onClick={() => setAdding(true)}
-            className="w-full rounded-xl px-2 py-1.5 text-left text-sm font-semibold text-muted transition hover:bg-cream/70 hover:text-bark"
+            className="btn w-full hover:bg-cream/70"
             title="A new card with no email, in this status"
           >
             + Add a card
@@ -1625,12 +1625,12 @@ function LaneTemplates({
   return (
     <div className="space-y-1.5 text-xs">
       {hasLanes && (
-        <div className="flex gap-3 px-1 font-semibold text-muted">
-          <button onClick={() => setOpen((v) => !v)} className="hover:text-terracotta">
+        <div className="flex flex-wrap gap-1.5 px-1">
+          <button onClick={() => setOpen((v) => !v)} className="btn">
             {open ? "Hide templates" : "Add statuses from a template"}
           </button>
           {naming === null && (
-            <button onClick={() => setNaming("")} className="hover:text-terracotta">
+            <button onClick={() => setNaming("")} className="btn">
               Save as template
             </button>
           )}
@@ -1680,18 +1680,18 @@ function LaneTemplates({
 }
 
 // Phones show one column at a time; these tabs jump between them.
-// List (the summary, mail to triage, then done, filed and older mail), Tasks,
+// Summary (what needs you, mail to triage, then done, filed and older mail), Tasks,
 // Lanes (statuses side by side) or Calendar (cards on the day their next action is due).
 function ViewSwitch({ view, onView, small }: { view: BoardView; onView: (v: BoardView) => void; small?: boolean }) {
   return (
-    <div role="group" aria-label="Board view" className="inline-flex shrink-0 rounded-full bg-oat p-0.5">
+    <div role="group" aria-label="Board view" className="inline-flex shrink-0 gap-0.5 rounded-full border border-line-strong bg-oat p-0.5">
       {VIEWS.map((v) => (
         <button
           key={v.id}
           onClick={() => onView(v.id)}
           aria-pressed={view === v.id}
           className={`rounded-full font-semibold whitespace-nowrap transition ${small ? "px-2.5 py-0.5 text-xs" : "px-3 py-0.5 text-sm"} ${
-            view === v.id ? "bg-cream text-walnut shadow-sm" : "text-muted hover:text-bark"
+            view === v.id ? "bg-cream text-walnut shadow-sm ring-1 ring-line-strong" : "bg-row text-bark hover:text-terracotta"
           }`}
         >
           {v.name}

@@ -187,7 +187,7 @@ export function WaitingForReplies({
                   )}
                   <button
                     onClick={() => void dismiss(w)}
-                    className="text-xs font-semibold text-muted hover:text-terracotta"
+                    className="btn"
                     title="This one doesn't need an answer: stop tracking it"
                   >
                     No reply needed

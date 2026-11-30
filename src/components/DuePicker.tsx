@@ -59,9 +59,7 @@ export function DueChips({ value, onChange }: { value: Due; onChange: (due: Due)
               type="button"
               onClick={() => onChange(on ? { dueDate: null, dueTime: false } : toDue(q.day, picked && value.dueTime ? hhmm(picked) : ""))}
               aria-pressed={on}
-              className={`rounded-full border px-2.5 py-0.5 text-xs font-semibold transition ${
-                on ? "border-moss bg-moss text-cream" : "border-line text-bark hover:bg-oat"
-              }`}
+              className={`btn ${on ? "border-moss! bg-moss! text-cream!" : ""}`}
             >
               {q.label}
             </button>
@@ -120,7 +118,7 @@ export function DuePicker({
         className={
           variant === "field"
             ? `field h-full rounded-xl px-2.5 py-1.5 text-sm whitespace-nowrap ${value.dueDate ? (late ? "text-red-600" : "text-bark") : "text-muted"}`
-            : `rounded px-1 text-xs whitespace-nowrap hover:bg-oat ${late ? "font-semibold text-red-600" : "text-muted"}`
+            : `btn ${late ? "text-red-600" : ""}`
         }
       >
         {text}
@@ -180,11 +178,11 @@ function Calendar({ value, align, onPick }: { value: Due; align: "left" | "right
       </div>
 
       <div className="flex items-center border-t border-line pt-2">
-        <button type="button" onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1))} className="rounded px-2 py-0.5 text-muted hover:bg-oat" aria-label="Previous month">
+        <button type="button" onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1))} className="btn btn-icon" aria-label="Previous month">
           <span className="glyph">‹</span>
         </button>
         <span className="flex-1 text-center font-semibold text-walnut">{month.toLocaleDateString([], { month: "long", year: "numeric" })}</span>
-        <button type="button" onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() + 1, 1))} className="rounded px-2 py-0.5 text-muted hover:bg-oat" aria-label="Next month">
+        <button type="button" onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() + 1, 1))} className="btn btn-icon" aria-label="Next month">
           <span className="glyph">›</span>
         </button>
       </div>
@@ -228,7 +226,7 @@ function Calendar({ value, align, onPick }: { value: Due; align: "left" | "right
             aria-label="Time"
           />
           {time && (
-            <button type="button" onClick={() => pickTime("")} className="text-xs text-muted hover:text-bark">
+            <button type="button" onClick={() => pickTime("")} className="btn">
               No time
             </button>
           )}
@@ -239,7 +237,7 @@ function Calendar({ value, align, onPick }: { value: Due; align: "left" | "right
               key={t}
               type="button"
               onClick={() => pickTime(t)}
-              className={`rounded-md border px-2 py-0.5 text-xs ${t === time ? "border-moss bg-moss text-cream" : "border-line text-bark hover:bg-oat"}`}
+              className={`btn ${t === time ? "border-moss! bg-moss! text-cream!" : ""}`}
             >
               {t}
             </button>
@@ -249,7 +247,7 @@ function Calendar({ value, align, onPick }: { value: Due; align: "left" | "right
 
       <div className="mt-2 flex items-center border-t border-line pt-2">
         {value.dueDate && (
-          <button type="button" onClick={() => onPick({ dueDate: null, dueTime: false }, true)} className="text-xs text-muted hover:text-red-600">
+          <button type="button" onClick={() => onPick({ dueDate: null, dueTime: false }, true)} className="btn btn-danger">
             Clear date
           </button>
         )}

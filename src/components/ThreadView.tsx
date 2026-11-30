@@ -56,14 +56,14 @@ export function ThreadView({ threadId, onLoaded }: { threadId: string; onLoaded?
       {thread.messages.length > 2 && (
         <button
           onClick={() => setOpen(allOpen ? new Set([thread.messages[thread.messages.length - 1].id]) : new Set(thread.messages.map((m) => m.id)))}
-          className="text-xs font-semibold text-muted hover:text-terracotta"
+          className="btn"
         >
           {allOpen ? "Fold older messages" : `Open all ${thread.messages.length} messages`}
         </button>
       )}
       {/* Newest first, like the cards: the latest message is at the top and open. */}
       {[...thread.messages].reverse().map((m) => (
-        <article key={m.id} className="overflow-hidden rounded-lg border border-line">
+        <article key={m.id} className="box overflow-hidden rounded-lg border border-line">
           <button
             onClick={() => toggle(m.id)}
             className={`block w-full px-3 py-2 text-left text-xs text-muted ${open.has(m.id) ? "border-b border-line" : "hover:bg-oat"}`}
@@ -127,7 +127,7 @@ function QuoteToggle({ shown, onToggle }: { shown: boolean; onToggle: () => void
   return (
     <button
       onClick={onToggle}
-      className="mt-1 rounded-md bg-oat px-2 py-0.5 text-xs font-semibold text-bark hover:text-terracotta"
+      className="btn mt-1"
       title={shown ? "Hide the quoted earlier messages" : "Show the quoted earlier messages"}
     >
       {shown ? "Hide quoted text" : "··· show quoted text"}

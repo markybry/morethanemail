@@ -52,7 +52,7 @@ export function NewCardForm({
         <button disabled={busy || !title.trim()} className="btn-press rounded-xl bg-moss px-2.5 text-sm font-bold text-cream disabled:opacity-50">
           {busy ? "…" : "Add"}
         </button>
-        <button type="button" onClick={onClose} className="px-1 text-sm text-muted hover:text-bark" aria-label="Cancel">
+        <button type="button" onClick={onClose} className="btn btn-icon" aria-label="Cancel">
           <span className="glyph">✕</span>
         </button>
       </div>

@@ -35,7 +35,7 @@ export function DrawerHeader({ children, onClose }: { children: React.ReactNode;
       <div className="min-w-0 flex-1">{children}</div>
       <button
         onClick={onClose}
-        className="rounded-full px-2 text-xl leading-none text-muted transition hover:rotate-90 hover:bg-oat hover:text-terracotta"
+        className="btn btn-icon"
         title="Close (Esc)"
       >
         ×

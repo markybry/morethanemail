@@ -11,7 +11,7 @@ import { Loading } from "./Loading";
 import { ThreadView } from "./ThreadView";
 import { cached, isFresh, remember } from "@/lib/clientCache";
 
-// The List's lists, kept like the board's (see clientCache).
+// Summary's lists, kept like the board's (see clientCache).
 const FILED_KEY = "filed";
 const ALL_FRESH_MS = 3 * 60_000;
 import { WaitingForReplies } from "./WaitingForReplies";
@@ -68,7 +68,7 @@ export function ListView({
   mergeEmails: (list: BoardEmail[]) => void;
   onOpen: (threadId: string) => void;
   onUnfile: (threadId: string) => void;
-  onNew: (title: string) => Promise<BoardEmail>; // a new card kept as information, filed in the List
+  onNew: (title: string) => Promise<BoardEmail>; // a new card kept as information, filed in Summary
   onAddToBoard: (threadId: string) => Promise<void>; // into the board's first status
   onFileWaiting: (threadId: string) => Promise<boolean>; // true once filed
   onTrashWaiting: (threadId: string) => Promise<boolean>; // true once trashed
@@ -166,7 +166,7 @@ export function ListView({
               <p className="mb-1.5 px-1 text-xs text-muted">
                 Queue cleared {new Date(cutoff.from).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}:{" "}
                 {cutoff.applies ? "only newer mail shows." : "showing older mail too."}{" "}
-                <button onClick={() => onShowOlder(cutoff.applies)} className="font-semibold text-terracotta hover:underline">
+                <button onClick={() => onShowOlder(cutoff.applies)} className="btn">
                   {cutoff.applies ? "Show older" : "Only new mail"}
                 </button>
               </p>
@@ -272,7 +272,7 @@ function Tray({
   };
   const unread = ids.filter((id) => emails[id]?.unread).length;
   return (
-    <div className="mt-2 rounded-xl border border-dashed border-line-strong bg-oat/40">
+    <div className="inset-area mt-2 rounded-xl border border-dashed border-line-strong bg-oat/40">
       <button
         onClick={toggle}
         aria-expanded={open}
@@ -545,7 +545,7 @@ function Row({
                   e.stopPropagation();
                   a.run();
                 }}
-                className={`${k === 0 ? "ml-auto" : "ml-2"} text-xs font-semibold text-muted opacity-0 group-hover:opacity-100 hover:text-terracotta focus:opacity-100 max-md:opacity-100`}
+                className={`btn ${k === 0 ? "ml-auto" : ""} opacity-0 group-hover:opacity-100 focus:opacity-100 max-md:opacity-100`}
               >
                 {a.label}
               </button>
@@ -567,7 +567,7 @@ function Row({
         {canRead && (
           <button
             aria-expanded={reading}
-            className="mt-1 text-xs font-semibold text-terracotta hover:underline"
+            className="btn mt-1"
             title={reading ? "Close the email" : "Read the whole email here"}
           >
             {reading ? "▴ Close" : "▾ Read here"}
@@ -580,10 +580,10 @@ function Row({
         <div className="mt-2 cursor-auto border-t border-line pt-2" onClick={(e) => e.stopPropagation()}>
           <ThreadView threadId={readId} />
           <div className="mt-2 flex gap-3">
-            <button onClick={() => onOpen(card.threadId)} className="text-xs font-semibold text-terracotta hover:underline">
+            <button onClick={() => onOpen(card.threadId)} className="btn">
               Open card (reply, tasks, labels)
             </button>
-            <button onClick={() => setReading(false)} className="text-xs font-semibold text-muted hover:text-terracotta">
+            <button onClick={() => setReading(false)} className="btn">
               ▴ Close
             </button>
           </div>
@@ -613,7 +613,7 @@ function matchesText(e: BoardEmail, q: string) {
   return [e.title, e.subject, e.from, e.summary, e.snippet].join(" ").toLowerCase().includes(needle);
 }
 
-// Sorting the List: what's loaded, by date, sender or subject.
+// Sorting Summary's mail: what's loaded, by date, sender or subject.
 const SORT_KEY = "mte.listSort";
 type Sort = "newest" | "oldest" | "sender" | "subject";
 const byText = (a: string, b: string) => a.localeCompare(b, undefined, { sensitivity: "base" });

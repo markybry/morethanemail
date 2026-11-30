@@ -24,7 +24,7 @@ function NotConnected() {
   return (
     <p className="mt-1 text-sm text-muted">
       Google Calendar isn&apos;t connected yet.{" "}
-      <a href="/api/auth/google?connect=calendar" className="font-semibold text-terracotta hover:underline">
+      <a href="/api/auth/google?connect=calendar" className="btn">
         Connect it
       </a>{" "}
       (one-off permission check — your Gmail sign-in is reused).
@@ -89,13 +89,13 @@ export function Meetings({
                 <span className="ml-1.5 text-xs text-muted">{ev.cancelled ? "cancelled" : when(ev)}</span>
               </span>
               {ev.htmlLink && !ev.cancelled && (
-                <a href={ev.htmlLink} target="_blank" rel="noreferrer noopener" className="shrink-0 text-xs text-muted hover:text-terracotta">
+                <a href={ev.htmlLink} target="_blank" rel="noreferrer noopener" className="btn shrink-0">
                   Open ↗
                 </a>
               )}
               <button
                 onClick={async () => apply(await unlinkEvent(ev.id))}
-                className="shrink-0 text-xs text-muted opacity-0 group-hover:opacity-100 hover:text-red-600 max-md:opacity-100"
+                className="btn btn-danger shrink-0 opacity-0 group-hover:opacity-100 max-md:opacity-100"
                 title="Take it off this card (it stays in your calendar)"
               >
                 Remove
@@ -169,7 +169,7 @@ function LinkPicker(p: {
   }, []);
   const known = new Set(people);
   return (
-    <div className="rounded-xl border border-line p-2">
+    <div className="box rounded-xl border border-line p-2">
       <form
         className="flex gap-1.5"
         onSubmit={(e) => {
@@ -184,7 +184,7 @@ function LinkPicker(p: {
           placeholder="Search your calendar…"
           className="field min-w-0 flex-1 rounded-xl px-2.5 py-1.5 text-sm"
         />
-        <button type="button" onClick={p.onClose} className="text-sm text-muted">
+        <button type="button" onClick={p.onClose} className="btn">
           Cancel
         </button>
       </form>
@@ -240,7 +240,7 @@ function NewMeeting(p: {
   const attendees = [...new Set([...invite, ...extra])];
   return (
     <form
-      className="space-y-2 rounded-xl border border-line p-2"
+      className="box space-y-2 rounded-xl border border-line p-2"
       onSubmit={async (e) => {
         e.preventDefault();
         const start = new Date(`${day}T${time}`);
@@ -296,7 +296,7 @@ function NewMeeting(p: {
         <button disabled={busy} className="btn-press rounded-xl bg-moss px-3 py-1 text-sm font-bold text-cream disabled:opacity-60">
           {busy ? "Creating…" : attendees.length ? `Create and invite ${attendees.length}` : "Create in my calendar"}
         </button>
-        <button type="button" onClick={p.onClose} className="text-sm text-muted">
+        <button type="button" onClick={p.onClose} className="btn">
           Cancel
         </button>
       </div>
