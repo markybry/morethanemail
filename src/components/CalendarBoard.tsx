@@ -618,7 +618,8 @@ function CalendarCard({ item, onOpen, roomy }: { item: Item; onOpen: (id: string
   );
 }
 
-// A card's next action: a solid tile with a coloured edge (red when overdue).
+// A card's next action under the title of the card it belongs to (unless the card
+// is just that action): a solid tile with a coloured edge (red when overdue).
 function CardChip({ item, roomy, lifted }: { item: Item; roomy?: boolean; lifted?: boolean }) {
   const { task, email } = item;
   const late = !!task.dueDate && isOverdue(task.dueDate, task.dueTime);
@@ -630,6 +631,11 @@ function CardChip({ item, roomy, lifted }: { item: Item; roomy?: boolean; lifted
       } transition`}
       title={`${email.title}: ${task.title}`}
     >
+      {email.title !== task.title && (
+        <div className={`mb-0.5 line-clamp-2 font-semibold break-words text-bark ${roomy ? "text-xs" : "text-[0.6875rem]"} leading-tight`}>
+          {email.title || "(no subject)"}
+        </div>
+      )}
       <div className={`flex items-baseline gap-1 ${roomy ? "text-sm" : "text-[0.6875rem]"} leading-tight`}>
         <span className={`shrink-0 ${late ? "text-bad-ink" : "text-moss"}`} aria-hidden>
           {late ? "!" : "☐"}
@@ -637,10 +643,11 @@ function CardChip({ item, roomy, lifted }: { item: Item; roomy?: boolean; lifted
         {time && <span className={`shrink-0 font-semibold ${late ? "text-bad-ink" : "text-muted"}`}>{time}</span>}
         <span className="min-w-0 flex-1 truncate font-semibold text-ink">{task.title}</span>
       </div>
-      <div className={`truncate text-muted ${roomy ? "text-xs" : "text-[0.625rem]"} leading-tight`}>
-        {email.title}
-        {item.status && <span className="ml-1 rounded-full bg-info-bg px-1 text-info-ink">{item.status}</span>}
-      </div>
+      {item.status && (
+        <div className={`mt-0.5 flex ${roomy ? "text-xs" : "text-[0.625rem]"} leading-tight`}>
+          <span className="truncate rounded-full bg-info-bg px-1.5 text-info-ink">{item.status}</span>
+        </div>
+      )}
     </div>
   );
 }

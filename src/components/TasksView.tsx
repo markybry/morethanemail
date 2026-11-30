@@ -137,14 +137,17 @@ export function TasksView({
   );
 }
 
-// A task with its card underneath (unless the card is just that task).
+// A task under the title of the card it belongs to (unless the card is just that task).
 export function TaskLine({ row, i, onDone, onOpen }: { row: TaskRow; i: number; onDone: () => void; onOpen: (threadId: string) => void }) {
   const { task, card, status } = row;
-  const where = [card.title !== task.title ? card.title : "", status ?? (card.hidden ? "Filed" : "")].filter(Boolean).join(" · ");
+  const where = status ?? (card.hidden ? "Filed" : "");
   return (
     <li className="list-row animate-rise flex items-center gap-3 px-3 py-2" style={{ animationDelay: `${Math.min(i, 12) * 30}ms` }}>
       <input type="checkbox" checked={false} onChange={onDone} className="h-4 w-4 shrink-0 accent-moss" aria-label={`Done: ${task.title}`} />
       <button onClick={() => onOpen(card.threadId)} className="min-w-0 flex-1 text-left">
+        {card.title !== task.title && (
+          <div className="line-clamp-2 text-xs font-semibold break-words text-bark">{card.title || "(no subject)"}</div>
+        )}
         <div className="truncate text-sm text-walnut">{task.title}</div>
         {where && <div className="truncate text-xs text-muted">{where}</div>}
       </button>
