@@ -60,7 +60,7 @@ import { ThemeIcon, useTheme } from "./ThemeContext";
 import { CalendarBoard } from "./CalendarBoard";
 import { NewCardForm } from "./NewCard";
 import { ListView } from "./ListView";
-import { TodayView } from "./TodayView";
+import { Summary } from "./Summary";
 import { TasksView } from "./TasksView";
 import { FileUnder } from "./FileUnder";
 import type { Due } from "./DuePicker";
@@ -74,12 +74,11 @@ const CARDS_CHECKED = "cardsChecked";
 // Gmail's inbox tabs other than Primary: their mail goes in the Inbox's tray.
 const OTHER_TABS = ["CATEGORY_UPDATES", "CATEGORY_PROMOTIONS", "CATEGORY_SOCIAL", "CATEGORY_FORUMS"];
 
-const VIEW_KEY = "mte.view"; // the last view picked: "today" (Summary, the default), "tasks", "list", "lanes" or "calendar"
-type BoardView = "lanes" | "calendar" | "list" | "today" | "tasks";
+const VIEW_KEY = "mte.view"; // the last view picked: "list" (the default), "tasks", "lanes" or "calendar"
+type BoardView = "lanes" | "calendar" | "list" | "tasks";
 const VIEWS: { id: BoardView; name: string }[] = [
-  { id: "today", name: "☀ Summary" },
-  { id: "tasks", name: "✓ Tasks" },
   { id: "list", name: "☰ List" },
+  { id: "tasks", name: "✓ Tasks" },
   { id: "lanes", name: "▥ Lanes" },
   { id: "calendar", name: "▦ Calendar" },
 ];
@@ -153,7 +152,7 @@ export function LabelBoard({
     },
     [lens, labelNames],
   );
-  // The same test for bare label ids (Today's sent mail and recently opened).
+  // The same test for bare label ids (the List's sent mail and recently opened).
   const inLensIds = useCallback(
     (ids: string[]) => {
       if (!lens) return true;
@@ -240,7 +239,7 @@ export function LabelBoard({
   const [showOlder, setShowOlder] = useState(false);
   const cutoffApplies = !!triageFrom && !showOlder;
   const [prefsReady, setPrefsReady] = useState(false);
-  const [view, setView] = useState<BoardView>("today");
+  const [view, setView] = useState<BoardView>("list");
   // Senders ignored earlier (listed in Settings) stay out of the Inbox column.
   // Allowed senders' Updates/Promotions mail shows with Primary, not in the tray.
   // Kept here too so a choice made from the tray takes effect straight away.
@@ -1086,7 +1085,7 @@ export function LabelBoard({
           onView={changeView}
           columns={[
             ...(view !== "lanes"
-              ? [{ id: view, name: view === "list" ? "List" : view === "today" ? "Summary" : view === "tasks" ? "Tasks" : "Calendar", count: null }]
+              ? [{ id: view, name: view === "list" ? "List" : view === "tasks" ? "Tasks" : "Calendar", count: null }]
               : [...shownLanes.map((l) => ({ id: l.id, name: l.name, count: l.threadIds.length })), { id: "add", name: "+ Status", count: null }]),
           ]}
         />
@@ -1105,6 +1104,16 @@ export function LabelBoard({
             className="animate-fade-in board-bg flex min-h-0 min-w-0 flex-1 p-4 md:bg-transparent! md:bg-none! md:shadow-none! max-md:w-[calc(100vw-1.5rem)] max-md:flex-none max-md:shrink-0 max-md:snap-start max-md:p-3"
           >
             <ListView
+              summary={
+                <Summary
+                  onBoard={shownLanes.filter((l) => !l.finished).flatMap((l) => l.threadIds.filter((t) => emails[t]).map((t) => ({ card: emails[t], status: l.name })))}
+                  inLensIds={inLensIds}
+                  ageOf={ageOf}
+                  toggleTask={toggleTask}
+                  onOpen={openAny}
+                  triageCount={(isInbox ? inboxMain : shownUnsorted).length}
+                />
+              }
               labelId={sourceLabelId}
               isInbox={isInbox}
               labelName={title}
@@ -1150,23 +1159,6 @@ export function LabelBoard({
                 void file(id, false);
                 if (!containerOf(id, { lanes, unsorted })) setUnsorted((prev) => byDate([...prev, id]));
               }}
-              onAddToBoard={addToBoardFromWaiting}
-              firstLaneName={lanes[0]?.name ?? "the board"}
-              onFileWaiting={fileFromWaiting}
-              onTrashWaiting={trashFromWaiting}
-            />
-          </section>
-        ) : view === "today" ? (
-          <section
-            id="col-today"
-            className="animate-fade-in board-bg flex min-h-0 min-w-0 flex-1 p-4 md:bg-transparent! md:bg-none! md:shadow-none! max-md:w-[calc(100vw-1.5rem)] max-md:flex-none max-md:shrink-0 max-md:snap-start max-md:p-3"
-          >
-            <TodayView
-              onBoard={shownLanes.filter((l) => !l.finished).flatMap((l) => l.threadIds.filter((t) => emails[t]).map((t) => ({ card: emails[t], status: l.name })))}
-              inLensIds={inLensIds}
-              ageOf={ageOf}
-              toggleTask={toggleTask}
-              onOpen={openAny}
               onAddToBoard={addToBoardFromWaiting}
               firstLaneName={lanes[0]?.name ?? "the board"}
               onFileWaiting={fileFromWaiting}
@@ -1688,8 +1680,8 @@ function LaneTemplates({
 }
 
 // Phones show one column at a time; these tabs jump between them.
-// Lanes (statuses side by side), Calendar (cards on the day their next action is
-// due) or File (done, filed and older mail).
+// List (the summary, mail to triage, then done, filed and older mail), Tasks,
+// Lanes (statuses side by side) or Calendar (cards on the day their next action is due).
 function ViewSwitch({ view, onView, small }: { view: BoardView; onView: (v: BoardView) => void; small?: boolean }) {
   return (
     <div role="group" aria-label="Board view" className="inline-flex shrink-0 rounded-full bg-oat p-0.5">

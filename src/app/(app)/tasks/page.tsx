@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 
-// Today and next actions now live on the board, as its Today tab.
+// The summary and tasks now live on the board, as its List and Tasks tabs.
 export default function Moved() {
   redirect("/l/INBOX");
 }

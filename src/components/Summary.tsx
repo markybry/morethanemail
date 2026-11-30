@@ -1,36 +1,29 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { fetchRecentlyOpened, type RecentOpen, type Waiting } from "@/app/actions";
+import { fetchRecentlyOpened, type RecentOpen } from "@/app/actions";
 import type { BoardEmail } from "@/lib/types";
 import { nextAction } from "@/lib/cards";
 import { isOverdue, senderName, timeAgo } from "@/lib/format";
-import { WaitingForReplies } from "./WaitingForReplies";
 import { byDue, TaskLine, useOffBoardCards, type OnBoard, type TaskRow } from "./TasksView";
 
-// Summary (the "today" view), seen through the open label (All shows everything): replies you're
-// owed, one next action per card, new replies, cards stuck too long, and what
-// you opened lately. Each section has its own place so nothing gets lost.
-export function TodayView({
+// The top of the List, seen through the open label (All shows everything): one
+// next action per card, new replies, cards stuck too long, and what you opened
+// lately. The numbers jump to their section, here or in the list below.
+export function Summary({
   onBoard,
   inLensIds,
   ageOf,
   toggleTask,
   onOpen,
-  onAddToBoard,
-  onFileWaiting,
-  onTrashWaiting,
-  firstLaneName,
+  triageCount,
 }: {
   onBoard: OnBoard[]; // cards in a status, already filtered to the label
   inLensIds: (labelIds: string[]) => boolean; // under the open label (always true for All)
   ageOf: (threadId: string) => { text: string; stale: boolean } | null;
   toggleTask: (cardId: string, taskId: string, done: boolean) => void;
   onOpen: (threadId: string) => void;
-  onAddToBoard: (threadId: string) => Promise<void>;
-  onFileWaiting: (threadId: string) => Promise<boolean>; // true once filed
-  onTrashWaiting: (threadId: string) => Promise<boolean>; // true once trashed
-  firstLaneName: string;
+  triageCount: number; // mail still to triage, in the list below
 }) {
   // Cards not in a status (filed tickets from the Tasks tab, first-column
   // emails) count too, when they have something to do.
@@ -66,102 +59,90 @@ export function TodayView({
   }, []);
   const recentShown = (recent ?? []).filter((r) => inLensIds(r.labelIds)).slice(0, 8);
 
-  const keepWaiting = (w: Waiting) => inLensIds(w.labelIds);
-
   return (
-    <div className="min-h-0 min-w-0 flex-1 overflow-y-auto">
-      <div className="mx-auto max-w-5xl space-y-5 pb-6">
-        <div className="grid grid-cols-3 gap-3">
-          <Stat
-            i={0}
-            label="Next actions"
-            value={actions.length}
-            onClick={() => {
-              setOnlyOverdue(false);
-              jumpTo("today-actions");
-            }}
-          />
-          <Stat
-            i={1}
-            label="Overdue"
-            value={overdue}
-            alert={overdue > 0}
-            active={onlyOverdue}
-            title={onlyOverdue ? "Showing only overdue actions: click to show all" : "Show only the overdue actions"}
-            onClick={
-              overdue > 0
-                ? () => {
-                    setOnlyOverdue((v) => !v);
-                    jumpTo("today-actions");
-                  }
-                : undefined
-            }
-          />
-          <Stat i={2} label="New replies" value={replies.length} alert={replies.length > 0} onClick={() => jumpTo("today-replies")} />
-        </div>
-
-        <WaitingForReplies
-          keep={keepWaiting}
-          onOpen={onOpen}
-          onAddToBoard={onAddToBoard}
-          onFile={onFileWaiting}
-          onTrash={onTrashWaiting}
-          firstLaneName={firstLaneName}
+    <div className="space-y-5">
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+        <Stat
+          i={0}
+          label="Next actions"
+          value={actions.length}
+          onClick={() => {
+            setOnlyOverdue(false);
+            jumpTo("today-actions");
+          }}
         />
+        <Stat
+          i={1}
+          label="Overdue"
+          value={overdue}
+          alert={overdue > 0}
+          active={onlyOverdue}
+          title={onlyOverdue ? "Showing only overdue actions: click to show all" : "Show only the overdue actions"}
+          onClick={
+            overdue > 0
+              ? () => {
+                  setOnlyOverdue((v) => !v);
+                  jumpTo("today-actions");
+                }
+              : undefined
+          }
+        />
+        <Stat i={2} label="New replies" value={replies.length} alert={replies.length > 0} onClick={() => jumpTo("today-replies")} />
+        <Stat i={3} label="To triage" value={triageCount} onClick={() => jumpTo("col-inbox")} />
+      </div>
 
-        <div className="grid gap-5 md:grid-cols-2">
-          <Panel id="today-actions" title={onlyOverdue ? "Overdue actions" : "Next actions"} hint="One per card: the first open task. Add tasks in the Tasks tab.">
-            {onlyOverdue && (
-              <p className="mb-2 text-xs text-muted">
-                Only the {overdue} overdue.{" "}
-                <button onClick={() => setOnlyOverdue(false)} className="font-semibold text-terracotta hover:underline">
-                  Show all
-                </button>
-              </p>
-            )}
-            {shownActions.length === 0 && <Empty>No next actions here.</Empty>}
+      <div className="grid gap-5 md:grid-cols-2">
+        <Panel id="today-actions" title={onlyOverdue ? "Overdue actions" : "Next actions"} hint="One per card: the first open task. Add tasks in the Tasks tab.">
+          {onlyOverdue && (
+            <p className="mb-2 text-xs text-muted">
+              Only the {overdue} overdue.{" "}
+              <button onClick={() => setOnlyOverdue(false)} className="font-semibold text-terracotta hover:underline">
+                Show all
+              </button>
+            </p>
+          )}
+          {shownActions.length === 0 && <Empty>No next actions here.</Empty>}
+          <ul className="space-y-1.5">
+            {shownActions.map((r, i) => (
+              <TaskLine
+                key={r.task.id}
+                row={r}
+                i={i}
+                onDone={() =>
+                  onBoardIds.has(r.card.threadId) ? toggleTask(r.card.threadId, r.task.id, true) : off.finish(r.card.threadId, r.task.id)
+                }
+                onOpen={onOpen}
+              />
+            ))}
+          </ul>
+        </Panel>
+
+        <div className="space-y-5">
+          <Panel id="today-replies" title="New replies">
+            {replies.length === 0 && <Empty>No new replies on these cards.</Empty>}
+            <CardRows rows={replies.map(({ card, status }) => ({ card, right: status }))} onOpen={onOpen} />
+          </Panel>
+          <Panel title="Stuck" hint="In a status that waits on others for a week or more">
+            {stuck.length === 0 && <Empty>Nothing stuck.</Empty>}
+            <CardRows rows={stuck.map(({ card }) => ({ card, right: ageOf(card.threadId)?.text ?? "" }))} onOpen={onOpen} />
+          </Panel>
+          <Panel title="Recently opened">
+            {!recent && <Empty>…</Empty>}
+            {recent && recentShown.length === 0 && <Empty>Emails you open show up here, on the board or not.</Empty>}
             <ul className="space-y-1.5">
-              {shownActions.map((r, i) => (
-                <TaskLine
-                  key={r.task.id}
-                  row={r}
-                  i={i}
-                  onDone={() =>
-                    onBoardIds.has(r.card.threadId) ? toggleTask(r.card.threadId, r.task.id, true) : off.finish(r.card.threadId, r.task.id)
-                  }
-                  onOpen={onOpen}
-                />
+              {recentShown.map((r) => (
+                <li key={r.threadId} className="list-row">
+                  <button onClick={() => onOpen(r.threadId)} className="flex w-full gap-2 px-3 py-2 text-left">
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-sm text-walnut">{r.title}</div>
+                      <div className="truncate text-xs text-muted">{senderName(r.from)}</div>
+                    </div>
+                    <span className="shrink-0 text-xs text-muted">{timeAgo(r.at)}</span>
+                  </button>
+                </li>
               ))}
             </ul>
           </Panel>
-
-          <div className="space-y-5">
-            <Panel id="today-replies" title="New replies">
-              {replies.length === 0 && <Empty>No new replies on these cards.</Empty>}
-              <CardRows rows={replies.map(({ card, status }) => ({ card, right: status }))} onOpen={onOpen} />
-            </Panel>
-            <Panel title="Stuck" hint="In a status that waits on others for a week or more">
-              {stuck.length === 0 && <Empty>Nothing stuck.</Empty>}
-              <CardRows rows={stuck.map(({ card }) => ({ card, right: ageOf(card.threadId)?.text ?? "" }))} onOpen={onOpen} />
-            </Panel>
-            <Panel title="Recently opened">
-              {!recent && <Empty>…</Empty>}
-              {recent && recentShown.length === 0 && <Empty>Emails you open show up here, on the board or not.</Empty>}
-              <ul className="space-y-1.5">
-                {recentShown.map((r) => (
-                  <li key={r.threadId} className="list-row">
-                    <button onClick={() => onOpen(r.threadId)} className="flex w-full gap-2 px-3 py-2 text-left">
-                      <div className="min-w-0 flex-1">
-                        <div className="truncate text-sm text-walnut">{r.title}</div>
-                        <div className="truncate text-xs text-muted">{senderName(r.from)}</div>
-                      </div>
-                      <span className="shrink-0 text-xs text-muted">{timeAgo(r.at)}</span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </Panel>
-          </div>
         </div>
       </div>
     </div>

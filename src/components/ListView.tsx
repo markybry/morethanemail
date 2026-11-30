@@ -16,11 +16,13 @@ const FILED_KEY = "filed";
 const ALL_FRESH_MS = 3 * 60_000;
 import { WaitingForReplies } from "./WaitingForReplies";
 
-// Everything under the label (all labelled mail in the Workspace), older mail
+// The summary, sent mail waiting for a reply, mail to triage, then everything
+// under the label (all labelled mail in the Workspace), older mail
 // included, plus labelled cards with no email. Only labelled things are filed:
 // the rest is ignored or deleted. Cards show their status; rows that are just
 // an email, with nothing added, are marked so.
 export function ListView({
+  summary,
   labelId,
   isInbox,
   labelName,
@@ -46,6 +48,7 @@ export function ListView({
   onTrashWaiting,
   firstLaneName,
 }: {
+  summary: React.ReactNode; // scrolls with the lists, above them
   labelId: string;
   isInbox: boolean;
   labelName: string;
@@ -105,11 +108,7 @@ export function ListView({
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <div className="mb-2 flex flex-wrap items-center gap-2">
-        <p className="min-w-0 flex-1 text-xs text-muted">
-          {isInbox ? "Everything under your labels" : `Everything labelled ${labelName}`}, older mail included. Only labelled things are filed. ✉
-          marks a plain email with nothing added.
-        </p>
+      <div className="mb-2 flex items-center">
         <button
           onClick={() => setAdding(true)}
           className="btn-press ml-auto rounded-xl bg-moss px-3 py-1 text-sm font-bold text-cream"
@@ -132,85 +131,92 @@ export function ListView({
       )}
       {error && <p className="mb-2 text-sm text-red-600">{error}</p>}
 
-      <div className="paper min-h-0 flex-1 overflow-y-auto rounded-2xl border border-line">
-        {/* Sent mail nobody has answered yet, first in the List. */}
-        <div className="border-b border-dashed border-line-strong p-2">
-          <WaitingForReplies
-            className="animate-rise"
-            keep={(w) => inLensIds(w.labelIds)}
-            onOpen={onOpen}
-            onAddToBoard={onAddToBoard}
-            onFile={onFileWaiting}
-            onTrash={onTrashWaiting}
-            firstLaneName={firstLaneName}
-          />
-        </div>
-
-        {/* What used to be the first column: the Inbox (or this label's mail) still to triage. */}
-        <section id="col-inbox" className="border-b border-dashed border-line-strong p-2">
-          <div className="mb-1.5 flex items-center gap-2 px-1">
-            <h2 className="text-sm font-semibold text-terracotta">{isInbox ? "Inbox" : "To triage"}</h2>
-            <span className="text-xs text-muted">{inboxIds.length}</span>
-            {inboxIds.length > 0 && (
-              <button
-                onClick={() => void onClearQueue()}
-                className="btn-press ml-auto rounded-lg bg-oat px-2 py-0.5 text-xs font-semibold text-bark hover:text-terracotta"
-                title="Nothing here needs you: clear it all. Only mail that arrives after now shows."
-              >
-                Clear queue
-              </button>
-            )}
+      <div className="min-h-0 flex-1 space-y-5 overflow-y-auto pb-6">
+        {summary}
+        <div className="paper rounded-2xl border border-line">
+          {/* Sent mail nobody has answered yet. */}
+          <div className="border-b border-dashed border-line-strong p-2">
+            <WaitingForReplies
+              className="animate-rise"
+              keep={(w) => inLensIds(w.labelIds)}
+              onOpen={onOpen}
+              onAddToBoard={onAddToBoard}
+              onFile={onFileWaiting}
+              onTrash={onTrashWaiting}
+              firstLaneName={firstLaneName}
+            />
           </div>
-          {cutoff.from && (
-            <p className="mb-1.5 px-1 text-xs text-muted">
-              Queue cleared {new Date(cutoff.from).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}:{" "}
-              {cutoff.applies ? "only newer mail shows." : "showing older mail too."}{" "}
-              <button onClick={() => onShowOlder(cutoff.applies)} className="font-semibold text-terracotta hover:underline">
-                {cutoff.applies ? "Show older" : "Only new mail"}
-              </button>
-            </p>
+
+          {/* What used to be the first column: the Inbox (or this label's mail) still to triage. */}
+          <section id="col-inbox" className="scroll-mt-3 border-b border-dashed border-line-strong p-2">
+            <div className="mb-1.5 flex items-center gap-2 px-1">
+              <h2 className="text-sm font-semibold text-terracotta">{isInbox ? "Inbox" : "To triage"}</h2>
+              <span className="text-xs text-muted">{inboxIds.length}</span>
+              {inboxIds.length > 0 && (
+                <button
+                  onClick={() => void onClearQueue()}
+                  className="btn-press ml-auto rounded-lg bg-oat px-2 py-0.5 text-xs font-semibold text-bark hover:text-terracotta"
+                  title="Nothing here needs you: clear it all. Only mail that arrives after now shows."
+                >
+                  Clear queue
+                </button>
+              )}
+            </div>
+            {cutoff.from && (
+              <p className="mb-1.5 px-1 text-xs text-muted">
+                Queue cleared {new Date(cutoff.from).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}:{" "}
+                {cutoff.applies ? "only newer mail shows." : "showing older mail too."}{" "}
+                <button onClick={() => onShowOlder(cutoff.applies)} className="font-semibold text-terracotta hover:underline">
+                  {cutoff.applies ? "Show older" : "Only new mail"}
+                </button>
+              </p>
+            )}
+            {inboxIds.length === 0 ? (
+              <p className="px-1 py-2 text-sm text-muted">Nothing to triage.</p>
+            ) : (
+              <ul className="space-y-1.5">
+                {inboxIds.map((id, i) => {
+                  const e = emails[id];
+                  if (!e) return null;
+                  return (
+                    <Row
+                      key={id}
+                      i={i}
+                      card={e}
+                      hideLabelId={isInbox ? undefined : labelId}
+                      tag={tagOf(id)}
+                      plain={isPlainEmail(e)}
+                      when={e.date}
+                      onOpen={onOpen}
+                      actions={triageActions(triage, e, tagOf(id))}
+                    />
+                  );
+                })}
+              </ul>
+            )}
+            {trayIds.length > 0 && (
+              <Tray ids={trayIds} emails={emails} onOpen={onOpen} triage={triage} onAllowSender={onAllowSender} onIgnoreSender={onIgnoreSender} />
+            )}
+          </section>
+          <p className="px-3 pt-2 text-xs text-muted">
+            {isInbox ? "Everything under your labels" : `Everything labelled ${labelName}`}, older mail included. Only labelled things are filed. ✉
+            marks a plain email with nothing added.
+          </p>
+          {done && filed && (
+            <AllMail
+              labelId={isInbox ? "ALL" : labelId}
+              hideLabelId={isInbox ? undefined : labelId}
+              pinned={pinned}
+              doneStatus={doneStatus}
+              emails={emails}
+              statusOf={statusOf}
+              mergeEmails={mergeEmails}
+              onOpen={onOpen}
+              onUnfile={onUnfile}
+            />
           )}
-          {inboxIds.length === 0 ? (
-            <p className="px-1 py-2 text-sm text-muted">Nothing to triage.</p>
-          ) : (
-            <ul className="space-y-1.5">
-              {inboxIds.map((id, i) => {
-                const e = emails[id];
-                if (!e) return null;
-                return (
-                  <Row
-                    key={id}
-                    i={i}
-                    card={e}
-                    hideLabelId={isInbox ? undefined : labelId}
-                    tag={tagOf(id)}
-                    plain={isPlainEmail(e)}
-                    when={e.date}
-                    onOpen={onOpen}
-                    actions={triageActions(triage, e, tagOf(id))}
-                  />
-                );
-              })}
-            </ul>
-          )}
-          {trayIds.length > 0 && (
-            <Tray ids={trayIds} emails={emails} onOpen={onOpen} triage={triage} onAllowSender={onAllowSender} onIgnoreSender={onIgnoreSender} />
-          )}
-        </section>
-        {done && filed && (
-          <AllMail
-            labelId={isInbox ? "ALL" : labelId}
-            hideLabelId={isInbox ? undefined : labelId}
-            pinned={pinned}
-            doneStatus={doneStatus}
-            emails={emails}
-            statusOf={statusOf}
-            mergeEmails={mergeEmails}
-            onOpen={onOpen}
-            onUnfile={onUnfile}
-          />
-        )}
-        {(!done || !filed) && <Loading />}
+          {(!done || !filed) && <Loading />}
+        </div>
       </div>
     </div>
   );
