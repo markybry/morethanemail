@@ -68,7 +68,12 @@ export type LaneDTO = {
   finished: boolean;
   threadIds: string[];
   since: Record<string, string>;
+  labelId: string | null; // the label whose board added it (null: on All, so everywhere)
+  parentId: string | null; // the status it sits in, on the boards above that label
 };
+
+// What one label's board changes about the statuses it inherits (see lib/lanes).
+export type LaneCustom = { names: Record<string, string>; hidden: Record<string, boolean>; order: string[] };
 
 export type TemplateLane = { name: string; reopenOnReply: boolean; finished?: boolean };
 export type LaneTemplateDTO = { id: string; name: string; builtIn: boolean; lanes: TemplateLane[] };
@@ -77,7 +82,8 @@ export type LaneTemplateDTO = { id: string; name: string; builtIn: boolean; lane
 // lens: the label this workflow is being looked at through, if any. Only that
 // label's cards show, and its Gmail emails fill the first column.
 export type Lens = { labelId: string; name: string };
-export type WorkspaceDTO = { id: string; labelId: string; name: string; lanes: LaneDTO[]; ticketIds: string[]; lens: Lens | null };
+// chain: the lens's parent labels from the top, then itself (empty for All); custom: what each of those changes.
+export type WorkspaceDTO = { id: string; labelId: string; name: string; lanes: LaneDTO[]; ticketIds: string[]; lens: Lens | null; chain: Lens[]; custom: Record<string, LaneCustom> };
 
 // A card in the Summary view. at: when it reached its finished status, or was filed.
 export type FiledCard = { card: BoardEmail; at: string; laneId?: string; status?: string };

@@ -22,11 +22,12 @@ import {
 } from "@/lib/mail";
 import { requireUser } from "@/lib/session";
 import { isThemeId } from "@/lib/themes";
-import type { BoardEmail, CalendarEvent, EventDTO, FiledCard, LaneDTO, LaneTemplateDTO, LinkDTO, NoteDTO, TaskDTO, TemplateLane, ThreadSnapshot } from "@/lib/types";
+import type { BoardEmail, CalendarEvent, EventDTO, FiledCard, LaneCustom, LaneDTO, LaneTemplateDTO, LinkDTO, NoteDTO, TaskDTO, TemplateLane, ThreadSnapshot } from "@/lib/types";
 import { parseTemplateLanes } from "@/lib/laneTemplates";
+import { isEmptyCustom, withDescendants } from "@/lib/lanes";
 import { isLocalThread, LOCAL_PREFIX } from "@/lib/format";
 import { randomUUID } from "crypto";
-import { boardEmailsFor, emailInclude, eventDTO, snapshotData, toBoardEmail, upsertEmail } from "@/lib/board";
+import { boardEmailsFor, emailInclude, eventDTO, laneDTO, parseLaneCustom, snapshotData, toBoardEmail, upsertEmail } from "@/lib/board";
 import { calendarErrorMessage, createEvent, getEvent, listEvents } from "@/lib/calendar";
 
 // ---------- ownership guards ----------
@@ -369,12 +370,45 @@ export async function createLabelForEmail(
 
 // ---------- lanes ----------
 
-export async function createLane(workspaceId: string, name: string): Promise<LaneDTO> {
+// On All, or (with `under`) on a label's board: that label and its sub-labels get
+// it, and it sits inside one of the statuses it inherits. It's done when that is.
+export async function createLane(workspaceId: string, name: string, under?: { labelId: string; parentId: string }): Promise<LaneDTO> {
   await ownWorkspace(workspaceId);
+  const parent = under ? await db.lane.findFirst({ where: { id: under.parentId, workspaceId } }) : null;
+  if (under && (!parent || parent.labelId === under.labelId)) throw new Error("Lane not found");
   const count = await db.lane.count({ where: { workspaceId } });
-  const lane = await db.lane.create({ data: { workspaceId, name: name.trim() || "New lane", position: count } });
+  const lane = await db.lane.create({
+    data: {
+      workspaceId,
+      name: name.trim() || "New lane",
+      position: count,
+      ...(under && parent
+        ? { labelId: under.labelId, parentId: parent.id, finished: parent.finished, reopenOnReply: parent.reopenOnReply }
+        : {}),
+    },
+  });
   revalidateBoards();
-  return { id: lane.id, name: lane.name, reopenOnReply: lane.reopenOnReply, finished: lane.finished, threadIds: [], since: {} };
+  return laneDTO(lane);
+}
+
+// What a label's board changes about the statuses it inherits; nothing at all
+// puts it back to following the board above.
+export async function saveLaneCustom(workspaceId: string, labelId: string, custom: LaneCustom) {
+  await ownWorkspace(workspaceId);
+  const ids = new Set((await db.lane.findMany({ where: { workspaceId }, select: { id: true } })).map((l) => l.id));
+  const known = (o: Record<string, unknown>) => Object.fromEntries(Object.entries(o).filter(([id]) => ids.has(id)));
+  const raw = parseLaneCustom(custom.names, custom.hidden, custom.order);
+  const clean = parseLaneCustom(known(raw.names), known(raw.hidden), raw.order.filter((id) => ids.has(id)));
+  if (isEmptyCustom(clean)) await db.laneCustom.deleteMany({ where: { workspaceId, labelId } });
+  else {
+    const data = { names: clean.names, hidden: clean.hidden, laneOrder: clean.order };
+    await db.laneCustom.upsert({
+      where: { workspaceId_labelId: { workspaceId, labelId } },
+      create: { workspaceId, labelId, ...data },
+      update: data,
+    });
+  }
+  revalidateBoards();
 }
 
 export async function renameLane(laneId: string, name: string) {
@@ -392,8 +426,11 @@ export async function setLaneReopenOnReply(laneId: string, reopenOnReply: boolea
 // A finished status: cards in it are done. They stay on show there until
 // archived, then they're kept in Summary. Gmail is left as it is.
 export async function setLaneFinished(laneId: string, finished: boolean) {
-  await ownLane(laneId);
-  await db.lane.update({ where: { id: laneId }, data: { finished } });
+  const { lane } = await ownLane(laneId);
+  // One that sits in another is done when that is, so the boards agree.
+  if (lane.parentId) return;
+  const all = await db.lane.findMany({ where: { workspaceId: lane.workspaceId }, select: { id: true, parentId: true } });
+  await db.lane.updateMany({ where: { id: { in: [...withDescendants(all, laneId)] } }, data: { finished } });
   revalidateBoards();
 }
 
@@ -434,10 +471,20 @@ async function archiveFor(user: Awaited<ReturnType<typeof requireUser>>, threadI
   return out;
 }
 
-// Deleting a lane sends its emails back to unsorted (their placements go with it).
+// Deleting one of All's lanes sends its emails back to unsorted (their placements
+// go with it), along with any lanes that sit in it. One a label added hands its
+// cards, and any lanes in it, to the lane it sits in.
 export async function deleteLane(laneId: string) {
-  await ownLane(laneId);
-  await db.lane.delete({ where: { id: laneId } });
+  const { lane } = await ownLane(laneId);
+  await db.$transaction([
+    ...(lane.parentId
+      ? [
+          db.placement.updateMany({ where: { laneId }, data: { laneId: lane.parentId } }),
+          db.lane.updateMany({ where: { parentId: laneId }, data: { parentId: lane.parentId } }),
+        ]
+      : []),
+    db.lane.delete({ where: { id: laneId } }),
+  ]);
   revalidateBoards();
 }
 
@@ -631,7 +678,7 @@ export async function applyLaneTemplate(workspaceId: string, lanes: TemplateLane
     ),
   );
   revalidateBoards();
-  return created.map((l) => ({ id: l.id, name: l.name, reopenOnReply: l.reopenOnReply, finished: l.finished, threadIds: [], since: {} }));
+  return created.map((l) => laneDTO(l));
 }
 
 export async function saveLaneTemplate(name: string, lanes: TemplateLane[]): Promise<LaneTemplateDTO> {

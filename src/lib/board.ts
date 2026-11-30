@@ -2,9 +2,9 @@ import "server-only";
 import type { CardEvent, Email, Note, Task, TicketLink, User } from "@prisma/client";
 import { db } from "./db";
 import { isLocalThread } from "./format";
-import { getLabelName, INBOX, type ThreadSummary } from "./mail";
+import { getLabelName, INBOX, labelChain, type ThreadSummary } from "./mail";
 import { BUILT_IN_TEMPLATES, parseTemplateLanes } from "./laneTemplates";
-import type { BoardEmail, LaneTemplateDTO, Lens, ThreadSnapshot, WorkspaceDTO } from "./types";
+import type { BoardEmail, LaneCustom, LaneDTO, LaneTemplateDTO, Lens, ThreadSnapshot, WorkspaceDTO } from "./types";
 
 const threadFields = { threadId: true, subject: true, from: true, snippet: true, date: true, lastSeenAt: true, labelIds: true } as const;
 
@@ -168,11 +168,11 @@ export async function ensureMainWorkflow(user: User) {
 export async function resolveLabelView(
   user: User,
   labelId: string,
-): Promise<{ workspaceId: string; lens: Lens | null } | null> {
+): Promise<{ workspaceId: string; lens: Lens | null; chain: Lens[] } | null> {
   const name = labelId === INBOX ? "Inbox" : await getLabelName(user, labelId);
   if (name === null) return null;
   const main = await ensureMainWorkflow(user);
-  return { workspaceId: main.id, lens: labelId === INBOX ? null : { labelId, name } };
+  return { workspaceId: main.id, lens: labelId === INBOX ? null : { labelId, name }, chain: await labelChain(user, labelId) };
 }
 
 // Built-in lane templates followed by the user's saved ones.
@@ -184,15 +184,44 @@ export async function loadLaneTemplates(userId: string): Promise<LaneTemplateDTO
   ];
 }
 
+export const laneDTO = (
+  l: { id: string; name: string; reopenOnReply: boolean; finished: boolean; labelId: string | null; parentId: string | null },
+  threadIds: string[] = [],
+  since: Record<string, string> = {},
+): LaneDTO => ({
+  id: l.id,
+  name: l.name,
+  reopenOnReply: l.reopenOnReply,
+  finished: l.finished,
+  labelId: l.labelId,
+  parentId: l.parentId,
+  threadIds,
+  since,
+});
+
+// Stored JSON, tidied: only strings for names and booleans for hidden.
+export function parseLaneCustom(names: unknown, hidden: unknown, order: unknown): LaneCustom {
+  const entries = (v: unknown) => (v && typeof v === "object" && !Array.isArray(v) ? Object.entries(v as Record<string, unknown>) : []);
+  return {
+    names: Object.fromEntries(
+      entries(names).flatMap(([k, v]) => (typeof v === "string" && v.trim() ? [[k, v.trim().slice(0, 80)] as const] : [])),
+    ),
+    hidden: Object.fromEntries(entries(hidden).flatMap(([k, v]) => (typeof v === "boolean" ? [[k, v] as const] : []))),
+    order: Array.isArray(order) ? [...new Set(order.filter((x): x is string => typeof x === "string"))] : [],
+  };
+}
+
 // The workspace's lanes plus the stored state of every email placed in them.
 export async function loadWorkspace(
   userId: string,
   workspaceId: string,
   lens: Lens | null = null,
+  chain: Lens[] = [],
 ): Promise<{ workspace: WorkspaceDTO; emails: Record<string, BoardEmail> }> {
   const ws = await db.workspace.findFirstOrThrow({
     where: { id: workspaceId, userId },
     include: {
+      laneCustoms: { where: { labelId: { in: chain.map((c) => c.labelId) } } },
       lanes: {
         orderBy: { position: "asc" },
         include: { placements: { orderBy: { position: "asc" }, include: { email: { include: emailInclude } } } },
@@ -213,14 +242,15 @@ export async function loadWorkspace(
       id: ws.id,
       labelId: ws.labelId,
       name: ws.name,
-      lanes: lanes.map((l) => ({
-        id: l.id,
-        name: l.name,
-        reopenOnReply: l.reopenOnReply,
-        finished: l.finished,
-        threadIds: l.shown.map((p) => p.email.threadId),
-        since: Object.fromEntries(l.shown.map((p) => [p.email.threadId, p.movedAt.toISOString()])),
-      })),
+      lanes: lanes.map((l) =>
+        laneDTO(
+          l,
+          l.shown.map((p) => p.email.threadId),
+          Object.fromEntries(l.shown.map((p) => [p.email.threadId, p.movedAt.toISOString()])),
+        ),
+      ),
+      chain,
+      custom: Object.fromEntries(ws.laneCustoms.map((c) => [c.labelId, parseLaneCustom(c.names, c.hidden, c.laneOrder)])),
       ticketIds,
       lens,
     },

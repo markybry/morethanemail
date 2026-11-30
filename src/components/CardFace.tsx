@@ -13,6 +13,7 @@ export type CardAge = { text: string; stale: boolean };
 export const CardBoardContext = createContext<{
   toggleTask: (cardId: string, taskId: string, done: boolean) => void;
   ageOf: (threadId: string) => CardAge | null;
+  subStatus: (threadId: string) => string | null; // the sub-label's own status it's in, when shown in the wider one
   // On a phone, cards are filed with a menu rather than by dragging.
   statuses: { id: string; name: string }[];
   statusOf: (threadId: string) => string | null;
@@ -74,6 +75,7 @@ export function CardFace({
   const board = useContext(CardBoardContext);
   const toggleTask = board?.toggleTask;
   const age = board?.ageOf(email.threadId) ?? null;
+  const sub = board?.subStatus(email.threadId) ?? null;
   const accent = (hideLabelId && colorOf(hideLabelId)) || "var(--color-terracotta)";
   const next = nextAction(email.tasks);
   const open = email.tasks.filter((t) => !t.done).length;
@@ -196,7 +198,7 @@ export function CardFace({
           )}
         </div>
       )}
-      {(email.newReply || !!age || chips.length > 0 || email.threads.length > 1 || email.tasks.length > 0 || email.notes.length > 0 || email.links.length > 0) && (
+      {(email.newReply || !!sub || !!age || chips.length > 0 || email.threads.length > 1 || email.tasks.length > 0 || email.notes.length > 0 || email.links.length > 0) && (
         <div className={`flex flex-wrap text-xs ${compact ? "mt-1.5 gap-1 [&>span]:py-0 [&>span]:text-[0.6875rem]" : "mt-2 gap-1.5"}`}>
           {email.newReply && (
             <Badge tone="blue">
@@ -207,6 +209,7 @@ export function CardFace({
               New reply
             </Badge>
           )}
+          {sub && <Badge>▥ {sub}</Badge>}
           {age && <Badge tone={age.stale ? "red" : undefined}>⏳ {age.text}</Badge>}
           {email.threads.length > 1 && <Badge>✉ {email.threads.length}</Badge>}
           {email.tasks.length > 0 && (

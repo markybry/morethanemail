@@ -43,6 +43,7 @@ import {
   trashCard,
   untrashCard,
   reorderLanes,
+  saveLaneCustom,
   saveLaneTemplate,
   setEmailLabels,
   setLaneFinished,
@@ -50,7 +51,7 @@ import {
   triageWaiting,
   updateTask,
 } from "@/app/actions";
-import type { BoardEmail, LaneDTO, LaneTemplateDTO, ThreadSnapshot, WorkspaceDTO } from "@/lib/types";
+import type { BoardEmail, LaneCustom, LaneDTO, LaneTemplateDTO, ThreadSnapshot, WorkspaceDTO } from "@/lib/types";
 import { CardFace, CardBoardContext, type CardAge } from "./CardFace";
 import { EmailPanel, UNSORTED, type CardChoice } from "./EmailPanel";
 import { byCardDate, cardLabelIds, hasOwnLabel, senderAddress } from "@/lib/cards";
@@ -67,6 +68,7 @@ import { TasksView } from "./TasksView";
 import { FileUnder } from "./FileUnder";
 import type { Due } from "./DuePicker";
 import { cached, isFresh, remember } from "@/lib/clientCache";
+import { columnMap, EMPTY_CUSTOM, isEmptyCustom, resolveLanes, withDescendants, type BoardLane } from "@/lib/lanes";
 import { FILE_AREA, fileTargetAt, setFileDrop } from "@/lib/fileDrop";
 
 // A label's list fetched this recently is shown without asking Gmail again.
@@ -188,6 +190,19 @@ export function LabelBoard({
 
   const [lanes, setLanes] = useState<LaneDTO[]>(workspace.lanes);
   const [emails, setEmails] = useState<Record<string, BoardEmail>>(initialEmails);
+  // The statuses as this board has them: `lanes` is every status there is, `board`
+  // the ones that flow down to this label, with what it and its parents change.
+  const level = lens?.labelId ?? null;
+  const [custom, setCustom] = useState<Record<string, LaneCustom>>(workspace.custom);
+  const board = useMemo(
+    () => resolveLanes(lanes, workspace.chain.map((c) => c.labelId), custom),
+    [lanes, workspace.chain, custom],
+  );
+  const columns = useMemo(() => columnMap(lanes, board), [lanes, board]);
+  const columnOf = (id: string | undefined) => (id && id !== UNSORTED ? (columns.get(id) ?? id) : id);
+  const nameOf = useCallback((l: LaneDTO) => board.find((b) => b.id === l.id)?.name ?? l.name, [board]);
+  // The board this one follows, by name.
+  const aboveName = workspace.chain.length > 1 ? workspace.chain[workspace.chain.length - 2].name.split("/").join(" › ") : "All";
   const [unsorted, setUnsorted] = useState<string[]>(workspace.ticketIds);
   const [selected, setSelected] = useState<string | null>(initialThreadId ?? null);
   const [saveError, setSaveError] = useState("");
@@ -496,11 +511,15 @@ export function LabelBoard({
   const archiveDone = async (laneId: string, ids: string[]) => {
     const lane = lanes.find((l) => l.id === laneId);
     if (!lane?.finished || !ids.length) return;
-    const before = lane.threadIds;
-    const put = (to: string[]) => setLanes((prev) => prev.map((l) => (l.id === laneId ? { ...l, threadIds: to } : l)));
-    put(before.filter((t) => !ids.includes(t)));
+    // The column also holds the cards of statuses that sit in it.
+    const groups = lanes.map((l) => ({ id: l.id, ids: l.threadIds.filter((t) => ids.includes(t)) })).filter((g) => g.ids.length);
+    const before = lanes;
+    setLanes((prev) => prev.map((l) => ({ ...l, threadIds: l.threadIds.filter((t) => !ids.includes(t)) })));
     if (selected && ids.includes(selected)) setSelected(null);
-    const ok = await save(() => archiveDoneCards(laneId, ids), () => put(before));
+    const ok = await save(
+      () => Promise.all(groups.map((g) => archiveDoneCards(g.id, g.ids))),
+      () => setLanes(before),
+    );
     if (ok) setJustDone(laneId);
   };
 
@@ -508,7 +527,7 @@ export function LabelBoard({
   const place = async (threadId: string, target: string) => {
     const cols = { lanes, unsorted };
     const from = containerOf(threadId, cols);
-    if (from === target) return;
+    if (columnOf(from) === target) return;
     const next = moveInto(cols, threadId, target);
     apply(next);
     await persist(threadId, from, target, next, cols);
@@ -560,9 +579,20 @@ export function LabelBoard({
   }, [emails, lanes, activeId]);
 
   // What this view shows: only cards in the lens. Moves still work on the full lanes.
-  const shownLanes = useMemo(
-    () => lanes.map((l) => ({ ...l, threadIds: l.threadIds.filter((t) => inLens(emails[t])) })),
-    [lanes, emails, inLens],
+  // A column holds its own cards, then those of statuses that sit in it. One hidden
+  // here stays while it still has cards.
+  const shownLanes = useMemo<BoardLane[]>(
+    () =>
+      board
+        .map((l) => ({
+          ...l,
+          threadIds: [l, ...lanes.filter((x) => x.id !== l.id)]
+            .filter((x) => columns.get(x.id) === l.id)
+            .flatMap((x) => x.threadIds)
+            .filter((t) => inLens(emails[t])),
+        }))
+        .filter((l) => (l.hidden ? l.threadIds.length > 0 : true)),
+    [board, lanes, columns, emails, inLens],
   );
   const inFirstColumn = useMemo(() => unsorted.filter((t) => inLens(emails[t])), [unsorted, emails, inLens]);
   // A label's first column: what's left to triage (not in a status, not filed).
@@ -628,7 +658,10 @@ export function LabelBoard({
     const e = emails[threadId];
     return statusOf(threadId) ?? (e?.done ? "Done" : e?.hidden ? "Filed" : sentIds.includes(threadId) && !cardLabelIds(e).includes("INBOX") ? "Sent" : undefined);
   };
-  const statusOf = (threadId: string) => lanes.find((l) => l.threadIds.includes(threadId))?.name;
+  const statusOf = (threadId: string) => {
+    const l = lanes.find((x) => x.threadIds.includes(threadId));
+    return l && nameOf(l);
+  };
   // Rows with the most cards first, so empty sub-labels sink to the bottom.
   const orderedRows = useMemo(() => {
     if (!rows) return null;
@@ -758,10 +791,12 @@ export function LabelBoard({
     }
     const id = fromId(String(active.id));
     const cols = { lanes, unsorted };
-    const target = over ? targetOf(String(over.id), cols) : undefined;
+    const target = over ? columnOf(targetOf(String(over.id), cols)) : undefined;
     setOverLane(target && target !== UNSORTED ? target : null);
     if (!over) return;
-    if (!target || target === UNSORTED || target === containerOf(id, cols)) return;
+    if (!target || target === UNSORTED || target === columnOf(containerOf(id, cols))) return;
+    // Back over the column it came from: exactly where it was (it may be in a status that sits in it).
+    if (snapshot.current && target === columnOf(snapshot.current.from)) return apply(snapshot.current);
     const before = String(over.id).startsWith(T) ? fromId(String(over.id)) : undefined;
     apply(moveInto(cols, id, target, before));
   }
@@ -783,7 +818,7 @@ export function LabelBoard({
       return;
     }
     const cols = { lanes, unsorted };
-    const target = over ? targetOf(String(over.id), cols) : undefined;
+    const target = over ? columnOf(targetOf(String(over.id), cols)) : undefined;
     if (!snap || !target) {
       if (snap) apply(snap);
       return;
@@ -797,41 +832,96 @@ export function LabelBoard({
     let next = cols;
     if (target === UNSORTED) next = moveInto(cols, id, UNSORTED);
     else {
-      const lane = cols.lanes.find((l) => l.id === target)!;
       const overThread = String(over!.id).startsWith(T) ? fromId(String(over!.id)) : undefined;
-      if (!lane.threadIds.includes(id)) next = moveInto(cols, id, target, overThread);
-      else if (overThread && overThread !== id && lane.threadIds.includes(overThread)) {
+      const lane = cols.lanes.find((l) => l.threadIds.includes(id));
+      if (columnOf(lane?.id) !== target) next = moveInto(cols, id, target, overThread);
+      else if (lane && overThread && overThread !== id && lane.threadIds.includes(overThread)) {
         const threadIds = arrayMove(lane.threadIds, lane.threadIds.indexOf(id), lane.threadIds.indexOf(overThread));
-        next = { ...cols, lanes: cols.lanes.map((l) => (l.id === target ? { ...l, threadIds } : l)) };
+        next = { ...cols, lanes: cols.lanes.map((l) => (l.id === lane.id ? { ...l, threadIds } : l)) };
       }
     }
     apply(next);
     // Which row it was dropped in: the row itself, or the row of the card it landed on.
     const overId = String(over!.id);
     const row = rows && target !== UNSORTED ? (overId.startsWith(LANE) ? overId.split("#")[1] : rowOf(emails[fromId(overId)])) : undefined;
-    await persist(id, snap.from, target, next, snap);
+    await persist(id, snap.from, containerOf(id, next) ?? target, next, snap);
     if (row && row !== rowOf(emails[id])) await moveToRow(id, row);
   }
 
   // ----- lanes -----
   const [newLane, setNewLane] = useState("");
+  const [newIn, setNewIn] = useState(""); // the status a new one on a label sits in
   const [templates, setTemplates] = useState(initialTemplates);
 
-  async function moveLane(index: number, dir: -1 | 1) {
-    const target = index + dir;
-    if (target < 0 || target >= lanes.length) return;
+  // Change what this label does with the statuses it inherits.
+  const editCustom = async (change: (c: LaneCustom) => LaneCustom) => {
+    if (!level) return;
+    const before = custom[level];
+    const put = (c: LaneCustom | undefined) =>
+      setCustom((prev) => {
+        const next = { ...prev };
+        if (c) next[level] = c;
+        else delete next[level];
+        return next;
+      });
+    const next = change(before ?? EMPTY_CUSTOM);
+    put(next);
+    await save(() => saveLaneCustom(workspace.id, level, next), () => put(before));
+  };
+  const without = <V,>(o: Record<string, V>, id: string) => Object.fromEntries(Object.entries(o).filter(([k]) => k !== id));
+  // Its own, or All's on All: changed for real. Inherited: changed for this label and its sub-labels.
+  const isOwn = (l: LaneDTO) => l.labelId === level;
+
+  async function renameHere(lane: BoardLane, name: string) {
+    if (!isOwn(lane))
+      return editCustom((c) => ({
+        ...c,
+        names: !name.trim() || name.trim() === lane.inheritedName ? without(c.names, lane.id) : { ...c.names, [lane.id]: name.trim() },
+      }));
+    const rename = (to: string) => setLanes((prev) => prev.map((l) => (l.id === lane.id ? { ...l, name: to } : l)));
+    rename(name);
+    await save(() => renameLane(lane.id, name), () => rename(lane.name));
+  }
+
+  const setHiddenHere = (id: string, hide: boolean) =>
+    editCustom((c) => {
+      const above = resolveLanes(lanes, workspace.chain.slice(0, -1).map((x) => x.labelId), custom).find((l) => l.id === id)?.hidden ?? false;
+      return { ...c, hidden: above === hide ? without(c.hidden, id) : { ...c.hidden, [id]: hide } };
+    });
+
+  async function moveLane(id: string, dir: -1 | 1) {
+    const shown = shownLanes.map((l) => l.id);
+    const other = shown[shown.indexOf(id) + dir];
+    if (!other) return;
+    const swapped = board.map((l) => (l.id === id ? other : l.id === other ? id : l.id));
+    if (level) return editCustom((c) => ({ ...c, order: swapped }));
     const before = lanes;
-    const next = [...lanes];
-    [next[index], next[target]] = [next[target], next[index]];
-    setLanes(next);
-    await save(() => reorderLanes(workspace.id, next.map((l) => l.id)), () => setLanes(before));
+    setLanes([...swapped.map((x) => lanes.find((l) => l.id === x)!), ...lanes.filter((l) => !swapped.includes(l.id))]);
+    await save(() => reorderLanes(workspace.id, swapped), () => setLanes(before));
   }
 
   async function removeLane(lane: LaneDTO) {
-    // Its emails go back to unsorted.
+    if (!isOwn(lane)) return setHiddenHere(lane.id, true);
     const before = { lanes, unsorted };
-    setLanes((prev) => prev.filter((l) => l.id !== lane.id));
-    setUnsorted((prev) => byDate([...prev, ...lane.threadIds]));
+    const own = lanes.find((l) => l.id === lane.id)?.threadIds ?? [];
+    if (lane.parentId) {
+      // A label's own: its cards stay in the status it sat in.
+      setLanes((prev) =>
+        prev
+          .filter((l) => l.id !== lane.id)
+          .map((l) => ({
+            ...l,
+            parentId: l.parentId === lane.id ? lane.parentId : l.parentId,
+            threadIds: l.id === lane.parentId ? [...l.threadIds, ...own] : l.threadIds,
+          })),
+      );
+    } else {
+      // All's: its emails go back to unsorted, with those of any statuses in it.
+      const gone = withDescendants(lanes, lane.id);
+      const back = lanes.filter((l) => gone.has(l.id)).flatMap((l) => l.threadIds);
+      setLanes((prev) => prev.filter((l) => !gone.has(l.id)));
+      setUnsorted((prev) => byDate([...prev, ...back]));
+    }
     await save(() => deleteLane(lane.id), () => apply(before));
   }
 
@@ -846,12 +936,12 @@ export function LabelBoard({
           .map((e) => ({
             threadId: e.threadId,
             title: e.title,
-            status: l.name,
+            status: nameOf(l),
             labelIds: cardLabelIds(e),
             senders: e.threads.map((t) => senderAddress(t.from)),
           })),
       ),
-    [lanes, emails],
+    [lanes, emails, nameOf],
   );
 
   // An email (or card) went into `card`: it leaves the columns. If the card had
@@ -938,15 +1028,19 @@ export function LabelBoard({
       if (!lane || lane.finished || !since) return null;
       const days = Math.floor((Date.now() - Date.parse(since)) / 86_400_000);
       if (days < 1) return null;
-      return { text: `${days} day${days === 1 ? "" : "s"} in ${lane.name}`, stale: lane.reopenOnReply && days >= STALE_DAYS };
+      return { text: `${days} day${days === 1 ? "" : "s"} in ${nameOf(lane)}`, stale: lane.reopenOnReply && days >= STALE_DAYS };
     },
-    [lanes],
+    [lanes, nameOf],
   );
   const cardBoard = {
     toggleTask,
     ageOf,
-    statuses: lanes.map((l) => ({ id: l.id, name: l.name })),
-    statusOf: (threadId: string) => lanes.find((l) => l.threadIds.includes(threadId))?.id ?? null,
+    subStatus: (threadId: string) => {
+      const l = lanes.find((x) => x.threadIds.includes(threadId));
+      return l && columnOf(l.id) !== l.id ? l.name : null;
+    },
+    statuses: shownLanes.map((l) => ({ id: l.id, name: l.name })),
+    statusOf: (threadId: string) => columnOf(lanes.find((l) => l.threadIds.includes(threadId))?.id) ?? null,
     moveTo: (threadId: string, statusId: string | null) => void place(threadId, statusId ?? UNSORTED),
     canFile: (threadId: string) => !lanes.some((l) => l.threadIds.includes(threadId)) && !emails[threadId]?.hidden,
     file: (threadId: string) => void file(threadId, true),
@@ -1109,7 +1203,7 @@ export function LabelBoard({
   };
   const addToBoardFromWaiting = async (threadId: string) => {
     if (!(await ensureWaitingCard(threadId))) return;
-    const first = lanes[0];
+    const first = shownLanes[0];
     if (!first) return setSaveError("Add a status to the board first.");
     await place(threadId, first.id);
   };
@@ -1149,10 +1243,10 @@ export function LabelBoard({
       } else if ((ev.key === "f" || ev.key === "h") && fromFirst && !emails[selected]?.hidden) {
         ev.preventDefault();
         void file(selected, true);
-      } else if (/^[1-9]$/.test(ev.key) && lanes[Number(ev.key) - 1]) {
+      } else if (/^[1-9]$/.test(ev.key) && shownLanes[Number(ev.key) - 1]) {
         ev.preventDefault();
         if (fromFirst) openNext(selected);
-        void place(selected, lanes[Number(ev.key) - 1].id);
+        void place(selected, shownLanes[Number(ev.key) - 1].id);
       }
     };
     window.addEventListener("keydown", onKey);
@@ -1169,6 +1263,9 @@ export function LabelBoard({
     });
   };
 
+  // Where a status added on this label can sit: any it inherits.
+  const parents = board.filter((l) => !isOwn(l) && !l.hidden);
+  const newInId = parents.find((l) => l.id === newIn)?.id ?? (parents.find((l) => !l.finished) ?? parents[0])?.id ?? "";
   const selectedEmail = selected ? emails[selected] : undefined;
   const activeEmail = activeId ? emails[activeId] : undefined;
 
@@ -1257,7 +1354,7 @@ export function LabelBoard({
                 if (!containerOf(id, { lanes, unsorted })) setUnsorted((prev) => byDate([...prev, id]));
               }}
               onAddToBoard={addToBoardFromWaiting}
-              firstLaneName={lanes[0]?.name ?? "the board"}
+              firstLaneName={shownLanes[0]?.name ?? "the board"}
               onFileWaiting={fileFromWaiting}
               onTrashWaiting={trashFromWaiting}
             />
@@ -1301,13 +1398,13 @@ export function LabelBoard({
               emails={emails}
               labelId={sourceLabelId}
               isFirst={i === 0}
-              isLast={i === lanes.length - 1}
-              onMove={(dir) => moveLane(i, dir)}
-              onRename={async (name) => {
-                const rename = (to: string) => setLanes((prev) => prev.map((l) => (l.id === lane.id ? { ...l, name: to } : l)));
-                rename(name);
-                await save(() => renameLane(lane.id, name), () => rename(lane.name));
-              }}
+              isLast={i === shownLanes.length - 1}
+              inherited={!isOwn(lane)}
+              aboveName={aboveName}
+              insideName={lane.parentId && isOwn(lane) ? (board.find((l) => l.id === lane.parentId)?.name ?? null) : null}
+              onShow={() => setHiddenHere(lane.id, false)}
+              onMove={(dir) => moveLane(lane.id, dir)}
+              onRename={(name) => renameHere(lane, name)}
               onDelete={() => removeLane(lane)}
               onReopenChange={async (on) => {
                 const set = (v: boolean) => setLanes((prev) => prev.map((l) => (l.id === lane.id ? { ...l, reopenOnReply: v } : l)));
@@ -1315,7 +1412,8 @@ export function LabelBoard({
                 await save(() => setLaneReopenOnReply(lane.id, on), () => set(!on));
               }}
               onFinishedChange={async (on) => {
-                const set = (v: boolean) => setLanes((prev) => prev.map((l) => (l.id === lane.id ? { ...l, finished: v } : l)));
+                const all = withDescendants(lanes, lane.id);
+                const set = (v: boolean) => setLanes((prev) => prev.map((l) => (all.has(l.id) ? { ...l, finished: v } : l)));
                 set(on);
                 await save(() => setLaneFinished(lane.id, on), () => set(!on));
               }}
@@ -1335,10 +1433,10 @@ export function LabelBoard({
             <form
               onSubmit={async (e) => {
                 e.preventDefault();
-                if (!newLane.trim()) return;
+                if (!newLane.trim() || (level && !newInId)) return;
                 await save(
                   async () => {
-                    const lane = await createLane(workspace.id, newLane);
+                    const lane = await createLane(workspace.id, newLane, level ? { labelId: level, parentId: newInId } : undefined);
                     setLanes((prev) => [...prev, lane]);
                     setNewLane("");
                   },
@@ -1351,17 +1449,62 @@ export function LabelBoard({
               <input
                 value={newLane}
                 onChange={(e) => setNewLane(e.target.value)}
-                placeholder="Add status"
+                placeholder={lens ? `Add status for ${title}` : "Add status"}
                 className="w-full rounded-2xl border-2 border-dashed border-faint bg-cream/85 py-2 pr-3 pl-9 text-sm font-semibold text-bark outline-none transition placeholder:text-muted hover:border-terracotta/60 hover:bg-cream focus:border-terracotta focus:bg-cream"
               />
             </form>
-            {lanes.length === 0 && (
-              <p className="card-tactile animate-rise rounded-2xl px-3 py-2 text-xs leading-relaxed text-bark">
-                <ThemeIcon icon={look.icons.hint} size={16} className="mr-1" />
-                Add statuses for your work to move through, for example To do, Waiting and Done, then drag emails into them.
+            {level && newLane.trim() && parents.length > 0 && (
+              <label className="card-tactile block rounded-2xl px-3 py-2 text-xs text-bark">
+                Sits in{" "}
+                <select value={newInId} onChange={(e) => setNewIn(e.target.value)} className="field rounded-lg px-2 py-1 text-xs text-bark">
+                  {parents.map((l) => (
+                    <option key={l.id} value={l.id}>
+                      {l.name}
+                    </option>
+                  ))}
+                </select>
+                <span className="mt-1 block text-muted">Its cards show there on {aboveName === "All" ? "All" : `${aboveName} and All`}. Press Enter to add it.</span>
+              </label>
+            )}
+            {level && (board.some((l) => l.hidden) || !isEmptyCustom(custom[level])) && (
+              <div className="card-tactile space-y-1.5 rounded-2xl px-3 py-2 text-xs text-bark">
+                {board.some((l) => l.hidden) && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-muted">Hidden here:</span>
+                    {board
+                      .filter((l) => l.hidden)
+                      .map((l) => (
+                        <button key={l.id} onClick={() => setHiddenHere(l.id, false)} className="btn" title="Show it on this board again">
+                          + {l.name}
+                        </button>
+                      ))}
+                  </div>
+                )}
+                {!isEmptyCustom(custom[level]) && (
+                  <button
+                    onClick={() => editCustom(() => EMPTY_CUSTOM)}
+                    className="btn"
+                    title={`Undo the names, order and hiding set here. Statuses added here stay.`}
+                  >
+                    Follow {aboveName} again
+                  </button>
+                )}
+              </div>
+            )}
+            {level && (
+              <p className="px-1 text-xs text-muted">
+                Statuses flow down from {aboveName}. What you change here is for {title.split("/").pop()} and its sub-labels.
               </p>
             )}
-            <LaneTemplates
+            {shownLanes.length === 0 && (
+              <p className="card-tactile animate-rise rounded-2xl px-3 py-2 text-xs leading-relaxed text-bark">
+                <ThemeIcon icon={look.icons.hint} size={16} className="mr-1" />
+                {level
+                  ? `Add statuses on ${aboveName} first: they flow down to here.`
+                  : "Add statuses for your work to move through, for example To do, Waiting and Done, then drag emails into them."}
+              </p>
+            )}
+            {!level && <LaneTemplates
               templates={templates}
               hasLanes={lanes.length > 0}
               onUse={async (t) => {
@@ -1372,7 +1515,7 @@ export function LabelBoard({
               }}
               onSave={async (name) => {
                 await save(async () => {
-                  const t = await saveLaneTemplate(name, lanes.map((l) => ({ name: l.name, reopenOnReply: l.reopenOnReply, finished: l.finished })));
+                  const t = await saveLaneTemplate(name, board.map((l) => ({ name: l.name, reopenOnReply: l.reopenOnReply, finished: l.finished })));
                   setTemplates((prev) => [...prev, t]);
                 }, () => {});
               }}
@@ -1380,7 +1523,7 @@ export function LabelBoard({
                 setTemplates((prev) => prev.filter((x) => x.id !== t.id));
                 await save(() => deleteLaneTemplate(t.id), () => setTemplates((prev) => [...prev, t]));
               }}
-            />
+            />}
           </div>
         </section>
         )}
@@ -1529,6 +1672,10 @@ function Lane({
   labelId,
   isFirst,
   isLast,
+  inherited,
+  aboveName,
+  insideName,
+  onShow,
   onMove,
   onRename,
   onDelete,
@@ -1545,14 +1692,18 @@ function Lane({
   colors,
   icon,
 }: {
-  lane: LaneDTO;
+  lane: BoardLane;
   emails: Record<string, BoardEmail>;
   labelId: string;
   isFirst: boolean;
   isLast: boolean;
+  inherited: boolean; // it flows down from the board above: changes are for this label
+  aboveName: string;
+  insideName: string | null; // added by this label: the status it sits in above
+  onShow: () => void; // hidden here, but still holding cards: bring it back
   onMove: (dir: -1 | 1) => void;
   onRename: (name: string) => Promise<void>;
-  onDelete: () => Promise<void>;
+  onDelete: () => Promise<void>; // hides it, if inherited
   onReopenChange: (on: boolean) => Promise<void>;
   onFinishedChange: (on: boolean) => Promise<void>;
   onOpen: (threadId: string) => void;
@@ -1578,33 +1729,35 @@ function Lane({
     >
       <div className={`mx-6 mt-0 h-1.5 rounded-b-full ${colors.bar}`} />
       <ResizeHandle width={width.width} onResize={width.setWidth} onDone={width.save} onReset={width.reset} label="Resize statuses" />
-      <div className="group flex items-center gap-1 px-3 pt-2.5 pb-1">
+      <div className="group relative flex items-center gap-1 px-3 pt-2.5 pb-1">
         <ThemeIcon icon={icon} size={20} className="cursor-default text-lg hover:animate-wiggle" />
         <InlineEdit value={lane.name} onSave={onRename} className={`font-display text-base font-semibold ${colors.text}`} />
         <span key={lane.threadIds.length} className={`animate-pop rounded-full px-2 text-[0.6875rem] font-bold text-cream ${colors.count}`}>
           {lane.threadIds.length}
         </span>
+        {inherited && lane.name !== lane.inheritedName && (
+          <button
+            onClick={() => onRename(lane.inheritedName)}
+            className="btn btn-icon"
+            title={`Renamed here. ${aboveName} calls it “${lane.inheritedName}”: click to use that.`}
+            aria-label={`Use the name ${lane.inheritedName}`}
+          >
+            <span className="glyph">✎</span>
+          </button>
+        )}
         {lane.reopenOnReply && (
           <span className="text-xs text-muted" title="A new reply sends a card back to triage">
             <span className="glyph">↩</span>
           </span>
-        )}
-        {lane.finished && lane.threadIds.length > 0 && (
-          <button
-            onClick={onArchive}
-            className="btn-press ml-1 rounded-lg bg-cream/80 px-2 py-0.5 text-xs font-semibold text-bark hover:text-terracotta"
-            title="Clear these done cards off the board. They're kept in Summary (Gmail is left alone)."
-          >
-            Archive
-          </button>
         )}
         {lane.finished && (
           <span className="text-xs text-muted" title="Finished: cards here are done. Archive clears them off the board; they're kept in Summary">
             <span className="glyph">✓</span>
           </span>
         )}
-        <div className="ml-auto flex items-center gap-0.5 opacity-0 transition group-hover:opacity-100 max-md:opacity-100">
-          <button
+        {/* On desktop these float over the header when it's hovered, so the name keeps its room. */}
+        <div className="ml-auto flex items-center gap-0.5 transition focus-within:opacity-100 md:pointer-events-none md:absolute md:top-1.5 md:right-2 md:z-10 md:rounded-xl md:bg-cream md:p-0.5 md:opacity-0 md:shadow-md md:group-focus-within:pointer-events-auto md:group-focus-within:opacity-100 md:group-hover:pointer-events-auto md:group-hover:opacity-100">
+          {!inherited && <button
             onClick={() => onReopenChange(!lane.reopenOnReply)}
             className="btn btn-icon"
             title={
@@ -1615,8 +1768,8 @@ function Lane({
             aria-pressed={lane.reopenOnReply}
           >
             <span className="glyph">↩</span>
-          </button>
-          <button
+          </button>}
+          {!inherited && !lane.parentId && <button
             onClick={() => onFinishedChange(!lane.finished)}
             className="btn btn-icon"
             title={
@@ -1627,16 +1780,39 @@ function Lane({
             aria-pressed={lane.finished}
           >
             <span className="glyph">✓</span>
-          </button>
+          </button>}
           <button disabled={isFirst} onClick={() => onMove(-1)} className="btn btn-icon" title="Move left">
             <span className="glyph">‹</span>
           </button>
           <button disabled={isLast} onClick={() => onMove(1)} className="btn btn-icon" title="Move right">
             <span className="glyph">›</span>
           </button>
-          <ConfirmButton label="✕" confirmLabel="Delete status?" onConfirm={onDelete} small />
+          {!lane.hidden && <ConfirmButton label="✕" confirmLabel={inherited ? "Hide here?" : "Delete status?"} onConfirm={onDelete} small />}
         </div>
       </div>
+      {(insideName || lane.hidden || (lane.finished && lane.threadIds.length > 0)) && (
+        <div className="flex flex-wrap items-center gap-1.5 px-3 pb-1.5">
+          {insideName && (
+            <span className="truncate text-xs text-muted" title={`Only on this label and its sub-labels. On ${aboveName} its cards show in ${insideName}.`}>
+              in {insideName}
+            </span>
+          )}
+          {lane.hidden && (
+            <button onClick={onShow} className="btn" title="Hidden on this board: it goes once its cards move on. Click to keep it.">
+              Hidden: keep
+            </button>
+          )}
+          {lane.finished && lane.threadIds.length > 0 && (
+            <button
+              onClick={onArchive}
+              className="btn-press rounded-lg bg-cream/80 px-2 py-0.5 text-xs font-semibold text-bark hover:text-terracotta"
+              title="Clear these done cards off the board. They're kept in Summary (Gmail is left alone)."
+            >
+              Archive
+            </button>
+          )}
+        </div>
+      )}
       <div ref={setNodeRef} className={`flex min-h-24 flex-1 flex-col gap-2.5 overflow-y-auto px-2.5 pb-2.5 ${isOver && !rows ? "rounded-2xl bg-cream/50" : ""}`}>
         {lane.finished && lane.threadIds.length === 0 &&
           (cheer ? (

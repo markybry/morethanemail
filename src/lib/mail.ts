@@ -244,6 +244,19 @@ export async function getLabelName(user: User, labelId: string): Promise<string 
   return (await gmailLabels(user)).find((l) => l.id === labelId)?.name ?? null;
 }
 
+// A label's parents from the top, then itself ("Clients", "Clients/Acme").
+// Parents that aren't labels themselves are skipped.
+export async function labelChain(user: User, labelId: string): Promise<{ labelId: string; name: string }[]> {
+  if (labelId === INBOX) return [];
+  const all = user.isDemo ? demoLabels() : await gmailLabels(user);
+  const self = all.find((l) => l.id === labelId);
+  if (!self) return [];
+  return all
+    .filter((l) => l.id === labelId || self.name.startsWith(`${l.name}/`))
+    .sort((a, b) => a.name.length - b.name.length)
+    .map((l) => ({ labelId: l.id, name: l.name }));
+}
+
 // The user's own Gmail labels (not system ones like INBOX or CATEGORY_*),
 // with unread thread counts. labels.list has no counts, so each label is
 // fetched: that's one call per label, so the counts are kept for UNREAD_TTL.

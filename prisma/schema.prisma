@@ -8,46 +8,49 @@ datasource db {
 }
 
 model User {
-  id            String         @id @default(cuid())
-  email         String         @unique
-  name          String?
-  picture       String?
-  isDemo        Boolean        @default(false)
-  accessToken   String?
-  refreshToken  String?
-  tokenExpiry   DateTime?
-  theme         String         @default("woodland") // woodland | georgian | pixel | dev | dark | light
-  pinnedLabels  String[]       @default([]) // labels shown at the top of the sidebar, in order
-  triageFrom    DateTime? // labelled mail older than this counts as done: kept out of the triage column and Recent
-  ignoredSenders String[]     @default([]) // addresses whose mail is kept out of the Inbox column (Gmail is untouched)
-  allowedSenders String[]     @default([]) // addresses whose Updates/Promotions mail shows with Primary instead of in the tray
-  notWaiting    String[]       @default([]) // sent message ids that need no reply: kept off "Waiting for a reply"
-  createdAt     DateTime       @default(now())
-  workspaces    Workspace[]
-  emails        Email[]
-  laneTemplates LaneTemplate[]
-  activity      Activity[]
-  tasks         Task[]
+  id             String         @id @default(cuid())
+  email          String         @unique
+  name           String?
+  picture        String?
+  isDemo         Boolean        @default(false)
+  accessToken    String?
+  refreshToken   String?
+  tokenExpiry    DateTime?
+  theme          String         @default("woodland") // woodland | georgian | pixel | dev | dark | light
+  pinnedLabels   String[]       @default([]) // labels shown at the top of the sidebar, in order
+  triageFrom     DateTime? // labelled mail older than this counts as done: kept out of the triage column and Recent
+  ignoredSenders String[]       @default([]) // addresses whose mail is kept out of the Inbox column (Gmail is untouched)
+  allowedSenders String[]       @default([]) // addresses whose Updates/Promotions mail shows with Primary instead of in the tray
+  notWaiting     String[]       @default([]) // sent message ids that need no reply: kept off "Waiting for a reply"
+  createdAt      DateTime       @default(now())
+  workspaces     Workspace[]
+  emails         Email[]
+  laneTemplates  LaneTemplate[]
+  activity       Activity[]
+  tasks          Task[]
 }
 
 // A workflow: a set of statuses (lanes) that cards move through. There is one,
 // stored with labelId INBOX; opening any other label shows it filtered to that label.
 model Workspace {
-  id         String      @id @default(cuid())
-  userId     String
-  user       User        @relation(fields: [userId], references: [id], onDelete: Cascade)
-  labelId    String
-  name       String // the label's name when the workspace was created
-  createdAt  DateTime    @default(now())
-  lanes      Lane[]
-  placements Placement[]
-  tickets    Email[] // tickets made in this workspace that have no email
-  activity   Activity[]
+  id          String       @id @default(cuid())
+  userId      String
+  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  labelId     String
+  name        String // the label's name when the workspace was created
+  createdAt   DateTime     @default(now())
+  lanes       Lane[]
+  laneCustoms LaneCustom[]
+  placements  Placement[]
+  tickets     Email[] // tickets made in this workspace that have no email
+  activity    Activity[]
 
   @@unique([userId, labelId])
 }
 
-// A column the user adds to sort a workspace's emails. Workspaces start with none.
+// A status. With no label it's on All, and flows down to every label. One added
+// on a label's board (labelId) flows down to its sub-labels, and sits inside
+// another status (parentId), where its cards show on the boards above.
 model Lane {
   id            String      @id @default(cuid())
   workspaceId   String
@@ -56,9 +59,28 @@ model Lane {
   position      Int         @default(0)
   reopenOnReply Boolean     @default(false) // a new reply sends the email back to unsorted
   finished      Boolean     @default(false) // work here is finished (Done); not counted as open
+  labelId       String?
+  parentId      String?
+  parent        Lane?       @relation("SubLanes", fields: [parentId], references: [id], onDelete: Cascade)
+  children      Lane[]      @relation("SubLanes")
   placements    Placement[]
 
   @@index([workspaceId])
+  @@index([parentId])
+}
+
+// What one label's board changes about the statuses it inherits. Anything not
+// here follows the board above.
+model LaneCustom {
+  id          String    @id @default(cuid())
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  labelId     String
+  names       Json      @default("{}") // { laneId: name }
+  hidden      Json      @default("{}") // { laneId: true | false }
+  laneOrder   String[]  @default([])
+
+  @@unique([workspaceId, labelId])
 }
 
 // A set of lanes the user saved to start other workspaces with.

@@ -136,6 +136,7 @@ Done when: a case that has moved across three email threads is one card with one
 
 - **Rows per sub-label:** a label with sub-labels shows one row for each, across the same statuses. Dragging a card to another row swaps its sub-label in Gmail.
 - **Pick the label when a card is made:** dragging an email into a row gives it that sub-label, and emails picked up in a label's view already carry it. *Later:* a quick label picker on the unfiltered workflow.
+- **Statuses flow down the labels** (2026-11-30, at the user's request): labels can customise the statuses they inherit. A card still has one status; one a label adds sits inside a status above it.
 - **Recent** (added at the user's request): the first column switches between "To triage" and "Recent", which is labelled mail not yet in a status, newest first, with cards already in a status marked. A label's first column includes its sub-labels' emails.
 - **Pin a label** to the top of the sidebar, with a count of its cards that are not finished.
 - **New label for this card** in the card panel (a nested label, as now), for when one card turns into several.
