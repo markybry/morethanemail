@@ -317,6 +317,8 @@ function List({ loading, empty, children }: { loading: boolean; empty: string; c
   return <ul className="space-y-1.5 p-2">{children}</ul>;
 }
 
+export type RowAction = { label: string; run: () => void; phoneOnly?: boolean };
+
 export function Row({
   i,
   card,
@@ -337,8 +339,8 @@ export function Row({
   plain?: boolean; // just an email, nothing added
   when: string;
   onOpen: (threadId: string) => void;
-  action?: { label: string; run: () => void };
-  actions?: { label: string; run: () => void }[];
+  action?: RowAction;
+  actions?: RowAction[];
   dragProps?: React.ComponentProps<"li">; // a row that can be dragged up to the board
   dragging?: boolean;
 }) {
@@ -398,7 +400,7 @@ export function Row({
                   e.stopPropagation();
                   a.run();
                 }}
-                className={`btn ${k === 0 ? "ml-auto" : ""} opacity-0 group-hover:opacity-100 focus:opacity-100 max-md:opacity-100`}
+                className={`btn ${k === 0 ? "ml-auto" : actions[k - 1].phoneOnly ? "md:ml-auto" : ""} ${a.phoneOnly ? "md:hidden" : ""} opacity-0 group-hover:opacity-100 focus:opacity-100 max-md:opacity-100`}
               >
                 {a.label}
               </button>

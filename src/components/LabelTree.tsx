@@ -8,6 +8,7 @@ import type { MailLabel } from "@/lib/mail";
 import { useMail } from "./MailContext";
 import { ThemeIcon, useTheme } from "./ThemeContext";
 import { makeLabelIcon } from "@/lib/labelColors";
+import { useFileOver } from "@/lib/fileDrop";
 
 type Node = { segment: string; path: string; label?: MailLabel; children: Node[] };
 
@@ -100,7 +101,7 @@ export function MailNav() {
             const count = openCount(id);
             const color = colorOf(id);
             return (
-              <NavRow key={id} href={hrefFor(id)} active={activeId === id} activeColor={color}>
+              <NavRow key={id} labelId={id} href={hrefFor(id)} active={activeId === id} activeColor={color}>
                 <span className="mx-1.5 h-2 w-2 shrink-0 rounded-full" style={{ background: color }} />
                 <span className="truncate font-semibold text-side-strong" title={label.name}>
                   {label.name.split("/").join(" › ")}
@@ -264,7 +265,7 @@ function LabelRow({
     </>
   );
   const row = node.label ? (
-    <NavRow href={hrefFor(node.label.id)} onClick={onNavigate} active={active} activeColor={color}>
+    <NavRow labelId={node.label.id} href={hrefFor(node.label.id)} onClick={onNavigate} active={active} activeColor={color}>
       {content}
     </NavRow>
   ) : (
@@ -277,24 +278,28 @@ function LabelRow({
 }
 
 function NavRow({
+  labelId,
   href,
   onClick,
   active,
   activeColor,
   children,
 }: {
+  labelId?: string; // a label: mail dropped on it is filed under it
   href?: string;
   onClick?: () => void;
   active: boolean;
   activeColor?: string;
   children: React.ReactNode;
 }) {
+  const drop = labelId?.startsWith("Label_") ? labelId : undefined;
+  const over = useFileOver(drop);
   const className = `group mx-2 flex w-[calc(100%-1rem)] items-center gap-1.5 rounded-xl py-1 pr-3 pl-3 text-left text-sm transition hover:translate-x-0.5 hover:bg-white/10 ${
-    active ? "text-side-strong" : ""
-  }`;
+    active || over ? "text-side-strong" : ""
+  } ${over ? "bg-side-accent/25 ring-2 ring-side-accent" : ""}`;
   const style = active && activeColor ? { background: `${activeColor}33`, boxShadow: `inset 3px 0 0 ${activeColor}` } : undefined;
   return href ? (
-    <Link href={href} onClick={onClick} className={className} style={style}>
+    <Link href={href} onClick={onClick} className={className} style={style} data-file-drop={drop}>
       {children}
     </Link>
   ) : (

@@ -67,6 +67,7 @@ import { TasksView } from "./TasksView";
 import { FileUnder } from "./FileUnder";
 import type { Due } from "./DuePicker";
 import { cached, isFresh, remember } from "@/lib/clientCache";
+import { FILE_AREA, fileTargetAt, setFileDrop } from "@/lib/fileDrop";
 
 // A label's list fetched this recently is shown without asking Gmail again.
 const LIST_FRESH_MS = 3 * 60_000;
@@ -98,6 +99,7 @@ const LANE_THEMES = [
 const T = "t:"; // draggable email ids
 const LANE = "lane:"; // droppable column ids; "lane:<id>#<row>" for one row of a column
 const fromId = (id: string) => id.slice(T.length);
+const FILE = "file:"; // what the pointer is over on the sidebar, while filing by drag
 const GENERAL = "__general"; // the row for cards with no sub-label
 const STALE_DAYS = 7; // a card waiting this long is flagged
 const REFRESH_MS = 2 * 60_000; // how often cards in a status are checked for new replies
@@ -136,7 +138,7 @@ export function LabelBoard({
   ignoredSenders: string[];
   allowedSenders: string[];
 }) {
-  const { reloadLabels, labelNames, labels } = useMail();
+  const { reloadLabels, labelNames, labels, noteLabelUsed } = useMail();
   const { theme: look } = useTheme();
   const lens = workspace.lens;
   // The label whose Gmail emails fill the first column.
@@ -522,6 +524,7 @@ export function LabelBoard({
   const [activeId, setActiveId] = useState<string | null>(null);
   const [overLane, setOverLane] = useState<string | null>(null);
   const [fromDock, setFromDock] = useState(false); // dragging a card out of triage
+  const [overSide, setOverSide] = useState(false); // dragging it over the sidebar, to file it
   const laneWidth = useStoredWidth("mte.w.lane", 360, 200, 720);
   const snapshot = useRef<(Columns & { from?: string }) | null>(null);
 
@@ -655,6 +658,11 @@ export function LabelBoard({
   const firstList = [...triageIds, ...inboxTray];
   // Collapsed away when there's nothing in it (kept until the drop while its last card is dragged out).
   const showDock = triageIds.length > 0 || inboxTray.length > 0 || fromDock;
+  // The sidebar shows its File area while there's mail here to drag onto it.
+  useEffect(() => {
+    setFileDrop({ ready: view === "lanes" && showDock });
+    return () => setFileDrop({ ready: false });
+  }, [view, showDock]);
   // Would a card taken off the board show in triage? Mail archived in Gmail isn't in the Inbox's.
   const canTriage = (t: string) => {
     const e = emails[t];
@@ -665,10 +673,16 @@ export function LabelBoard({
   const cardUnderPointer: Modifier = ({ activatorEvent, draggingNodeRect, transform }) => {
     const at = fromDock && activatorEvent ? getEventCoordinates(activatorEvent) : null;
     if (!at || !draggingNodeRect) return transform;
-    return { ...transform, x: transform.x + at.x - draggingNodeRect.left - dockCardWidth / 2, y: transform.y + at.y - draggingNodeRect.top - 24 };
+    // Over the sidebar it hangs off the pointer, so the label under it can be read.
+    const [dx, dy] = overSide ? [12, 22] : [-dockCardWidth / 2, -24];
+    return { ...transform, x: transform.x + at.x - draggingNodeRect.left + dx, y: transform.y + at.y - draggingNodeRect.top + dy };
   };
 
   const collision: CollisionDetection = (args) => {
+    // Triage mail over the sidebar is being filed, not put in the nearest status.
+    const at = fromDock ? args.pointerCoordinates : null;
+    const target = at ? fileTargetAt(at.x, at.y) : null;
+    if (target !== null) return [{ id: `${FILE}${target}` }];
     const hits = pointerWithin(args);
     // Over the dock: never a card scrolled out of sight behind it.
     const dock = hits.filter((h) => h.id === DOCK_ID);
@@ -721,11 +735,27 @@ export function LabelBoard({
     setActiveId(id);
     const from = lanes.find((l) => l.threadIds.includes(id))?.id ?? UNSORTED;
     setFromDock(from === UNSORTED);
+    setFileDrop({ dragging: from === UNSORTED });
     snapshot.current = { lanes, unsorted, from };
   }
 
+  // Where on the sidebar it would be filed: a target, "" for nowhere in particular, null if not over it.
+  const fileTargetOf = (collisions: DragOverEvent["collisions"]) => {
+    const id = String(collisions?.[0]?.id ?? "");
+    return id.startsWith(FILE) ? id.slice(FILE.length) : null;
+  };
+
   // Cards follow the pointer into lanes while dragging; the drop saves the move.
-  function onDragOver({ active, over }: DragOverEvent) {
+  function onDragOver({ active, over, collisions }: DragOverEvent) {
+    const filing = fileTargetOf(collisions);
+    setFileDrop({ over: filing || null });
+    setOverSide(filing !== null);
+    if (filing !== null) {
+      // It was shown in any status it was dragged across: not any more.
+      setOverLane(null);
+      if (snapshot.current) apply(snapshot.current);
+      return;
+    }
     const id = fromId(String(active.id));
     const cols = { lanes, unsorted };
     const target = over ? targetOf(String(over.id), cols) : undefined;
@@ -736,13 +766,22 @@ export function LabelBoard({
     apply(moveInto(cols, id, target, before));
   }
 
-  async function onDragEnd({ active, over }: DragEndEvent) {
+  async function onDragEnd({ active, over, collisions }: DragEndEvent) {
     const snap = snapshot.current;
     snapshot.current = null;
     setActiveId(null);
     setOverLane(null);
     setFromDock(false);
+    setFileDrop({ dragging: false, over: null });
+    setOverSide(false);
     const id = fromId(String(active.id));
+    const filing = fileTargetOf(collisions);
+    if (filing !== null) {
+      if (snap) apply(snap);
+      if (filing === FILE_AREA) void file(id, true);
+      else if (filing) await fileInto(id, filing);
+      return;
+    }
     const cols = { lanes, unsorted };
     const target = over ? targetOf(String(over.id), cols) : undefined;
     if (!snap || !target) {
@@ -969,14 +1008,15 @@ export function LabelBoard({
   };
 
   // Says whether it saved.
-  const fileNow = async (threadId: string, filed: boolean): Promise<boolean> => {
+  const fileNow = async (threadId: string, filed: boolean, labelIds?: string[]): Promise<boolean> => {
     const e = emailsRef.current[threadId] ?? emails[threadId];
     if (!e) return false;
     if (filed && selected === threadId) openNext(threadId);
     const set = (v: boolean) => setEmails((prev) => (prev[threadId] ? { ...prev, [threadId]: { ...prev[threadId], hidden: v } } : prev));
     set(filed);
     // Filing only hides it here: the email stays exactly where it is in Gmail.
-    return save(() => setHidden(snapshotOf(e), filed), () => set(!filed));
+    // labelIds: labels set a moment ago, so the saved ones aren't put back as they were.
+    return save(() => setHidden({ ...snapshotOf(e), ...(labelIds ? { labelIds } : {}) }, filed), () => set(!filed));
   };
 
   // Only labelled things are filed: anything without a label asks for one first
@@ -1012,12 +1052,46 @@ export function LabelBoard({
         if (!cur) return prev;
         return { ...prev, [id]: { ...cur, labelIds, threads: cur.threads.map((t) => (t.threadId === id ? { ...t, labelIds } : t)) } };
       });
-      if (andFile) void fileNow(id, true);
+      if (andFile) void fileNow(id, true, labelIds);
     }
     if (andFile) settleWaitingFile(ids, true);
     setFileAsk(null);
     setLabelAsk(null);
     return undefined;
+  };
+
+  // Dropped on a label in the sidebar: labelled and filed, with Undo.
+  const fileInto = async (id: string, labelId: string) => {
+    const e = emails[id];
+    if (!e) return;
+    const had = e.labelIds.includes(labelId);
+    const hide = (hidden: boolean) => setEmails((prev) => (prev[id] ? { ...prev, [id]: { ...prev[id], hidden } } : prev));
+    hide(true); // gone from triage straight away
+    const err = await fileUnder([id], { id: labelId }).catch(() => "Couldn't file that. Check your connection and try again.");
+    if (err) {
+      hide(false);
+      return setSaveError(err);
+    }
+    noteLabelUsed(labelId);
+    setUndo({
+      text: `Filed “${e.title}” under ${(labelNames.get(labelId) ?? "the label").split("/").join(" › ")}.`,
+      run: async () => {
+        setUndo(null);
+        let labelIds: string[] | undefined;
+        if (!had) {
+          const res = await setEmailLabels(id, [], [labelId]);
+          if (res.error || !res.labelIds) return setSaveError(res.error ?? "Couldn't take the label off.");
+          labelIds = res.labelIds;
+          const back = res.labelIds;
+          setEmails((prev) => {
+            const cur = prev[id];
+            if (!cur) return prev;
+            return { ...prev, [id]: { ...cur, labelIds: back, threads: cur.threads.map((t) => (t.threadId === id ? { ...t, labelIds: back } : t)) } };
+          });
+        }
+        await fileNow(id, false, labelIds);
+      },
+    });
   };
 
   // The waiting list can show sent mail the app has never stored. Bring it in
@@ -1114,6 +1188,8 @@ export function LabelBoard({
         setActiveId(null);
         setOverLane(null);
         setFromDock(false);
+        setFileDrop({ dragging: false, over: null });
+        setOverSide(false);
       }}
     >
       <div className="flex h-full min-h-0 flex-col">
@@ -1319,8 +1395,6 @@ export function LabelBoard({
             isInbox={isInbox}
             hideLabelId={isInbox ? undefined : sourceLabelId}
             triage={{
-              firstLaneName: lanes[0]?.name ?? null,
-              addToBoard: (id) => lanes[0] && void place(id, lanes[0].id),
               file: (id) => file(id, true),
               trash: (id) => void trash(id),
             }}

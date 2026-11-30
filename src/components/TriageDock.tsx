@@ -5,7 +5,7 @@ import { useDroppable } from "@dnd-kit/core";
 import { SortableContext, useSortable } from "@dnd-kit/sortable";
 import type { BoardEmail } from "@/lib/types";
 import { UNSORTED } from "./EmailPanel";
-import { isPlainEmail, Row } from "./ListView";
+import { isPlainEmail, Row, type RowAction } from "./ListView";
 
 // Droppable id of the dock; the board reads it as "lane:" + the unsorted column.
 export const DOCK_ID = `lane:${UNSORTED}`;
@@ -41,16 +41,14 @@ export function unfoldTriage() {
 
 // What a row still to triage can do, without opening it first.
 export type Triage = {
-  firstLaneName: string | null; // the board's first status, if it has one
-  addToBoard: (threadId: string) => void;
   file: (threadId: string) => void; // asks for a label first when it has none
   trash: (threadId: string) => void; // to Gmail's Trash, with undo
 };
-// Rows with a tag (sent mail) only get Delete.
+// Rows with a tag (sent mail) only get Delete. Filing is a drag onto the sidebar,
+// with a button only on phones, where the sidebar is out of sight.
 function triageActions(t: Triage, e: BoardEmail, tag: string | undefined) {
-  const out: { label: string; run: () => void }[] = [];
-  if (!tag && t.firstLaneName) out.push({ label: `+ ${t.firstLaneName}`, run: () => t.addToBoard(e.threadId) });
-  if (!tag && !e.hidden) out.push({ label: "File", run: () => t.file(e.threadId) });
+  const out: RowAction[] = [];
+  if (!tag && !e.hidden) out.push({ label: "File", run: () => t.file(e.threadId), phoneOnly: true });
   if (!e.local) out.push({ label: "Delete", run: () => t.trash(e.threadId) });
   return out;
 }
@@ -90,7 +88,7 @@ export function TriageDock({
   const [trayOpen, toggleTray] = useFold(TRAY_KEY, false);
   const { setNodeRef, isOver } = useDroppable({ id: DOCK_ID });
   const trayUnread = trayIds.filter((id) => emails[id]?.unread).length;
-  const row = (id: string, i: number, tag: string | undefined, more: { label: string; run: () => void }[] = []) => {
+  const row = (id: string, i: number, tag: string | undefined, more: RowAction[] = []) => {
     const e = emails[id];
     if (!e) return null;
     return (
@@ -120,7 +118,7 @@ export function TriageDock({
             <span className="glyph">{open ? "▾" : "▸"}</span> {isInbox ? "Inbox to triage" : "To triage"}
           </button>
           <span className="text-xs text-muted">{ids.length}</span>
-          {open && <span className="text-xs text-muted max-md:hidden">Drag up into a status</span>}
+          {open && <span className="text-xs text-muted max-md:hidden">Drag up into a status, or onto the sidebar to file</span>}
           {cutoff.from && (
             <span className="text-xs text-muted">
               Cleared {new Date(cutoff.from).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}{" "}
@@ -197,7 +195,7 @@ function DraggableRow({
   hideLabelId?: string;
   tag?: string;
   onOpen: (threadId: string) => void;
-  actions: { label: string; run: () => void }[];
+  actions: RowAction[];
 }) {
   // Dragged out, never dropped on: anything let go over the dock lands on the dock itself.
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, isDragging } = useSortable({
