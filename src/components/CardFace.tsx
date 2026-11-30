@@ -45,7 +45,7 @@ function latestHappenings(email: BoardEmail, me: string): Happening[] {
   for (const n of email.notes) out.push({ key: `n:${n.id}`, at: n.createdAt, icon: "✎", text: n.body });
   email.activity.forEach((a, i) => {
     const text = {
-      moved: a.detail ? `Moved to ${a.detail}` : "Back to the first column",
+      moved: a.detail ? `Moved to ${a.detail}` : "Back to triage",
       ticket: "Ticket created",
       task: `Next action added: ${a.detail}`,
       taskDone: `Done: ${a.detail}`,

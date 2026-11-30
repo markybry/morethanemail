@@ -16,9 +16,10 @@ import {
   type DragEndEvent,
   type DragOverEvent,
   type DragStartEvent,
+  type Modifier,
 } from "@dnd-kit/core";
 import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
-import { CSS } from "@dnd-kit/utilities";
+import { CSS, getEventCoordinates } from "@dnd-kit/utilities";
 import {
   addThreadToCard,
   allowSender,
@@ -61,6 +62,7 @@ import { CalendarBoard } from "./CalendarBoard";
 import { NewCardForm } from "./NewCard";
 import { ListView } from "./ListView";
 import { Summary } from "./Summary";
+import { DOCK_ID, TriageDock, unfoldTriage } from "./TriageDock";
 import { TasksView } from "./TasksView";
 import { FileUnder } from "./FileUnder";
 import type { Due } from "./DuePicker";
@@ -519,6 +521,8 @@ export function LabelBoard({
   );
   const [activeId, setActiveId] = useState<string | null>(null);
   const [overLane, setOverLane] = useState<string | null>(null);
+  const [fromDock, setFromDock] = useState(false); // dragging a card out of triage
+  const laneWidth = useStoredWidth("mte.w.lane", 360, 200, 720);
   const snapshot = useRef<(Columns & { from?: string }) | null>(null);
 
   // A new reply on an email in a "reopen on reply" lane (Done, Waiting...)
@@ -640,12 +644,35 @@ export function LabelBoard({
   }, [allNewReplies]);
 
 
-  // The mail still to triage: shown in the Summary tab, and used by "open next".
+  // The mail still to triage: shown under the lanes, and used by "open next".
+  // What's in a status or Done has been dealt with, so it isn't listed even if
+  // Gmail still has it in the inbox: dragged up, it leaves.
+  const triageIds = useMemo(
+    () => (isInbox ? inboxMain : shownUnsorted).filter((t) => !placed.has(t) && !emails[t]?.done),
+    [isInbox, inboxMain, shownUnsorted, placed, emails],
+  );
   // Primary first, then the tray, so triage keys step on into the tray.
-  const firstList = isInbox ? [...inboxMain, ...inboxTray] : shownUnsorted;
+  const firstList = [...triageIds, ...inboxTray];
+  // Collapsed away when there's nothing in it (kept until the drop while its last card is dragged out).
+  const showDock = triageIds.length > 0 || inboxTray.length > 0 || fromDock;
+  // Would a card taken off the board show in triage? Mail archived in Gmail isn't in the Inbox's.
+  const canTriage = (t: string) => {
+    const e = emails[t];
+    return !!e && (!isInbox || !!e.local || cardLabelIds(e).includes("INBOX") || sentIds.includes(t));
+  };
+  // A triage row is as wide as the board: while dragged it's a card under the pointer.
+  const dockCardWidth = Math.min(laneWidth.width, 300);
+  const cardUnderPointer: Modifier = ({ activatorEvent, draggingNodeRect, transform }) => {
+    const at = fromDock && activatorEvent ? getEventCoordinates(activatorEvent) : null;
+    if (!at || !draggingNodeRect) return transform;
+    return { ...transform, x: transform.x + at.x - draggingNodeRect.left - dockCardWidth / 2, y: transform.y + at.y - draggingNodeRect.top - 24 };
+  };
 
   const collision: CollisionDetection = (args) => {
     const hits = pointerWithin(args);
+    // Over the dock: never a card scrolled out of sight behind it.
+    const dock = hits.filter((h) => h.id === DOCK_ID);
+    if (dock.length) return dock;
     const cardHits = hits.filter((h) => String(h.id).startsWith(T));
     if (cardHits.length) return cardHits;
     const rowHits = hits.filter((h) => String(h.id).includes("#"));
@@ -692,7 +719,9 @@ export function LabelBoard({
   function onDragStart({ active }: DragStartEvent) {
     const id = fromId(String(active.id));
     setActiveId(id);
-    snapshot.current = { lanes, unsorted, from: containerOf(id, { lanes, unsorted }) };
+    const from = lanes.find((l) => l.threadIds.includes(id))?.id ?? UNSORTED;
+    setFromDock(from === UNSORTED);
+    snapshot.current = { lanes, unsorted, from };
   }
 
   // Cards follow the pointer into lanes while dragging; the drop saves the move.
@@ -712,11 +741,18 @@ export function LabelBoard({
     snapshot.current = null;
     setActiveId(null);
     setOverLane(null);
+    setFromDock(false);
     const id = fromId(String(active.id));
     const cols = { lanes, unsorted };
     const target = over ? targetOf(String(over.id), cols) : undefined;
     if (!snap || !target) {
       if (snap) apply(snap);
+      return;
+    }
+    // Put back in triage where it came from, or it wouldn't show there: as it was.
+    if (target === UNSORTED && (snap.from === UNSORTED || !canTriage(id))) {
+      apply(snap);
+      if (snap.from !== UNSORTED) setSaveError("That email is archived in Gmail, so it can't go back to triage.");
       return;
     }
     let next = cols;
@@ -741,7 +777,6 @@ export function LabelBoard({
   // ----- lanes -----
   const [newLane, setNewLane] = useState("");
   const [templates, setTemplates] = useState(initialTemplates);
-  const laneWidth = useStoredWidth("mte.w.lane", 360, 200, 720);
 
   async function moveLane(index: number, dir: -1 | 1) {
     const target = index + dir;
@@ -1069,6 +1104,7 @@ export function LabelBoard({
       id="label-board" // stable id avoids an SSR/client hydration mismatch in dnd-kit's aria ids
       sensors={sensors}
       collisionDetection={collision}
+      modifiers={[cardUnderPointer]}
       onDragStart={onDragStart}
       onDragOver={onDragOver}
       onDragEnd={onDragEnd}
@@ -1077,9 +1113,10 @@ export function LabelBoard({
         snapshot.current = null;
         setActiveId(null);
         setOverLane(null);
+        setFromDock(false);
       }}
     >
-      <div className="flex h-full min-h-0 flex-col md:flex-row">
+      <div className="flex h-full min-h-0 flex-col">
         <ColumnTabs
           view={view}
           onView={changeView}
@@ -1094,7 +1131,7 @@ export function LabelBoard({
 
         {/* Desktop: a view switch above the board. On phones it sits in the column tabs. */}
         {/* The wrapper carries the board's background on desktop; on phones it dissolves and each section carries its own. */}
-        <div className="board-bg flex min-w-0 flex-1 flex-col max-md:contents">
+        <div className="board-bg flex min-h-0 min-w-0 flex-1 flex-col max-md:contents">
         <div className="flex items-center gap-2 px-4 pt-3 max-md:hidden">
           <ViewSwitch view={view} onView={changeView} />
         </div>
@@ -1111,7 +1148,11 @@ export function LabelBoard({
                   ageOf={ageOf}
                   toggleTask={toggleTask}
                   onOpen={openAny}
-                  triageCount={(isInbox ? inboxMain : shownUnsorted).length}
+                  triageCount={triageIds.length}
+                  onTriage={() => {
+                    unfoldTriage();
+                    changeView("lanes");
+                  }}
                 />
               }
               labelId={sourceLabelId}
@@ -1120,31 +1161,11 @@ export function LabelBoard({
               emails={emails}
               inLens={inLens}
               inLensIds={inLensIds}
-              inboxIds={isInbox ? inboxMain : shownUnsorted}
-              trayIds={inboxTray}
-              triage={{
-                firstLaneName: lanes[0]?.name ?? null,
-                addToBoard: (id) => lanes[0] && void place(id, lanes[0].id),
-                file: (id) => file(id, true),
-                trash: (id) => void trash(id),
-              }}
-              onAllowSender={allowFrom}
-              onIgnoreSender={ignoreFrom}
-              tagOf={tagOf}
               cutoff={{ from: triageFrom, applies: cutoffApplies }}
-              onShowOlder={setShowOlder}
-              onClearQueue={async () => {
-                const before = triageFrom;
-                const at = await setTriageFrom("now");
-                setTriageFromState(at);
-                setShowOlder(false);
-                setUndo({
-                  text: "Queue cleared: only new mail shows",
-                  run: async () => {
-                    setUndo(null);
-                    setTriageFromState(await setTriageFrom(before));
-                  },
-                });
+              onShowOlder={() => {
+                setShowOlder(true);
+                unfoldTriage();
+                changeView("lanes");
               }}
               statusOf={statusOf}
               mergeEmails={mergeEmails}
@@ -1289,6 +1310,41 @@ export function LabelBoard({
         )}
         </div>
         </div>
+
+        {view === "lanes" && showDock && (
+          <TriageDock
+            ids={triageIds}
+            trayIds={inboxTray}
+            emails={emails}
+            isInbox={isInbox}
+            hideLabelId={isInbox ? undefined : sourceLabelId}
+            triage={{
+              firstLaneName: lanes[0]?.name ?? null,
+              addToBoard: (id) => lanes[0] && void place(id, lanes[0].id),
+              file: (id) => file(id, true),
+              trash: (id) => void trash(id),
+            }}
+            tagOf={tagOf}
+            cutoff={{ from: triageFrom, applies: cutoffApplies }}
+            onOpen={openAny}
+            onAllowSender={allowFrom}
+            onIgnoreSender={ignoreFrom}
+            onShowOlder={setShowOlder}
+            onClearQueue={async () => {
+              const before = triageFrom;
+              const at = await setTriageFrom("now");
+              setTriageFromState(at);
+              setShowOlder(false);
+              setUndo({
+                text: "Queue cleared: only new mail shows",
+                run: async () => {
+                  setUndo(null);
+                  setTriageFromState(await setTriageFrom(before));
+                },
+              });
+            }}
+          />
+        )}
       </div>
 
       {undo && (
@@ -1317,7 +1373,7 @@ export function LabelBoard({
         </div>
       )}
 
-      <DragOverlay dropAnimation={null}>
+      <DragOverlay dropAnimation={null} style={fromDock ? { width: dockCardWidth, height: "auto" } : undefined}>
         {activeEmail ? (
           <CardFace email={activeEmail} hideLabelId={sourceLabelId} dragging />
         ) : null}
@@ -1455,7 +1511,7 @@ function Lane({
           {lane.threadIds.length}
         </span>
         {lane.reopenOnReply && (
-          <span className="text-xs text-muted" title="A new reply sends a card back to the first column">
+          <span className="text-xs text-muted" title="A new reply sends a card back to triage">
             <span className="glyph">↩</span>
           </span>
         )}
@@ -1479,8 +1535,8 @@ function Lane({
             className="btn btn-icon"
             title={
               lane.reopenOnReply
-                ? "New replies send cards back to the first column. Click to stop."
-                : "Send cards back to the first column when a new reply arrives"
+                ? "New replies send cards back to triage. Click to stop."
+                : "Send cards back to triage when a new reply arrives"
             }
             aria-pressed={lane.reopenOnReply}
           >
@@ -1680,8 +1736,8 @@ function LaneTemplates({
 }
 
 // Phones show one column at a time; these tabs jump between them.
-// Summary (what needs you, mail to triage, then done, filed and older mail), Tasks,
-// Lanes (statuses side by side) or Calendar (cards on the day their next action is due).
+// Summary (what needs you, then done, filed and older mail), Tasks,
+// Lanes (statuses side by side, mail to triage under them) or Calendar (cards on the day their next action is due).
 function ViewSwitch({ view, onView, small }: { view: BoardView; onView: (v: BoardView) => void; small?: boolean }) {
   return (
     <div role="group" aria-label="Board view" className="inline-flex shrink-0 gap-0.5 rounded-full border border-line-strong bg-oat p-0.5">

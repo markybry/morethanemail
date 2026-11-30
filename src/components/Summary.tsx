@@ -9,7 +9,7 @@ import { byDue, TaskLine, useOffBoardCards, type OnBoard, type TaskRow } from ".
 
 // The top of the Summary tab, seen through the open label (All shows everything): one
 // next action per card, new replies, cards stuck too long, and what you opened
-// lately. The numbers jump to their section, here or in the list below.
+// lately. The numbers jump to their section, here or (mail to triage) under the lanes.
 export function Summary({
   onBoard,
   inLensIds,
@@ -17,13 +17,15 @@ export function Summary({
   toggleTask,
   onOpen,
   triageCount,
+  onTriage,
 }: {
   onBoard: OnBoard[]; // cards in a status, already filtered to the label
   inLensIds: (labelIds: string[]) => boolean; // under the open label (always true for All)
   ageOf: (threadId: string) => { text: string; stale: boolean } | null;
   toggleTask: (cardId: string, taskId: string, done: boolean) => void;
   onOpen: (threadId: string) => void;
-  triageCount: number; // mail still to triage, in the list below
+  triageCount: number; // mail still to triage, under the lanes
+  onTriage: () => void; // go there
 }) {
   // Cards not in a status (filed tickets from the Tasks tab, first-column
   // emails) count too, when they have something to do.
@@ -88,7 +90,7 @@ export function Summary({
           }
         />
         <Stat i={2} label="New replies" value={replies.length} alert={replies.length > 0} onClick={() => jumpTo("today-replies")} />
-        <Stat i={3} label="To triage" value={triageCount} onClick={() => jumpTo("col-inbox")} />
+        <Stat i={3} label="To triage" value={triageCount} onClick={triageCount > 0 ? onTriage : undefined} />
       </div>
 
       <div className="grid gap-5 md:grid-cols-2">

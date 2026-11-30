@@ -16,7 +16,7 @@ const FILED_KEY = "filed";
 const ALL_FRESH_MS = 3 * 60_000;
 import { WaitingForReplies } from "./WaitingForReplies";
 
-// The summary, sent mail waiting for a reply, mail to triage, then everything
+// The summary, sent mail waiting for a reply, then everything
 // under the label (all labelled mail in the Workspace), older mail
 // included, plus labelled cards with no email. Only labelled things are filed:
 // the rest is ignored or deleted. Cards show their status; rows that are just
@@ -29,14 +29,7 @@ export function ListView({
   emails,
   inLens,
   inLensIds,
-  inboxIds,
-  trayIds,
-  triage,
-  onAllowSender,
-  onIgnoreSender,
-  tagOf,
   cutoff,
-  onClearQueue,
   onShowOlder,
   statusOf,
   mergeEmails,
@@ -55,15 +48,8 @@ export function ListView({
   emails: Record<string, BoardEmail>;
   inLens: (e: BoardEmail | undefined) => boolean;
   inLensIds: (labelIds: string[]) => boolean; // for the waiting section
-  inboxIds: string[]; // Gmail's inbox / this label's mail still to triage
-  trayIds: string[]; // the Inbox's Updates/Promotions/Social/Forums mail, folded away
-  triage: Triage; // what each row still to triage can do
-  onAllowSender: (threadId: string) => Promise<void>; // that sender skips the tray from now on
-  onIgnoreSender: (threadId: string) => Promise<void>; // that sender leaves the Inbox column
-  tagOf: (threadId: string) => string | undefined;
-  cutoff: { from: string | null; applies: boolean };
-  onClearQueue: () => Promise<void>;
-  onShowOlder: (v: boolean) => void;
+  cutoff: { from: string | null; applies: boolean }; // triage was cleared then
+  onShowOlder: () => void; // show the mail from before that, in triage
   statusOf: (threadId: string) => string | undefined;
   mergeEmails: (list: BoardEmail[]) => void;
   onOpen: (threadId: string) => void;
@@ -147,57 +133,15 @@ export function ListView({
             />
           </div>
 
-          {/* What used to be the first column: the Inbox (or this label's mail) still to triage. */}
-          <section id="col-inbox" className="scroll-mt-3 border-b border-dashed border-line-strong p-2">
-            <div className="mb-1.5 flex items-center gap-2 px-1">
-              <h2 className="text-sm font-semibold text-terracotta">{isInbox ? "Inbox" : "To triage"}</h2>
-              <span className="text-xs text-muted">{inboxIds.length}</span>
-              {inboxIds.length > 0 && (
-                <button
-                  onClick={() => void onClearQueue()}
-                  className="btn-press ml-auto rounded-lg bg-oat px-2 py-0.5 text-xs font-semibold text-bark hover:text-terracotta"
-                  title="Nothing here needs you: clear it all. Only mail that arrives after now shows."
-                >
-                  Clear queue
-                </button>
-              )}
-            </div>
-            {cutoff.from && (
-              <p className="mb-1.5 px-1 text-xs text-muted">
-                Queue cleared {new Date(cutoff.from).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}:{" "}
-                {cutoff.applies ? "only newer mail shows." : "showing older mail too."}{" "}
-                <button onClick={() => onShowOlder(cutoff.applies)} className="btn">
-                  {cutoff.applies ? "Show older" : "Only new mail"}
-                </button>
-              </p>
-            )}
-            {inboxIds.length === 0 ? (
-              <p className="px-1 py-2 text-sm text-muted">Nothing to triage.</p>
-            ) : (
-              <ul className="space-y-1.5">
-                {inboxIds.map((id, i) => {
-                  const e = emails[id];
-                  if (!e) return null;
-                  return (
-                    <Row
-                      key={id}
-                      i={i}
-                      card={e}
-                      hideLabelId={isInbox ? undefined : labelId}
-                      tag={tagOf(id)}
-                      plain={isPlainEmail(e)}
-                      when={e.date}
-                      onOpen={onOpen}
-                      actions={triageActions(triage, e, tagOf(id))}
-                    />
-                  );
-                })}
-              </ul>
-            )}
-            {trayIds.length > 0 && (
-              <Tray ids={trayIds} emails={emails} onOpen={onOpen} triage={triage} onAllowSender={onAllowSender} onIgnoreSender={onIgnoreSender} />
-            )}
-          </section>
+          {cutoff.from && cutoff.applies && (
+            <p className="flex flex-wrap items-center gap-1.5 border-b border-dashed border-line-strong px-3 py-2 text-xs text-muted">
+              Triage cleared {new Date(cutoff.from).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}: only
+              newer mail shows under the lanes.
+              <button onClick={onShowOlder} className="btn">
+                Show older
+              </button>
+            </p>
+          )}
           <p className="px-3 pt-2 text-xs text-muted">
             {isInbox ? "Everything under your labels" : `Everything labelled ${labelName}`}, older mail included. Only labelled things are filed. ✉
             marks a plain email with nothing added.
@@ -218,102 +162,6 @@ export function ListView({
           {(!done || !filed) && <Loading />}
         </div>
       </div>
-    </div>
-  );
-}
-
-// What a row still to triage can do, without opening it first.
-export type Triage = {
-  firstLaneName: string | null; // the board's first status, if it has one
-  addToBoard: (threadId: string) => void;
-  file: (threadId: string) => void; // asks for a label first when it has none
-  trash: (threadId: string) => void; // to Gmail's Trash, with undo
-};
-// Rows already in a status, Done or filed (tagged) only get Delete.
-function triageActions(t: Triage, e: BoardEmail, tag: string | undefined) {
-  const out: { label: string; run: () => void }[] = [];
-  if (!tag && t.firstLaneName) out.push({ label: `+ ${t.firstLaneName}`, run: () => t.addToBoard(e.threadId) });
-  if (!tag && !e.hidden) out.push({ label: "File", run: () => t.file(e.threadId) });
-  if (!e.local) out.push({ label: "Delete", run: () => t.trash(e.threadId) });
-  return out;
-}
-
-// Gmail's Updates, Promotions, Social and Forums mail, folded under the Inbox so
-// it doesn't bury real mail but can still be skimmed. Open state is remembered.
-const TRAY_KEY = "mte.trayOpen";
-function Tray({
-  ids,
-  emails,
-  onOpen,
-  triage,
-  onAllowSender,
-  onIgnoreSender,
-}: {
-  ids: string[];
-  emails: Record<string, BoardEmail>;
-  onOpen: (threadId: string) => void;
-  triage: Triage;
-  onAllowSender: (threadId: string) => Promise<void>;
-  onIgnoreSender: (threadId: string) => Promise<void>;
-}) {
-  const [open, setOpen] = useState(false);
-  useEffect(() => {
-    try {
-      setOpen(localStorage.getItem(TRAY_KEY) === "1");
-    } catch {}
-  }, []);
-  const toggle = () => {
-    setOpen((v) => {
-      try {
-        localStorage.setItem(TRAY_KEY, v ? "0" : "1");
-      } catch {}
-      return !v;
-    });
-  };
-  const unread = ids.filter((id) => emails[id]?.unread).length;
-  return (
-    <div className="inset-area mt-2 rounded-xl border border-dashed border-line-strong bg-oat/40">
-      <button
-        onClick={toggle}
-        aria-expanded={open}
-        className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm"
-        title="Mail Gmail sorted into Updates, Promotions, Social or Forums"
-      >
-        <span className="text-xs text-muted">{open ? "▾" : "▸"}</span>
-        <span className="font-semibold text-bark">Updates &amp; promotions</span>
-        <span className="text-xs text-muted">
-          {ids.length}
-          {unread > 0 && ` · ${unread} unread`}
-        </span>
-      </button>
-      {open && (
-        <>
-          <p className="px-3 pb-1 text-xs text-muted">
-            &ldquo;Always show&rdquo; moves a sender up with your main mail; &ldquo;Ignore&rdquo; drops them from the Inbox. Both are undone in Settings.
-          </p>
-          <ul className="space-y-1.5 p-2 pt-1">
-            {ids.map((id, i) => {
-              const e = emails[id];
-              if (!e) return null;
-              return (
-                <Row
-                  key={id}
-                  i={i}
-                  card={e}
-                  plain={isPlainEmail(e)}
-                  when={e.date}
-                  onOpen={onOpen}
-                  actions={[
-                    ...triageActions(triage, e, undefined),
-                    { label: "Always show sender", run: () => void onAllowSender(id) },
-                    { label: "Ignore sender", run: () => void onIgnoreSender(id) },
-                  ]}
-                />
-              );
-            })}
-          </ul>
-        </>
-      )}
     </div>
   );
 }
@@ -469,7 +317,7 @@ function List({ loading, empty, children }: { loading: boolean; empty: string; c
   return <ul className="space-y-1.5 p-2">{children}</ul>;
 }
 
-function Row({
+export function Row({
   i,
   card,
   hideLabelId,
@@ -479,6 +327,8 @@ function Row({
   onOpen,
   action,
   actions = action ? [action] : [],
+  dragProps,
+  dragging,
 }: {
   i: number; // position, for a short stagger as the list comes in
   card: BoardEmail;
@@ -489,6 +339,8 @@ function Row({
   onOpen: (threadId: string) => void;
   action?: { label: string; run: () => void };
   actions?: { label: string; run: () => void }[];
+  dragProps?: React.ComponentProps<"li">; // a row that can be dragged up to the board
+  dragging?: boolean;
 }) {
   const { labelNames, colorOf } = useMail();
   const here = hideLabelId ? labelNames.get(hideLabelId) : undefined;
@@ -507,7 +359,8 @@ function Row({
   const [reading, setReading] = useState(false);
   return (
     <li
-      className="list-row group animate-rise cursor-pointer px-3 py-2.5"
+      {...dragProps}
+      className={`list-row group animate-rise cursor-pointer px-3 py-2.5 ${dragProps ? "touch-manipulation select-none" : ""} ${dragging ? "opacity-30" : ""}`}
       style={{ animationDelay: `${Math.min(i, 15) * 25}ms` }}
       onClick={() => onOpen(card.threadId)}
     >
@@ -576,8 +429,13 @@ function Row({
       </div>
       </div>
       {reading && (
-        // Reading and clicking inside the email shouldn't open the side panel.
-        <div className="mt-2 cursor-auto border-t border-line pt-2" onClick={(e) => e.stopPropagation()}>
+        // Reading and clicking inside the email shouldn't open the side panel, or drag the row.
+        <div
+          className="mt-2 cursor-auto border-t border-line pt-2 select-text"
+          onClick={(e) => e.stopPropagation()}
+          onMouseDown={(e) => e.stopPropagation()}
+          onTouchStart={(e) => e.stopPropagation()}
+        >
           <ThreadView threadId={readId} />
           <div className="mt-2 flex gap-3">
             <button onClick={() => onOpen(card.threadId)} className="btn">
@@ -595,7 +453,7 @@ function Row({
 
 // Just an email: nothing added to it in the app (no tasks, notes, links, summary,
 // own title, status or extra threads).
-function isPlainEmail(e: BoardEmail) {
+export function isPlainEmail(e: BoardEmail) {
   return (
     !e.local &&
     !e.done &&
