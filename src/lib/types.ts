@@ -51,15 +51,15 @@ export type BoardEmail = ThreadSnapshot & {
   summary: string; // where things stand and what was decided
   threads: CardThread[];
   partOf: string | null; // for a thread added to another card: that card's threadId
-  done: boolean; // in a finished status: off the board, in Summary
+  done: boolean; // in a finished status: off the board, in Emails
   doneLaneId: string | null; // that finished status
-  hidden: boolean; // filed (in Summary) until a newer message arrives
+  hidden: boolean; // filed (in Emails) until a newer message arrives
   activity: ActivityDTO[]; // the card's latest few changes, newest first
 };
 
 // reopenOnReply: a new reply sends the email back to unsorted for triage.
 // finished: work here is done; its cards don't count as open, moving a card
-// here takes it off the board into Summary (Gmail is left alone).
+// here takes it off the board into Emails (Gmail is left alone).
 // since: when each card came into this status (ISO), by threadId.
 export type LaneDTO = {
   id: string;
@@ -85,5 +85,5 @@ export type Lens = { labelId: string; name: string };
 // chain: the lens's parent labels from the top, then itself (empty for All); custom: what each of those changes.
 export type WorkspaceDTO = { id: string; labelId: string; name: string; lanes: LaneDTO[]; ticketIds: string[]; lens: Lens | null; chain: Lens[]; custom: Record<string, LaneCustom> };
 
-// A card in the Summary view. at: when it reached its finished status, or was filed.
+// A card in the Emails view. at: when it reached its finished status, or was filed.
 export type FiledCard = { card: BoardEmail; at: string; laneId?: string; status?: string };

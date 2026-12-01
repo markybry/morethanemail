@@ -22,6 +22,8 @@ export function WaitingForReplies({
   onFile,
   onTrash,
   firstLaneName = "the board",
+  compact = false,
+  onCount,
   className = "paper animate-rise rounded-3xl border border-line p-4",
 }: {
   keep?: (w: Waiting) => boolean; // e.g. only the open label's
@@ -30,6 +32,8 @@ export function WaitingForReplies({
   onFile?: (threadId: string) => Promise<boolean>; // file it (asks for a label first when needed); true once filed
   onTrash?: (threadId: string) => Promise<boolean>; // to Gmail's Trash; true once there
   firstLaneName?: string; // name of the first status on the board
+  compact?: boolean; // in a narrow column, under a heading of its host's
+  onCount?: (n: number) => void; // how many are shown
   className?: string; // a host can drop the card surface when it has its own
 }) {
   // Last time's list shows straight away; the fresh one replaces it.
@@ -46,15 +50,20 @@ export function WaitingForReplies({
 
   useEffect(() => {
     if (isFresh(CACHE_KEY, FRESH_MS)) return; // fetched moments ago: no need to ask Gmail
-    void fetchWaiting().then((res) => {
-      if (res.error) setError(res.error);
-      else setError("");
-      if (!res.error || !cached(CACHE_KEY)) {
-        setItemsState(res.items);
-        if (!res.error) remember(CACHE_KEY, res.items, true);
-      }
-    });
-  }, []); // once per mount
+    const load = () =>
+      void fetchWaiting().then((res) => {
+        if (res.error) setError(res.error);
+        else setError("");
+        if (!res.error || !cached(CACHE_KEY)) {
+          setItemsState(res.items);
+          if (!res.error) remember(CACHE_KEY, res.items, true);
+        }
+      });
+    // In the side panel, after the board's own mail (calls to the server go one at a time).
+    const t = setTimeout(load, compact ? 600 : 0);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per mount
+  }, []);
 
   const dismiss = async (w: Waiting) => {
     const before = items;
@@ -93,18 +102,22 @@ export function WaitingForReplies({
 
   const days = (iso: string) => Math.floor((Date.now() - new Date(iso).getTime()) / 86_400_000);
   const shown = items?.filter(keep) ?? null;
+  const count = shown?.length;
+  useEffect(() => {
+    if (count !== undefined) onCount?.(count);
+  }, [count, onCount]);
   const nudges = shown?.filter((w) => days(w.date) >= NUDGE_DAYS).length ?? 0;
 
   return (
     <section className={className}>
-      <div className="mb-2 flex items-baseline gap-2">
+      {!compact && <div className="mb-2 flex items-baseline gap-2">
         <h2 className="text-sm font-semibold text-terracotta">↩︎ Waiting for a reply</h2>
         {shown && shown.length > 0 && (
           <span className="text-xs text-muted">
             {shown.length} sent, no answer yet{nudges > 0 && ` · ${nudges} waiting ${NUDGE_DAYS}+ days`}
           </span>
         )}
-      </div>
+      </div>}
       {!items && !error && <Loading text="Checking your sent mail" />}
       {error && <p className="text-sm text-bad-ink">{error}</p>}
       {shown?.length === 0 && <p className="text-sm text-muted">Nobody owes you a reply. Emails you send show here until they answer.</p>}
@@ -115,7 +128,7 @@ export function WaitingForReplies({
           return (
             <li
               key={w.messageId}
-              className={`list-row group animate-rise flex items-center gap-3 px-3 py-2 ${nudge ? "border-l-4 border-l-mustard" : ""}`}
+              className={`list-row group animate-rise flex px-3 py-2 ${compact ? "flex-col gap-1.5" : "items-center gap-3"} ${nudge ? "border-l-4 border-l-mustard" : ""}`}
               style={{ animationDelay: `${Math.min(i, 12) * 30}ms` }}
             >
               <div className="min-w-0 flex-1">
@@ -144,14 +157,14 @@ export function WaitingForReplies({
                   <span className="truncate">To {w.to.map(senderName).join(", ") || "(no one)"}</span>
                 </div>
               </div>
-              <div className="flex shrink-0 flex-col items-end gap-1.5">
+              <div className={`flex shrink-0 gap-1.5 ${compact ? "flex-wrap items-center justify-between" : "flex-col items-end"}`}>
                 <span
                   className={`rounded-full px-2 py-0.5 text-xs font-semibold ${nudge ? "bg-warn-bg text-warn-ink" : "text-muted"}`}
                   title={`Sent ${new Date(w.date).toLocaleString()}`}
                 >
                   {nudge ? `${d} days · nudge?` : timeAgo(w.date)}
                 </span>
-                <div className="flex items-center gap-1 opacity-0 transition group-hover:opacity-100 focus-within:opacity-100 max-md:opacity-100">
+                <div className={`flex flex-wrap items-center gap-1 transition ${compact ? "" : "opacity-0 group-hover:opacity-100 focus-within:opacity-100 max-md:opacity-100"}`}>
                   {onFile && (
                     <button
                       onClick={() => void run(`file:${w.messageId}`, w, onFile)}

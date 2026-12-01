@@ -11,24 +11,21 @@ import { Loading } from "./Loading";
 import { ThreadView } from "./ThreadView";
 import { cached, isFresh, remember } from "@/lib/clientCache";
 
-// Summary's lists, kept like the board's (see clientCache).
+// The lists, kept like the board's (see clientCache).
 const FILED_KEY = "filed";
 const ALL_FRESH_MS = 3 * 60_000;
-import { WaitingForReplies } from "./WaitingForReplies";
 
-// The summary, sent mail waiting for a reply, then everything
+// The Emails tab: everything
 // under the label (all labelled mail in the Workspace), older mail
 // included, plus labelled cards with no email. Only labelled things are filed:
 // the rest is ignored or deleted. Cards show their status; rows that are just
 // an email, with nothing added, are marked so.
 export function ListView({
-  summary,
   labelId,
   isInbox,
   labelName,
   emails,
   inLens,
-  inLensIds,
   cutoff,
   onShowOlder,
   statusOf,
@@ -36,29 +33,19 @@ export function ListView({
   onOpen,
   onUnfile,
   onNew,
-  onAddToBoard,
-  onFileWaiting,
-  onTrashWaiting,
-  firstLaneName,
 }: {
-  summary: React.ReactNode; // scrolls with the lists, above them
   labelId: string;
   isInbox: boolean;
   labelName: string;
   emails: Record<string, BoardEmail>;
   inLens: (e: BoardEmail | undefined) => boolean;
-  inLensIds: (labelIds: string[]) => boolean; // for the waiting section
   cutoff: { from: string | null; applies: boolean }; // triage was cleared then
   onShowOlder: () => void; // show the mail from before that, in triage
   statusOf: (threadId: string) => string | undefined;
   mergeEmails: (list: BoardEmail[]) => void;
   onOpen: (threadId: string) => void;
   onUnfile: (threadId: string) => void;
-  onNew: (title: string) => Promise<BoardEmail>; // a new card kept as information, filed in Summary
-  onAddToBoard: (threadId: string) => Promise<void>; // into the board's first status
-  onFileWaiting: (threadId: string) => Promise<boolean>; // true once filed
-  onTrashWaiting: (threadId: string) => Promise<boolean>; // true once trashed
-  firstLaneName: string; // name of the first status on the board
+  onNew: (title: string) => Promise<BoardEmail>; // a new card kept as information, filed here
 }) {
   // Done and filed cards: last time's show straight away, the fresh ones replace them.
   const filedHit = cached<{ done: FiledCard[]; filed: FiledCard[] }>(FILED_KEY);
@@ -118,21 +105,7 @@ export function ListView({
       {error && <p className="mb-2 text-sm text-red-600">{error}</p>}
 
       <div className="min-h-0 flex-1 space-y-5 overflow-y-auto pb-6">
-        {summary}
         <div className="paper rounded-2xl border border-line">
-          {/* Sent mail nobody has answered yet. */}
-          <div className="border-b border-dashed border-line-strong p-2">
-            <WaitingForReplies
-              className="animate-rise"
-              keep={(w) => inLensIds(w.labelIds)}
-              onOpen={onOpen}
-              onAddToBoard={onAddToBoard}
-              onFile={onFileWaiting}
-              onTrash={onTrashWaiting}
-              firstLaneName={firstLaneName}
-            />
-          </div>
-
           {cutoff.from && cutoff.applies && (
             <p className="flex flex-wrap items-center gap-1.5 border-b border-dashed border-line-strong px-3 py-2 text-xs text-muted">
               Triage cleared {new Date(cutoff.from).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}: only
@@ -473,7 +446,7 @@ function matchesText(e: BoardEmail, q: string) {
   return [e.title, e.subject, e.from, e.summary, e.snippet].join(" ").toLowerCase().includes(needle);
 }
 
-// Sorting Summary's mail: what's loaded, by date, sender or subject.
+// Sorting the mail: what's loaded, by date, sender or subject.
 const SORT_KEY = "mte.listSort";
 type Sort = "newest" | "oldest" | "sender" | "subject";
 const byText = (a: string, b: string) => a.localeCompare(b, undefined, { sensitivity: "base" });

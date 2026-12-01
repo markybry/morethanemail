@@ -62,10 +62,10 @@ import { ThemeIcon, useTheme } from "./ThemeContext";
 import { CalendarBoard } from "./CalendarBoard";
 import { NewCardForm } from "./NewCard";
 import { ListView } from "./ListView";
-import { Summary } from "./Summary";
 import { burstAtCard, Bursts, Visitor } from "./Celebrate";
 import { DOCK_ID, TriageDock, unfoldTriage } from "./TriageDock";
-import { TasksView } from "./TasksView";
+import { SidePanel } from "./SidePanel";
+import { useMedia, useStoredFlag } from "@/lib/stored";
 import { FileUnder } from "./FileUnder";
 import type { Due } from "./DuePicker";
 import { cached, isFresh, remember } from "@/lib/clientCache";
@@ -80,14 +80,14 @@ const CARDS_CHECKED = "cardsChecked";
 // Gmail's inbox tabs other than Primary: their mail goes in the Inbox's tray.
 const OTHER_TABS = ["CATEGORY_UPDATES", "CATEGORY_PROMOTIONS", "CATEGORY_SOCIAL", "CATEGORY_FORUMS"];
 
-const VIEW_KEY = "mte.view"; // the last view picked: "list" (the default), "tasks", "lanes" or "calendar"
-type BoardView = "lanes" | "calendar" | "list" | "tasks";
+const VIEW_KEY = "mte.boardView"; // the last view picked: "lanes" (the default), "calendar" or "emails"
+type BoardView = "lanes" | "calendar" | "emails";
 const VIEWS: { id: BoardView; name: string }[] = [
-  { id: "list", name: "☀ Summary" },
-  { id: "tasks", name: "✓ Tasks" },
   { id: "lanes", name: "▥ Lanes" },
   { id: "calendar", name: "▦ Calendar" },
+  { id: "emails", name: "✉ Emails" },
 ];
+const SIDE_KEY = "mte.sideOpen"; // the side panel, on desktop
 
 // Each lane gets its own colour (defined per theme in globals.css) and an
 // icon from the theme, cycling through these. Literal class names so Tailwind keeps them.
@@ -159,7 +159,7 @@ export function LabelBoard({
     },
     [lens, labelNames],
   );
-  // The same test for bare label ids (Summary's sent mail and recently opened).
+  // The same test for bare label ids (the side panel's sent mail and recently opened).
   const inLensIds = useCallback(
     (ids: string[]) => {
       if (!lens) return true;
@@ -259,7 +259,7 @@ export function LabelBoard({
   const [showOlder, setShowOlder] = useState(false);
   const cutoffApplies = !!triageFrom && !showOlder;
   const [prefsReady, setPrefsReady] = useState(false);
-  const [view, setView] = useState<BoardView>("list");
+  const [view, setView] = useState<BoardView>("lanes");
   // Senders ignored earlier (listed in Settings) stay out of the Inbox column.
   // Allowed senders' Updates/Promotions mail shows with Primary, not in the tray.
   // Kept here too so a choice made from the tray takes effect straight away.
@@ -375,7 +375,7 @@ export function LabelBoard({
   useEffect(() => {
     try {
       const v = localStorage.getItem(VIEW_KEY);
-      if (v === "calendar" || v === "lanes" || v === "list" || v === "tasks") setView(v);
+      if (v === "calendar" || v === "lanes" || v === "emails") setView(v);
     } catch {}
     setPrefsReady(true);
   }, []);
@@ -511,7 +511,7 @@ export function LabelBoard({
       setEmails((prev) => (prev[threadId] ? { ...prev, [threadId]: { ...prev[threadId], done: true, doneLaneId: to } } : prev));
   };
 
-  // Clear a finished status's cards off the board: they're kept in Summary.
+  // Clear a finished status's cards off the board: they're kept in Emails.
   // Seen through a label, only the cards shown here go.
   const archiveDone = async (laneId: string, ids: string[]) => {
     const lane = lanes.find((l) => l.id === laneId);
@@ -731,6 +731,10 @@ export function LabelBoard({
     const at = fromDock ? args.pointerCoordinates : null;
     const target = at ? fileTargetAt(at.x, at.y) : null;
     if (target !== null) return [{ id: `${FILE}${target}` }];
+    // Lanes carry on out of sight behind the side panel: letting go there puts it back.
+    const p = args.pointerCoordinates;
+    const side = p && document.querySelector("[data-side-panel]")?.getBoundingClientRect();
+    if (p && side && p.x >= side.left && p.x <= side.right && p.y >= side.top && p.y <= side.bottom) return [];
     const hits = pointerWithin(args);
     // Over the dock: never a card scrolled out of sight behind it.
     const dock = hits.filter((h) => h.id === DOCK_ID);
@@ -808,7 +812,10 @@ export function LabelBoard({
     const cols = { lanes, unsorted };
     const target = over ? columnOf(targetOf(String(over.id), cols)) : undefined;
     setOverLane(target && target !== UNSORTED ? target : null);
-    if (!over) return;
+    if (!over) {
+      if (snapshot.current) apply(snapshot.current);
+      return;
+    }
     if (!target || target === UNSORTED || target === columnOf(containerOf(id, cols))) return;
     // Back over the column it came from: exactly where it was (it may be in a status that sits in it).
     if (snapshot.current && target === columnOf(snapshot.current.from)) return apply(snapshot.current);
@@ -1005,7 +1012,7 @@ export function LabelBoard({
 
   // A new card with no email, from the "+" in each view: in a status (Lanes), due
   // on a day (Calendar) or filed as information (File). One made in a finished
-  // status goes straight to Summary.
+  // status goes straight to Emails.
   const newCard = async (
     title: string,
     opts: { laneId?: string; dueDate?: string | null; dueTime?: boolean; filed?: boolean; task?: boolean } = {},
@@ -1082,6 +1089,14 @@ export function LabelBoard({
   }, [undo]);
 
   // Says whether it went to Trash.
+  const [gone, setGone] = useState<Set<string>>(new Set());
+  const markGone = (id: string, isGone: boolean) =>
+    setGone((prev) => {
+      const next = new Set(prev);
+      if (isGone) next.add(id);
+      else next.delete(id);
+      return next;
+    });
   const trash = async (threadId: string): Promise<boolean> => {
     const e = emailsRef.current[threadId] ?? emails[threadId];
     const ids = (e?.threads ?? []).map((t) => t.threadId).filter((t) => !t.startsWith("local:"));
@@ -1092,7 +1107,9 @@ export function LabelBoard({
       else openNext(threadId);
     }
     const before = { lanes, unsorted, recentIds };
+    markGone(threadId, true);
     const restore = () => {
+      markGone(threadId, false);
       apply({ lanes: before.lanes, unsorted: before.unsorted });
       setRecentIds(before.recentIds);
     };
@@ -1110,6 +1127,7 @@ export function LabelBoard({
         setUndo(null);
         const back = await untrashCard(ids);
         if (back.error) return setSaveError(back.error);
+        markGone(threadId, false);
         setUnsorted((prev) => byDate([...prev.filter((x) => x !== threadId), threadId]));
         setRecentIds((prev) => (prev.includes(threadId) ? prev : [threadId, ...prev]));
       },
@@ -1284,6 +1302,44 @@ export function LabelBoard({
   // Where a status added on this label can sit: any it inherits.
   const parents = board.filter((l) => !isOwn(l) && !l.hidden);
   const newInId = parents.find((l) => l.id === newIn)?.id ?? (parents.find((l) => !l.finished) ?? parents[0])?.id ?? "";
+  // The side panel: beside the board on a desktop, the last column on a phone.
+  const wide = useMedia("(min-width: 768px)", true);
+  const roomy = useMedia("(min-width: 1400px)", true);
+  const [sideOpen, toggleSide] = useStoredFlag(SIDE_KEY, roomy);
+  const sideWidth = useStoredWidth("mte.w.summary", 360, 260, 640);
+  const onBoard = useMemo(
+    () => shownLanes.filter((l) => !l.finished).flatMap((l) => l.threadIds.filter((t) => emails[t]).map((t) => ({ card: emails[t], status: l.name }))),
+    [shownLanes, emails],
+  );
+  const sidePanel = (
+    <SidePanel
+      onBoard={onBoard}
+      live={emails}
+      gone={gone}
+      inLensIds={inLensIds}
+      ageOf={ageOf}
+      toggleTask={toggleTask}
+      onOpen={openAny}
+      openId={selected}
+      labelName={lens?.name ?? null}
+      onCreateTask={(t, due) => newCard(t, { filed: true, task: true, ...due })}
+      triage={
+        view === "lanes"
+          ? null
+          : {
+              count: triageIds.length,
+              go: () => {
+                unfoldTriage();
+                changeView("lanes");
+              },
+            }
+      }
+      onAddToBoard={addToBoardFromWaiting}
+      onFileWaiting={fileFromWaiting}
+      onTrashWaiting={trashFromWaiting}
+      firstLaneName={shownLanes[0]?.name ?? "the board"}
+    />
+  );
   const selectedEmail = selected ? emails[selected] : undefined;
   const activeEmail = activeId ? emails[activeId] : undefined;
 
@@ -1307,13 +1363,15 @@ export function LabelBoard({
         setOverSide(false);
       }}
     >
-      <div className="flex h-full min-h-0 flex-col">
+      <div className="flex h-full min-h-0">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <ColumnTabs
           view={view}
           onView={changeView}
           columns={[
+            { id: "side", name: "Tasks", count: null },
             ...(view !== "lanes"
-              ? [{ id: view, name: view === "list" ? "Summary" : view === "tasks" ? "Tasks" : "Calendar", count: null }]
+              ? [{ id: view, name: view === "emails" ? "Emails" : "Calendar", count: null }]
               : [...shownLanes.map((l) => ({ id: l.id, name: l.name, count: l.threadIds.length })), { id: "add", name: "+ Status", count: null }]),
           ]}
         />
@@ -1325,33 +1383,23 @@ export function LabelBoard({
         <div className="board-bg flex min-h-0 min-w-0 flex-1 flex-col max-md:contents">
         <div className="flex items-center gap-2 px-4 pt-3 max-md:hidden">
           <ViewSwitch view={view} onView={changeView} />
+          {!sideOpen && (
+            <button onClick={toggleSide} className="btn ml-auto" title="Tasks, replies and what's waiting, beside the board">
+              <span className="glyph">‹</span> Tasks &amp; summary
+            </button>
+          )}
         </div>
-        {view === "list" ? (
+        {view === "emails" ? (
           <section
-            id="col-list"
+            id="col-emails"
             className="animate-fade-in board-bg flex min-h-0 min-w-0 flex-1 p-4 md:bg-transparent! md:bg-none! md:shadow-none! max-md:w-[calc(100vw-1.5rem)] max-md:flex-none max-md:shrink-0 max-md:snap-start max-md:p-3"
           >
             <ListView
-              summary={
-                <Summary
-                  onBoard={shownLanes.filter((l) => !l.finished).flatMap((l) => l.threadIds.filter((t) => emails[t]).map((t) => ({ card: emails[t], status: l.name })))}
-                  inLensIds={inLensIds}
-                  ageOf={ageOf}
-                  toggleTask={toggleTask}
-                  onOpen={openAny}
-                  triageCount={triageIds.length}
-                  onTriage={() => {
-                    unfoldTriage();
-                    changeView("lanes");
-                  }}
-                />
-              }
               labelId={sourceLabelId}
               isInbox={isInbox}
               labelName={title}
               emails={emails}
               inLens={inLens}
-              inLensIds={inLensIds}
               cutoff={{ from: triageFrom, applies: cutoffApplies }}
               onShowOlder={() => {
                 setShowOlder(true);
@@ -1371,24 +1419,6 @@ export function LabelBoard({
                 void file(id, false);
                 if (!containerOf(id, { lanes, unsorted })) setUnsorted((prev) => byDate([...prev, id]));
               }}
-              onAddToBoard={addToBoardFromWaiting}
-              firstLaneName={shownLanes[0]?.name ?? "the board"}
-              onFileWaiting={fileFromWaiting}
-              onTrashWaiting={trashFromWaiting}
-            />
-          </section>
-        ) : view === "tasks" ? (
-          <section
-            id="col-tasks"
-            className="animate-fade-in board-bg flex min-h-0 min-w-0 flex-1 p-4 md:bg-transparent! md:bg-none! md:shadow-none! max-md:w-[calc(100vw-1.5rem)] max-md:flex-none max-md:shrink-0 max-md:snap-start max-md:p-3"
-          >
-            <TasksView
-              onBoard={shownLanes.filter((l) => !l.finished).flatMap((l) => l.threadIds.filter((t) => emails[t]).map((t) => ({ card: emails[t], status: l.name })))}
-              inLensIds={inLensIds}
-              labelName={lens?.name ?? null}
-              onCreate={(t, due) => newCard(t, { filed: true, task: true, ...due })}
-              toggleTask={toggleTask}
-              onOpen={openAny}
             />
           </section>
         ) : view === "calendar" ? (
@@ -1546,6 +1576,15 @@ export function LabelBoard({
         </section>
         )}
         </div>
+        {!wide && (
+          <section
+            id="col-side"
+            aria-label="Tasks and summary"
+            className="paper w-[calc(100vw-1.5rem)] shrink-0 snap-start overflow-y-auto border-l border-line-strong md:hidden"
+          >
+            {sidePanel}
+          </section>
+        )}
         </div>
 
         {view === "lanes" && visit && <Visitor lift={!!undo || !!saveError} onDone={() => setVisit(false)} />}
@@ -1581,6 +1620,24 @@ export function LabelBoard({
             }}
           />
         )}
+      </div>
+      {wide && sideOpen && (
+        <aside
+          data-side-panel
+          aria-label="Tasks and summary"
+          className="paper relative flex min-h-0 shrink-0 flex-col border-l border-line-strong max-md:hidden md:w-[var(--w)] md:max-w-[45%]"
+          style={widthVar(sideWidth.width)}
+        >
+          <ResizeHandle edge="left" width={sideWidth.width} onResize={sideWidth.setWidth} onDone={sideWidth.save} onReset={sideWidth.reset} label="Resize side panel" />
+          <div className="flex shrink-0 items-center border-b border-line px-3 py-2">
+            <h2 className="font-display text-base font-semibold text-walnut">{lens ? title.split("/").pop() : "Tasks & summary"}</h2>
+            <button onClick={toggleSide} className="btn btn-icon ml-auto" title="Hide the side panel" aria-label="Hide the side panel">
+              <span className="glyph">›</span>
+            </button>
+          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto">{sidePanel}</div>
+        </aside>
+      )}
       </div>
 
       {undo && (
@@ -1660,8 +1717,12 @@ export function LabelBoard({
             const t = selectedEmail.threadId;
             const before = { lanes, unsorted };
             setSelected(null);
+            markGone(t, true);
             apply({ lanes: lanes.map((l) => ({ ...l, threadIds: l.threadIds.filter((x) => x !== t) })), unsorted: unsorted.filter((x) => x !== t) });
-            await save(() => deleteTicket(t), () => apply(before));
+            await save(() => deleteTicket(t), () => {
+              markGone(t, false);
+              apply(before);
+            });
           }}
           onClose={() => setSelected(null)}
         />
@@ -1730,7 +1791,7 @@ function Lane({
   rows: Row[] | null;
   showEmptyRows: boolean; // empty sub-labels stay hidden except while a card is being dragged
   rowOf: (e: BoardEmail | undefined) => string;
-  cheer: boolean; // its cards were just archived to Summary
+  cheer: boolean; // its cards were just archived
   onArchive: () => void; // a finished status: clear its cards off the board
   onNew: (title: string) => Promise<void>; // a new card with no email, in this status
   width: ReturnType<typeof useStoredWidth>;
@@ -1771,7 +1832,7 @@ function Lane({
           </span>
         )}
         {lane.finished && (
-          <span className="text-xs text-muted" title="Finished: cards here are done. Archive clears them off the board; they're kept in Summary">
+          <span className="text-xs text-muted" title="Finished: cards here are done. Archive clears them off the board; they're kept in Emails">
             <span className="glyph">✓</span>
           </span>
         )}
@@ -1794,8 +1855,8 @@ function Lane({
             className="btn btn-icon"
             title={
               lane.finished
-                ? "Finished: cards here are done (Archive keeps them in Summary). Click to stop."
-                : "Mark as finished: cards here count as done, and can be archived to Summary"
+                ? "Finished: cards here are done (Archive keeps them in Emails). Click to stop."
+                : "Mark as finished: cards here count as done, and can be archived to Emails"
             }
             aria-pressed={lane.finished}
           >
@@ -1826,7 +1887,7 @@ function Lane({
             <button
               onClick={onArchive}
               className="btn-press rounded-lg bg-cream/80 px-2 py-0.5 text-xs font-semibold text-bark hover:text-terracotta"
-              title="Clear these done cards off the board. They're kept in Summary (Gmail is left alone)."
+              title="Clear these done cards off the board. They're kept in Emails (Gmail is left alone)."
             >
               Archive
             </button>
@@ -1837,11 +1898,11 @@ function Lane({
         {lane.finished && lane.threadIds.length === 0 &&
           (cheer ? (
             <p key="cheer" className="animate-pop rounded-2xl border-2 border-moss/50 bg-ok-bg px-3 py-4 text-center text-xs font-bold text-ok-ink">
-              <span className="animate-wiggle mr-1 inline-block">✓</span> Archived to Summary
+              <span className="animate-wiggle mr-1 inline-block">✓</span> Archived to Emails
             </p>
           ) : (
             <p className="rounded-2xl border-2 border-dashed border-line px-3 py-4 text-center text-xs text-muted">
-              Drop a card here when it&apos;s done. Archive clears done cards off the board; they&apos;re kept in Summary.
+              Drop a card here when it&apos;s done. Archive clears done cards off the board; they&apos;re kept in Emails.
             </p>
           ))}
         {rows ? (
@@ -2013,8 +2074,8 @@ function LaneTemplates({
 }
 
 // Phones show one column at a time; these tabs jump between them.
-// Summary (what needs you, then done, filed and older mail), Tasks,
-// Lanes (statuses side by side, mail to triage under them) or Calendar (cards on the day their next action is due).
+// Lanes (statuses side by side, mail to triage under them), Calendar (cards on the
+// day their next action is due) or Emails (everything under the label).
 function ViewSwitch({ view, onView, small }: { view: BoardView; onView: (v: BoardView) => void; small?: boolean }) {
   return (
     <div role="group" aria-label="Board view" className="inline-flex shrink-0 gap-0.5 rounded-full border border-line-strong bg-oat p-0.5">

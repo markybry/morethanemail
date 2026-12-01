@@ -1,10 +1,10 @@
 "use client";
 
-import { useState } from "react";
 import { useDroppable } from "@dnd-kit/core";
 import { SortableContext, useSortable } from "@dnd-kit/sortable";
 import type { BoardEmail } from "@/lib/types";
 import { UNSORTED } from "./EmailPanel";
+import { setStoredFlag, useStoredFlag } from "@/lib/stored";
 import { isPlainEmail, Row, type RowAction } from "./ListView";
 
 // Droppable id of the dock; the board reads it as "lane:" + the unsorted column.
@@ -14,30 +14,8 @@ const TRAY_KEY = "mte.trayOpen";
 // Rows stay where they are while one is dragged out (the list is by date).
 const noShift = () => null;
 
-// A fold that remembers whether it was open.
-function useFold(key: string, initial: boolean) {
-  const [open, setOpen] = useState(() => {
-    try {
-      const v = localStorage.getItem(key);
-      return v === null ? initial : v === "1";
-    } catch {
-      return initial;
-    }
-  });
-  const toggle = () => {
-    try {
-      localStorage.setItem(key, open ? "0" : "1");
-    } catch {}
-    setOpen(!open);
-  };
-  return [open, toggle] as const;
-}
 // So a link to the dock shows its mail even if it was folded last time.
-export function unfoldTriage() {
-  try {
-    localStorage.setItem(OPEN_KEY, "1");
-  } catch {}
-}
+export const unfoldTriage = () => setStoredFlag(OPEN_KEY, true);
 
 // What a row still to triage can do, without opening it first.
 export type Triage = {
@@ -84,8 +62,8 @@ export function TriageDock({
   onClearQueue: () => Promise<void>;
   onShowOlder: (on: boolean) => void;
 }) {
-  const [open, toggle] = useFold(OPEN_KEY, true);
-  const [trayOpen, toggleTray] = useFold(TRAY_KEY, false);
+  const [open, toggle] = useStoredFlag(OPEN_KEY, true);
+  const [trayOpen, toggleTray] = useStoredFlag(TRAY_KEY, false);
   const { setNodeRef, isOver } = useDroppable({ id: DOCK_ID });
   const trayUnread = trayIds.filter((id) => emails[id]?.unread).length;
   const row = (id: string, i: number, tag: string | undefined, more: RowAction[] = []) => {
