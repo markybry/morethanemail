@@ -168,7 +168,7 @@ function TextBlock({ title, value, placeholder, onSave }: { title: string; value
                 setState("error");
               }
             }}
-            className="btn-press rounded-xl bg-moss px-3 py-1 text-sm font-bold text-cream disabled:opacity-50"
+            className="btn-press rounded-xl btn-add px-3 py-1 text-sm font-bold disabled:opacity-50"
           >
             {state === "saving" ? "Saving…" : "Save"}
           </button>
@@ -203,7 +203,7 @@ function AddToCard({ email, choices, onAdd }: { email: BoardEmail; choices: Card
   if (!open)
     return (
       <div className="px-5 pt-3">
-        <button onClick={() => setOpen(true)} className="btn">
+        <button onClick={() => setOpen(true)} className="btn btn-add">
           ⊕ Add to another card…
         </button>
       </div>
@@ -326,7 +326,7 @@ function AddEmail({ onCard, onAdd }: { onCard: Set<string>; onAdd: (thread: Thre
 
   if (!open)
     return (
-      <button onClick={() => setOpen(true)} className="btn mt-2">
+      <button onClick={() => setOpen(true)} className="btn btn-add mt-2">
         + Add an email to this card
       </button>
     );
@@ -386,7 +386,7 @@ function AddEmail({ onCard, onAdd }: { onCard: Set<string>; onAdd: (thread: Thre
                       if (err) setError(err);
                       else setResults((prev) => prev?.filter((x) => x.threadId !== r.threadId) ?? null);
                     }}
-                    className="btn-press shrink-0 rounded-lg bg-moss px-2 py-0.5 text-xs font-bold text-cream disabled:opacity-50"
+                    className="btn-press shrink-0 rounded-lg btn-add px-2 py-0.5 text-xs font-bold disabled:opacity-50"
                   >
                     Add
                   </button>
@@ -460,7 +460,7 @@ function Labels({
             <button
               disabled={busy}
               onClick={() => run(() => setEmailLabels(email.threadId, [], [id]))}
-              className="btn btn-icon btn-danger"
+              className={`btn btn-icon ${id === "INBOX" ? "btn-file" : "btn-danger"}`}
               title={id === "INBOX" ? "Archive (remove from Inbox)" : "Remove this label in Gmail"}
             >
               <span className="glyph">✕</span>
@@ -477,7 +477,7 @@ function Labels({
               key={id}
               disabled={busy}
               onClick={() => run(() => setEmailLabels(email.threadId, [id], []), id)}
-              className="btn-press inline-flex items-center gap-1 rounded-full border border-dashed border-line-strong px-2 py-0.5 text-xs font-semibold text-bark hover:border-terracotta hover:text-terracotta disabled:opacity-50"
+              className="btn btn-add rounded-full"
               title="Add this label"
             >
               <span className="inline-block h-1.5 w-1.5 rounded-full" style={{ background: colorOf(id) }} />+ {labelNames.get(id)!.split("/").join(" › ")}
@@ -505,7 +505,7 @@ function Labels({
                 </button>
                 <button
                   onClick={() => setQuery(`${l.name}/`)}
-                  className="btn shrink-0"
+                  className="btn btn-add shrink-0"
                   title={`Make a new label inside ${l.name.split("/").join(" › ")}`}
                 >
                   + sub-label
@@ -526,7 +526,7 @@ function Labels({
       {ownName === null ? (
         <button
           onClick={() => setOwnName(email.subject.split("/").join("-").slice(0, 80))}
-          className="btn mt-2"
+          className="btn btn-add mt-2"
           title="Create a new Gmail label for this card and look at it through that label"
         >
           ⇪ New label for this card
@@ -556,7 +556,7 @@ function Labels({
             onKeyDown={(e) => e.key === "Escape" && setOwnName(null)}
             className="field min-w-0 flex-1 rounded-xl px-2 py-1 text-sm"
           />
-          <button disabled={busy || !ownName.trim()} className="btn-press rounded-xl bg-moss px-3 py-1 text-sm font-bold text-cream disabled:opacity-50">
+          <button disabled={busy || !ownName.trim()} className="btn-press rounded-xl btn-add px-3 py-1 text-sm font-bold disabled:opacity-50">
             Create
           </button>
           <button type="button" onClick={() => setOwnName(null)} className="btn">
@@ -628,7 +628,7 @@ function Links({ email, onChange }: { email: BoardEmail; onChange: (e: BoardEmai
           placeholder="Title (optional)"
           className="field min-w-0 flex-1 rounded-xl px-2.5 py-1.5 text-sm"
         />
-        {url.trim() && <button className="btn-press rounded-xl bg-moss px-3 py-1 text-sm font-bold text-cream">Add</button>}
+        {url.trim() && <button className="btn-press rounded-xl btn-add px-3 py-1 text-sm font-bold">Add</button>}
       </form>
       {error && <p className="mt-1 text-sm text-red-600">{error}</p>}
     </Section>
@@ -658,7 +658,7 @@ function Notes({ email, onChange }: { email: BoardEmail; onChange: (e: BoardEmai
           placeholder="Add a note… (Ctrl+Enter to save)"
           className="w-full field rounded-xl px-2.5 py-1.5 text-sm"
         />
-        {body.trim() && <button className="btn-press animate-pop mt-1 rounded-xl bg-mustard px-3 py-1 text-sm font-bold text-walnut">Save note</button>}
+        {body.trim() && <button className="btn-press animate-pop mt-1 rounded-xl btn-add px-3 py-1 text-sm font-bold">Save note</button>}
       </form>
       <ul className="mt-2 space-y-2">
         {email.notes.map((n) => (

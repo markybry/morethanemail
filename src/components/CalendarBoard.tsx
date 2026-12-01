@@ -305,7 +305,7 @@ export function CalendarBoard({
               </div>
               <button
                 onClick={() => startNew(view === "day" ? anchor : today)}
-                className="btn-press rounded-full bg-moss px-3 py-0.5 text-sm font-bold text-cream"
+                className="btn-press rounded-full btn-add px-3 py-0.5 text-sm font-bold"
                 title="A new card with a next action due on a day"
               >
                 + New
@@ -422,7 +422,7 @@ function AddButton({ day, onAdd }: { day: Date; onAdd: () => void }) {
   return (
     <button
       onClick={onAdd}
-      className="btn btn-icon opacity-0 group-hover/day:opacity-100 focus:opacity-100 max-md:opacity-100"
+      className="btn btn-icon btn-add opacity-0 group-hover/day:opacity-100 focus:opacity-100 max-md:opacity-100"
       aria-label={`New card due ${day.toLocaleDateString([], { dateStyle: "full" })}`}
       title="New card due this day"
     >
@@ -520,7 +520,7 @@ function DayView({ day, items, mail, isToday, onOpen, onOpenMail, onAdd }: DayPr
         <div className="mb-2 flex items-center gap-2">
           <h3 className="text-sm font-semibold text-terracotta">Due {isToday ? "today" : "this day"}</h3>
           <span className="text-xs text-muted">{items.length}</span>
-          <button onClick={onAdd} className="btn ml-auto">
+          <button onClick={onAdd} className="btn btn-add ml-auto">
             + Add
           </button>
         </div>

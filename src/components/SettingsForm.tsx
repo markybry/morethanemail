@@ -83,7 +83,7 @@ function Appearance() {
               key={s}
               onClick={() => setScale(s)}
               aria-pressed={scale === s}
-              className={`px-3 py-1 transition ${scale === s ? "bg-moss text-cream" : "text-bark hover:bg-oat"}`}
+              className={`px-3 py-1 transition ${scale === s ? "bg-accent-soft font-bold text-accent-ink" : "text-bark hover:bg-oat"}`}
             >
               {name}
             </button>
@@ -102,7 +102,7 @@ function Appearance() {
               key={m}
               onClick={() => setMotion(m)}
               aria-pressed={motion === m}
-              className={`px-3 py-1 transition ${motion === m ? "bg-moss text-cream" : "text-bark hover:bg-oat"}`}
+              className={`px-3 py-1 transition ${motion === m ? "bg-accent-soft font-bold text-accent-ink" : "text-bark hover:bg-oat"}`}
             >
               {name}
             </button>
@@ -120,7 +120,7 @@ function Appearance() {
               key={d}
               onClick={() => setDensity(d)}
               aria-pressed={density === d}
-              className={`px-3 py-1 transition ${density === d ? "bg-moss text-cream" : "text-bark hover:bg-oat"}`}
+              className={`px-3 py-1 transition ${density === d ? "bg-accent-soft font-bold text-accent-ink" : "text-bark hover:bg-oat"}`}
             >
               {d === "compact" ? "Compact" : "Detailed"}
             </button>
@@ -196,7 +196,7 @@ function Pinned() {
             togglePin(adding);
             setAdding("");
           }}
-          className="btn-press rounded-xl bg-moss px-3 text-sm font-bold text-cream disabled:opacity-50"
+          className="btn-press rounded-xl btn-add px-3 text-sm font-bold disabled:opacity-50"
         >
           Pin
         </button>

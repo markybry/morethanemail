@@ -182,17 +182,17 @@ export function CardFace({
             ))}
           </select>
           {!email.local && (
-            <button onClick={() => board.label(email.threadId)} className="btn-press rounded-lg bg-oat px-2.5 text-sm" title="Add a label" aria-label="Add a label">
+            <button onClick={() => board.label(email.threadId)} className="btn px-2.5 text-sm" title="Add a label" aria-label="Add a label">
               🏷️
             </button>
           )}
           {board.canFile(email.threadId) && (
-            <button onClick={() => board.file(email.threadId)} className="btn-press rounded-lg bg-oat px-2.5 text-sm" title="File" aria-label="File">
+            <button onClick={() => board.file(email.threadId)} className="btn btn-file px-2.5 text-sm" title="File" aria-label="File">
               👍
             </button>
           )}
           {board.canFile(email.threadId) && !email.local && (
-            <button onClick={() => board.remove(email.threadId)} className="btn-press rounded-lg bg-oat px-2.5 text-sm" title="Delete (move to Gmail's Trash)" aria-label="Delete">
+            <button onClick={() => board.remove(email.threadId)} className="btn btn-danger px-2.5 text-sm" title="Delete (move to Gmail's Trash)" aria-label="Delete">
               ❌
             </button>
           )}

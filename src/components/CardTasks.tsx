@@ -106,7 +106,7 @@ export function NextAction(p: Props) {
             className="field min-w-0 flex-1 rounded-xl px-2.5 py-1.5 text-sm"
           />
           <DuePicker value={due} onChange={setDue} variant="field" />
-          <button className="btn-press rounded-xl bg-terracotta px-3 text-sm font-bold text-cream">Set</button>
+          <button className="btn-press rounded-xl btn-add px-3 text-sm font-bold">Set</button>
         </form>
       )}
       {!next && <DueChips value={due} onChange={setDue} />}
@@ -180,7 +180,7 @@ export function TaskList(p: Props) {
           className="field min-w-0 flex-1 rounded-xl px-2.5 py-1.5 text-sm"
         />
         <DuePicker value={due} onChange={setDue} variant="field" />
-        <button className="btn-press rounded-xl bg-moss px-3 text-sm font-bold text-cream">Add</button>
+        <button className="btn-press rounded-xl btn-add px-3 text-sm font-bold">Add</button>
       </form>
       {title.trim() && <DueChips value={due} onChange={setDue} />}
 

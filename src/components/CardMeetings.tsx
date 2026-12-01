@@ -106,10 +106,10 @@ export function Meetings({
       )}
       {mode === "idle" && (
         <div className="flex flex-wrap gap-1.5">
-          <button onClick={() => (setError(""), setMode("link"))} className="btn-press rounded-xl bg-oat px-3 py-1 text-sm font-semibold text-bark hover:text-terracotta">
+          <button onClick={() => (setError(""), setMode("link"))} className="btn btn-add px-3 py-1 text-sm">
             Link a meeting…
           </button>
-          <button onClick={() => (setError(""), setMode("new"))} className="btn-press rounded-xl bg-oat px-3 py-1 text-sm font-semibold text-bark hover:text-terracotta">
+          <button onClick={() => (setError(""), setMode("new"))} className="btn btn-add px-3 py-1 text-sm">
             New meeting…
           </button>
         </div>
@@ -293,7 +293,7 @@ function NewMeeting(p: {
         className="field w-full rounded-xl px-2.5 py-1.5 text-sm"
       />
       <div className="flex items-center gap-2">
-        <button disabled={busy} className="btn-press rounded-xl bg-moss px-3 py-1 text-sm font-bold text-cream disabled:opacity-60">
+        <button disabled={busy} className="btn-press rounded-xl btn-add px-3 py-1 text-sm font-bold disabled:opacity-60">
           {busy ? "Creating…" : attendees.length ? `Create and invite ${attendees.length}` : "Create in my calendar"}
         </button>
         <button type="button" onClick={p.onClose} className="btn">

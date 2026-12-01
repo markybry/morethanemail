@@ -45,11 +45,13 @@ export function ConfirmButton({
   confirmLabel,
   onConfirm,
   small,
+  tone = "danger",
 }: {
   label: string;
   confirmLabel: string;
   onConfirm: () => unknown;
   small?: boolean;
+  tone?: "danger" | "warn"; // warn: sets something aside rather than deleting it
 }) {
   const [armed, setArmed] = useState(false);
   useEffect(() => {
@@ -60,7 +62,7 @@ export function ConfirmButton({
   return (
     <button
       onClick={() => (armed ? (setArmed(false), void onConfirm()) : setArmed(true))}
-      className={`btn btn-danger ${small ? "" : "px-2.5 py-1 text-sm"} ${armed ? "border-red-600! bg-red-600! text-white!" : ""}`}
+      className={`btn btn-${tone} ${small ? "" : "px-2.5 py-1 text-sm"} ${armed ? "border-(--act)! bg-(--act)! text-cream!" : ""}`}
     >
       {armed ? confirmLabel : [...label].length === 1 ? <span className="glyph">{label}</span> : label}
     </button>

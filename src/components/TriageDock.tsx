@@ -26,8 +26,8 @@ export type Triage = {
 // with a button only on phones, where the sidebar is out of sight.
 function triageActions(t: Triage, e: BoardEmail, tag: string | undefined) {
   const out: RowAction[] = [];
-  if (!tag && !e.hidden) out.push({ label: "File", run: () => t.file(e.threadId), phoneOnly: true });
-  if (!e.local) out.push({ label: "Delete", run: () => t.trash(e.threadId) });
+  if (!tag && !e.hidden) out.push({ label: "File", run: () => t.file(e.threadId), phoneOnly: true, tone: "file" });
+  if (!e.local) out.push({ label: "Delete", run: () => t.trash(e.threadId), tone: "danger" });
   return out;
 }
 
@@ -107,7 +107,7 @@ export function TriageDock({
           )}
           <button
             onClick={() => void onClearQueue()}
-            className="btn ml-auto"
+            className="btn btn-warn ml-auto"
             title="Nothing here needs you: clear it all. Only mail that arrives after now shows."
           >
             Clear queue
@@ -145,8 +145,8 @@ export function TriageDock({
                   <ul className="space-y-1.5 px-4 pb-2 max-md:px-3">
                     {trayIds.map((id, i) =>
                       row(id, i, undefined, [
-                        { label: "Always show sender", run: () => void onAllowSender(id) },
-                        { label: "Ignore sender", run: () => void onIgnoreSender(id) },
+                        { label: "Always show sender", run: () => void onAllowSender(id), tone: "add" },
+                        { label: "Ignore sender", run: () => void onIgnoreSender(id), tone: "warn" },
                       ]),
                     )}
                   </ul>

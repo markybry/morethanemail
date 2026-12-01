@@ -84,7 +84,7 @@ export function ListView({
       <div className="mb-2 flex items-center">
         <button
           onClick={() => setAdding(true)}
-          className="btn-press ml-auto rounded-xl bg-moss px-3 py-1 text-sm font-bold text-cream"
+          className="btn-press ml-auto rounded-xl btn-add px-3 py-1 text-sm font-bold"
           title="A new card kept as information: notes, links, reference"
         >
           + New
@@ -290,7 +290,8 @@ function List({ loading, empty, children }: { loading: boolean; empty: string; c
   return <ul className="space-y-1.5 p-2">{children}</ul>;
 }
 
-export type RowAction = { label: string; run: () => void; phoneOnly?: boolean };
+// tone: what it does, for its colour (see .btn-danger and the rest in globals.css).
+export type RowAction = { label: string; run: () => void; phoneOnly?: boolean; tone?: "danger" | "add" | "file" | "warn" };
 
 export function Row({
   i,
@@ -373,7 +374,7 @@ export function Row({
                   e.stopPropagation();
                   a.run();
                 }}
-                className={`btn ${k === 0 ? "ml-auto" : actions[k - 1].phoneOnly ? "md:ml-auto" : ""} ${a.phoneOnly ? "md:hidden" : ""} opacity-0 group-hover:opacity-100 focus:opacity-100 max-md:opacity-100`}
+                className={`btn ${a.tone ? `btn-${a.tone}` : ""} ${k === 0 ? "ml-auto" : actions[k - 1].phoneOnly ? "md:ml-auto" : ""} ${a.phoneOnly ? "md:hidden" : ""} opacity-0 group-hover:opacity-100 focus:opacity-100 max-md:opacity-100`}
               >
                 {a.label}
               </button>

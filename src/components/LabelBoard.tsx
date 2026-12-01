@@ -99,6 +99,11 @@ const LANE_THEMES = [
   { box: "bg-[var(--lane-5-bg)] ring-[var(--lane-5-ring)]", bar: "bg-[var(--lane-5-bar)]", text: "text-[var(--lane-5-text)]", count: "bg-[var(--lane-5-bar)]" },
   { box: "bg-[var(--lane-6-bg)] ring-[var(--lane-6-ring)]", bar: "bg-[var(--lane-6-bar)]", text: "text-[var(--lane-6-text)]", count: "bg-[var(--lane-6-bar)]" },
 ];
+// This many statuses share the board's width; the rest are a scroll away (with a
+// sliver of the next one showing). cqw is the board's width, less its padding.
+const FIT_LANES = 4;
+const fitWidth = (peek: boolean) =>
+  ({ "--w": `max(180px, calc((100cqw - ${FIT_LANES - 1}rem${peek ? " - 2.5rem" : ""}) / ${FIT_LANES}))` }) as React.CSSProperties;
 const T = "t:"; // draggable email ids
 const LANE = "lane:"; // droppable column ids; "lane:<id>#<row>" for one row of a column
 const fromId = (id: string) => id.slice(T.length);
@@ -549,7 +554,7 @@ export function LabelBoard({
   const [overLane, setOverLane] = useState<string | null>(null);
   const [fromDock, setFromDock] = useState(false); // dragging a card out of triage
   const [overSide, setOverSide] = useState(false); // dragging it over the sidebar, to file it
-  const laneWidth = useStoredWidth("mte.w.lane", 360, 200, 720);
+  const laneWidth = useStoredWidth("mte.w.lanes", 0, 200, 720); // 0: fitted to the screen, until dragged to a width
   const snapshot = useRef<(Columns & { from?: string }) | null>(null);
 
   // A new reply on an email in a "reopen on reply" lane (Done, Waiting...)
@@ -717,7 +722,7 @@ export function LabelBoard({
     return !!e && (!isInbox || !!e.local || cardLabelIds(e).includes("INBOX") || sentIds.includes(t));
   };
   // A triage row is as wide as the board: while dragged it's a card under the pointer.
-  const dockCardWidth = Math.min(laneWidth.width, 300);
+  const dockCardWidth = Math.min(laneWidth.width || 300, 300);
   const cardUnderPointer: Modifier = ({ activatorEvent, draggingNodeRect, transform }) => {
     const at = fromDock && activatorEvent ? getEventCoordinates(activatorEvent) : null;
     if (!at || !draggingNodeRect) return transform;
@@ -1304,7 +1309,7 @@ export function LabelBoard({
   const newInId = parents.find((l) => l.id === newIn)?.id ?? (parents.find((l) => !l.finished) ?? parents[0])?.id ?? "";
   // The side panel: beside the board on a desktop, the last column on a phone.
   const wide = useMedia("(min-width: 768px)", true);
-  const roomy = useMedia("(min-width: 1400px)", true);
+  const roomy = useMedia("(min-width: 1600px)", true);
   const [sideOpen, toggleSide] = useStoredFlag(SIDE_KEY, roomy);
   const sideWidth = useStoredWidth("mte.w.summary", 360, 260, 640);
   const onBoard = useMemo(
@@ -1438,7 +1443,7 @@ export function LabelBoard({
             />
           </section>
         ) : (
-        <section className="animate-fade-in board-bg flex min-h-0 min-w-0 flex-1 gap-4 overflow-x-auto p-4 md:bg-transparent! md:bg-none! md:shadow-none! max-md:flex-none max-md:gap-3 max-md:overflow-visible max-md:p-3">
+        <section className="animate-fade-in board-bg flex min-h-0 min-w-0 flex-1 gap-4 overflow-x-auto p-4 md:[container-type:inline-size] md:bg-transparent! md:bg-none! md:shadow-none! max-md:flex-none max-md:gap-3 max-md:overflow-visible max-md:p-3">
           {shownLanes.map((lane, i) => (
             <Lane
               key={lane.id}
@@ -1473,6 +1478,7 @@ export function LabelBoard({
               onNew={async (t) => void (await newCard(t, { laneId: lane.id }))}
               showEmptyRows={!!activeId && overLane === lane.id}
               width={laneWidth}
+              peek={shownLanes.length > FIT_LANES}
               colors={LANE_THEMES[i % LANE_THEMES.length]}
               icon={look.icons.lanes[i % look.icons.lanes.length]}
             />
@@ -1522,7 +1528,7 @@ export function LabelBoard({
                     {board
                       .filter((l) => l.hidden)
                       .map((l) => (
-                        <button key={l.id} onClick={() => setHiddenHere(l.id, false)} className="btn" title="Show it on this board again">
+                        <button key={l.id} onClick={() => setHiddenHere(l.id, false)} className="btn btn-add" title="Show it on this board again">
                           + {l.name}
                         </button>
                       ))}
@@ -1770,6 +1776,7 @@ function Lane({
   onArchive,
   onNew,
   width,
+  peek,
   colors,
   icon,
 }: {
@@ -1795,6 +1802,7 @@ function Lane({
   onArchive: () => void; // a finished status: clear its cards off the board
   onNew: (title: string) => Promise<void>; // a new card with no email, in this status
   width: ReturnType<typeof useStoredWidth>;
+  peek: boolean; // there are more than fit: leave the edge of the next one in sight
   colors: (typeof LANE_THEMES)[number];
   icon: string;
 }) {
@@ -1806,7 +1814,7 @@ function Lane({
       className={`lane animate-rise relative flex max-h-full shrink-0 snap-start flex-col overflow-visible rounded-3xl shadow-[inset_0_2px_6px_rgb(80_55_25/0.08)] ring-1 transition max-md:w-[calc(100vw-1.5rem)] md:w-[var(--w)] ${colors.box} ${
         isOver ? "lane-over scale-[1.01] shadow-lg" : ""
       }`}
-      style={widthVar(width.width)}
+      style={width.width ? widthVar(width.width) : fitWidth(peek)}
     >
       <div className={`mx-6 mt-0 h-1.5 rounded-b-full ${colors.bar}`} />
       <ResizeHandle width={width.width} onResize={width.setWidth} onDone={width.save} onReset={width.reset} label="Resize statuses" />
@@ -1868,7 +1876,7 @@ function Lane({
           <button disabled={isLast} onClick={() => onMove(1)} className="btn btn-icon" title="Move right">
             <span className="glyph">›</span>
           </button>
-          {!lane.hidden && <ConfirmButton label="✕" confirmLabel={inherited ? "Hide here?" : "Delete status?"} onConfirm={onDelete} small />}
+          {!lane.hidden && <ConfirmButton label="✕" confirmLabel={inherited ? "Hide here?" : "Delete status?"} tone={inherited ? "warn" : "danger"} onConfirm={onDelete} small />}
         </div>
       </div>
       {(insideName || lane.hidden || (lane.finished && lane.threadIds.length > 0)) && (
@@ -1886,7 +1894,7 @@ function Lane({
           {lane.finished && lane.threadIds.length > 0 && (
             <button
               onClick={onArchive}
-              className="btn-press rounded-lg bg-cream/80 px-2 py-0.5 text-xs font-semibold text-bark hover:text-terracotta"
+              className="btn btn-file"
               title="Clear these done cards off the board. They're kept in Emails (Gmail is left alone)."
             >
               Archive
@@ -1925,7 +1933,7 @@ function Lane({
         ) : (
           <button
             onClick={() => setAdding(true)}
-            className="btn w-full hover:bg-cream/70"
+            className="btn btn-add w-full"
             title="A new card with no email, in this status"
           >
             + Add a card
@@ -2020,11 +2028,11 @@ function LaneTemplates({
     <div className="space-y-1.5 text-xs">
       {hasLanes && (
         <div className="flex flex-wrap gap-1.5 px-1">
-          <button onClick={() => setOpen((v) => !v)} className="btn">
+          <button onClick={() => setOpen((v) => !v)} className={`btn ${open ? "" : "btn-add"}`}>
             {open ? "Hide templates" : "Add statuses from a template"}
           </button>
           {naming === null && (
-            <button onClick={() => setNaming("")} className="btn">
+            <button onClick={() => setNaming("")} className="btn btn-add">
               Save as template
             </button>
           )}
@@ -2048,7 +2056,7 @@ function LaneTemplates({
             placeholder="Template name"
             className="field min-w-0 flex-1 rounded-xl px-2 py-1"
           />
-          <button disabled={busy || !naming.trim()} className="btn-press rounded-xl bg-moss px-2.5 font-bold text-cream disabled:opacity-50">
+          <button disabled={busy || !naming.trim()} className="btn-press rounded-xl btn-add px-2.5 font-bold disabled:opacity-50">
             Save
           </button>
         </form>

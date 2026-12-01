@@ -169,7 +169,7 @@ export function WaitingForReplies({
                     <button
                       onClick={() => void run(`file:${w.messageId}`, w, onFile)}
                       disabled={!!busy}
-                      className="btn-press rounded-lg bg-oat px-1.5 py-0.5 text-sm leading-none disabled:opacity-50"
+                      className="btn btn-file px-1.5"
                       title="Dealt with: file it under a label (asks first if it has none) and stop waiting on it. Gmail is left alone."
                       aria-label="File"
                     >
@@ -180,7 +180,7 @@ export function WaitingForReplies({
                     <button
                       onClick={() => void run(`board:${w.messageId}`, w, onAddToBoard)}
                       disabled={!!busy}
-                      className="btn-press rounded-lg bg-oat px-1.5 py-0.5 text-sm leading-none disabled:opacity-50"
+                      className="btn btn-add px-1.5"
                       title={`Add this to ${firstLaneName} on the board (it isn't on one yet).`}
                       aria-label="Add to board"
                     >
@@ -191,7 +191,7 @@ export function WaitingForReplies({
                     <button
                       onClick={() => void run(`trash:${w.messageId}`, w, onTrash)}
                       disabled={!!busy}
-                      className="btn-press rounded-lg bg-oat px-1.5 py-0.5 text-sm leading-none disabled:opacity-50"
+                      className="btn btn-danger px-1.5"
                       title="Move to Gmail's Trash"
                       aria-label="Delete"
                     >
@@ -200,7 +200,7 @@ export function WaitingForReplies({
                   )}
                   <button
                     onClick={() => void dismiss(w)}
-                    className="btn"
+                    className="btn btn-warn"
                     title="This one doesn't need an answer: stop tracking it"
                   >
                     No reply needed

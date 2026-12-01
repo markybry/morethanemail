@@ -61,7 +61,7 @@ export function ResizeHandle({
     e.currentTarget.releasePointerCapture(e.pointerId);
     document.body.style.userSelect = "";
     document.body.style.cursor = "";
-    onDone(d.last);
+    if (d.last !== d.startWidth) onDone(d.last);
   };
 
   return (
@@ -74,7 +74,9 @@ export function ResizeHandle({
         e.preventDefault();
         e.stopPropagation(); // don't start a card drag
         e.currentTarget.setPointerCapture(e.pointerId);
-        drag.current = { startX: e.clientX, startWidth: width, last: width };
+        // No width of its own (0: fitted to the space): start from what it is now.
+        const now = width || e.currentTarget.parentElement?.offsetWidth || 0;
+        drag.current = { startX: e.clientX, startWidth: now, last: now };
         document.body.style.userSelect = "none";
         document.body.style.cursor = "col-resize";
       }}

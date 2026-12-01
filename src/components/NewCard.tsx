@@ -49,7 +49,7 @@ export function NewCardForm({
           placeholder={placeholder}
           className="field min-w-0 flex-1 rounded-xl px-2.5 py-1.5 text-sm"
         />
-        <button disabled={busy || !title.trim()} className="btn-press rounded-xl bg-moss px-2.5 text-sm font-bold text-cream disabled:opacity-50">
+        <button disabled={busy || !title.trim()} className="btn-press rounded-xl btn-add px-2.5 text-sm font-bold disabled:opacity-50">
           {busy ? "…" : "Add"}
         </button>
         <button type="button" onClick={onClose} className="btn btn-icon" aria-label="Cancel">

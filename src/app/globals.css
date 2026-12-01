@@ -42,6 +42,12 @@
   --color-warn-ink: #6e531a;
   --color-info-bg: #e0e6ea;
   --color-info-ink: #34495a;
+  /* What a button does, the same everywhere: red deletes, green adds or saves,
+     blue files or archives, amber sets aside. Dark has its own lighter set. */
+  --color-act-danger: #b3261e;
+  --color-act-add: #2f7a3a;
+  --color-act-file: #2b5f9e;
+  --color-act-warn: #8a5a00;
   --color-note: #fbf0c9; /* sticky notes */
   --color-note-line: #ead9a8;
   --color-note-edge: #e6d39b;
@@ -841,6 +847,10 @@ html[data-theme="dark"] {
   --color-warn-bg: #352c14;
   --color-warn-ink: #ebc76f;
   --color-info-bg: #1d2638;
+  --color-act-danger: #ff8f87;
+  --color-act-add: #74d694;
+  --color-act-file: #8fb4ff;
+  --color-act-warn: #ebc76f;
   --color-info-ink: #9dbbf5;
   --color-note: #2b2717;
   --color-note-line: #4a4220;
@@ -1511,10 +1521,32 @@ html[data-motion="off"] *::after {
     min-width: 1.5rem;
     padding-inline: 0.25rem;
   }
-  .btn-danger:hover {
-    border-color: var(--color-bad-ink);
-    background: var(--color-bad-bg);
-    color: var(--color-bad-ink);
+  /* The colour says what it does (see --color-act-*). */
+  .btn-danger {
+    --act: var(--color-act-danger);
+  }
+  .btn-add {
+    --act: var(--color-act-add);
+  }
+  .btn-file {
+    --act: var(--color-act-file);
+  }
+  .btn-warn {
+    --act: var(--color-act-warn);
+  }
+  :is(.btn, .btn-press):is(.btn-danger, .btn-add, .btn-file, .btn-warn) {
+    border-color: color-mix(in srgb, var(--act) 50%, transparent);
+    background: color-mix(in srgb, var(--act) 14%, var(--color-cream));
+    color: var(--act);
+  }
+  .btn:is(.btn-danger, .btn-add, .btn-file, .btn-warn) {
+    box-shadow: 0 1px 0 color-mix(in srgb, var(--act) 50%, transparent);
+  }
+  :is(.btn, .btn-press):is(.btn-danger, .btn-add, .btn-file, .btn-warn):not(:disabled):hover,
+  .btn-press.btn-add {
+    border-color: var(--act);
+    background: var(--act);
+    color: var(--color-cream);
   }
   /* On the sidebar and the phone's top bar. */
   .btn-side {

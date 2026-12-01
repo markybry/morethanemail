@@ -141,7 +141,7 @@ export function TaskList({
           className="field min-w-32 flex-1 rounded-xl px-2.5 py-1.5 text-sm"
         />
         <DuePicker value={due} onChange={setDue} variant="field" />
-        <button disabled={adding} className="btn-press rounded-xl bg-terracotta px-3 py-1.5 text-sm font-bold text-cream disabled:opacity-60">
+        <button disabled={adding} className="btn-press rounded-xl btn-add px-3 py-1.5 text-sm font-bold disabled:opacity-60">
           Add
         </button>
       </form>

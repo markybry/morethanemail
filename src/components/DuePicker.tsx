@@ -59,7 +59,7 @@ export function DueChips({ value, onChange }: { value: Due; onChange: (due: Due)
               type="button"
               onClick={() => onChange(on ? { dueDate: null, dueTime: false } : toDue(q.day, picked && value.dueTime ? hhmm(picked) : ""))}
               aria-pressed={on}
-              className={`btn ${on ? "border-moss! bg-moss! text-cream!" : ""}`}
+              className={`btn ${on ? "border-terracotta! bg-accent-soft! text-accent-ink!" : ""}`}
             >
               {q.label}
             </button>
@@ -204,7 +204,7 @@ function Calendar({ value, align, onPick }: { value: Due; align: "left" | "right
               type="button"
               onClick={() => pickDay(d)}
               className={`h-8 rounded-lg ${
-                isSel ? "bg-moss font-bold text-cream" : `hover:bg-oat ${isToday ? "font-bold text-accent-ink" : outside ? "text-faint" : "text-bark"}`
+                isSel ? "bg-accent-soft font-bold text-accent-ink ring-2 ring-terracotta" : `hover:bg-oat ${isToday ? "font-bold text-accent-ink" : outside ? "text-faint" : "text-bark"}`
               }`}
               aria-label={d.toLocaleDateString([], { dateStyle: "full" })}
               aria-pressed={!!isSel}
@@ -237,7 +237,7 @@ function Calendar({ value, align, onPick }: { value: Due; align: "left" | "right
               key={t}
               type="button"
               onClick={() => pickTime(t)}
-              className={`btn ${t === time ? "border-moss! bg-moss! text-cream!" : ""}`}
+              className={`btn ${t === time ? "border-terracotta! bg-accent-soft! text-accent-ink!" : ""}`}
             >
               {t}
             </button>
@@ -247,14 +247,14 @@ function Calendar({ value, align, onPick }: { value: Due; align: "left" | "right
 
       <div className="mt-2 flex items-center border-t border-line pt-2">
         {value.dueDate && (
-          <button type="button" onClick={() => onPick({ dueDate: null, dueTime: false }, true)} className="btn btn-danger">
+          <button type="button" onClick={() => onPick({ dueDate: null, dueTime: false }, true)} className="btn btn-warn">
             Clear date
           </button>
         )}
         <button
           type="button"
           onClick={() => onPick(value, true)}
-          className="btn-press ml-auto rounded-lg bg-moss px-3 py-1 text-xs font-bold text-cream"
+          className="btn-press ml-auto rounded-lg btn-add px-3 py-1 text-xs font-bold"
         >
           Done
         </button>
