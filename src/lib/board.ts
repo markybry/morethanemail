@@ -60,7 +60,8 @@ export function toBoardEmail(stored: EmailWithMeta | undefined, live?: ThreadSum
   };
   const threads = [
     first,
-    ...(stored?.threads ?? []).map((t) => ({
+    // A ticket linked into the card has no email to list: its notes and tasks are on the card.
+    ...(stored?.threads ?? []).filter((t) => !isLocalThread(t.threadId)).map((t) => ({
       threadId: t.threadId,
       subject: t.subject,
       from: t.from,
@@ -234,7 +235,7 @@ export async function loadWorkspace(
   const emails: Record<string, BoardEmail> = {};
   for (const l of lanes) for (const p of l.shown) emails[p.email.threadId] = toBoardEmail(p.email);
   // Tickets with no email: Gmail doesn't list them, so unplaced ones come from here.
-  const tickets = await db.email.findMany({ where: { userId, workspaceId }, include: emailInclude, orderBy: { date: "desc" } });
+  const tickets = await db.email.findMany({ where: { userId, workspaceId, parentId: null }, include: emailInclude, orderBy: { date: "desc" } });
   const ticketIds = tickets.filter((t) => !placedIds.has(t.threadId)).map((t) => t.threadId);
   for (const t of tickets) if (!placedIds.has(t.threadId) || emails[t.threadId]) emails[t.threadId] = toBoardEmail(t);
   return {

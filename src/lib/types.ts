@@ -57,6 +57,23 @@ export type BoardEmail = ThreadSnapshot & {
   activity: ActivityDTO[]; // the card's latest few changes, newest first
 };
 
+// What linking one card into another moved, so it can be taken apart again.
+export type LinkUndo = {
+  card: string; // threadIds of the two cards
+  child: string;
+  threads: string[]; // ids of what went across
+  notes: string[];
+  tasks: string[];
+  links: string[];
+  events: string[];
+  activity: string[];
+  sharedEvents: string[]; // events both had: the card's was kept
+  made: string[]; // notes written to keep the linked card's own words
+  labels: string[]; // labels its email gained
+  placement: { workspaceId: string; laneId: string; position: number; movedAt: string; archivedAt: string | null } | null;
+  gavePlacement: boolean; // the card had no status and took the linked one's
+};
+
 // reopenOnReply: a new reply sends the email back to unsorted for triage.
 // finished: work here is done; its cards don't count as open, moving a card
 // here takes it off the board into Emails (Gmail is left alone).

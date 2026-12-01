@@ -95,7 +95,7 @@ export function TriageDock({
           <FoldHeader title={isInbox ? "Inbox to triage" : "To triage"} open={open} onToggle={toggle} className="md:hidden" />
           <h2 className="text-sm font-semibold text-walnut max-md:hidden">{isInbox ? "Inbox to triage" : "To triage"}</h2>
           <span className="text-xs text-muted">{ids.length}</span>
-          <span className="text-xs text-muted max-md:hidden">Drag up into a status{sidebar && ", or onto the sidebar to file"}</span>
+          <span className="text-xs text-muted max-md:hidden">Drag up into a status, hold over a card to link them{sidebar && ", or onto the sidebar to file"}</span>
           {cutoff.from && (
             <span className="text-xs text-muted">
               Cleared {new Date(cutoff.from).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}{" "}

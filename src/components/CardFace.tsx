@@ -14,6 +14,8 @@ export const CardBoardContext = createContext<{
   toggleTask: (cardId: string, taskId: string, done: boolean) => void;
   ageOf: (threadId: string) => CardAge | null;
   subStatus: (threadId: string) => string | null; // the sub-label's own status it's in, when shown in the wider one
+  linkOver: string | null; // the card a dragged one would be linked into, if let go now
+  justLinked: string | null; // the card one just went into
   // On a phone, cards are filed with a menu rather than by dragging.
   statuses: { id: string; name: string }[];
   statusOf: (threadId: string) => string | null;

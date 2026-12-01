@@ -22,7 +22,7 @@ import {
 } from "@/lib/mail";
 import { requireUser } from "@/lib/session";
 import { isThemeId } from "@/lib/themes";
-import type { BoardEmail, CalendarEvent, EventDTO, FiledCard, LaneCustom, LaneDTO, LaneTemplateDTO, LinkDTO, NoteDTO, TaskDTO, TemplateLane, ThreadSnapshot } from "@/lib/types";
+import type { BoardEmail, CalendarEvent, EventDTO, FiledCard, LaneCustom, LaneDTO, LinkUndo, LaneTemplateDTO, LinkDTO, NoteDTO, TaskDTO, TemplateLane, ThreadSnapshot } from "@/lib/types";
 import { parseTemplateLanes } from "@/lib/laneTemplates";
 import { isEmptyCustom, withDescendants } from "@/lib/lanes";
 import { isLocalThread, LOCAL_PREFIX } from "@/lib/format";
@@ -579,9 +579,21 @@ const cardOf = async (userId: string, threadId: string) => (await boardEmailsFor
 // already held) move to the card, it leaves its own status, and it gets the
 // card's labels in Gmail so the two stay together there too.
 export async function addThreadToCard(cardThreadId: string, thread: ThreadSnapshot): Promise<{ card?: BoardEmail; error?: string }> {
-  const user = await requireUser();
   if (isLocalThread(thread.threadId)) return { error: "A ticket with no email can't be added to a card." };
+  const { card, error } = await linkCards(cardThreadId, thread);
+  return { card, error };
+}
+
+// Link one card into another: it disappears into it. As above, and a card with
+// no email can go in too. What it said of its own (a summary, a ticket's title
+// and description) is kept as a note. `undo` takes it apart again.
+export async function linkCards(
+  cardThreadId: string,
+  thread: ThreadSnapshot,
+): Promise<{ card?: BoardEmail; undo?: LinkUndo; error?: string }> {
+  const user = await requireUser();
   if (thread.threadId === cardThreadId) return { error: "That's this card's own email." };
+  const local = isLocalThread(thread.threadId);
   const card = await db.email.findUnique({
     where: { userId_threadId: { userId: user.id, threadId: cardThreadId } },
     include: { placements: true },
@@ -590,37 +602,142 @@ export async function addThreadToCard(cardThreadId: string, thread: ThreadSnapsh
   if (card.parentId) return { error: "That email is part of another card." };
   try {
     const existing = await db.email.findUnique({ where: { userId_threadId: { userId: user.id, threadId: thread.threadId } } });
+    if (local && !existing) return { error: "That card no longer exists." };
+    if (existing?.parentId) return { error: "That email is part of another card." };
     const have = existing?.labelIds ?? thread.labelIds ?? [];
-    const add = card.labelIds.filter((id) => id.startsWith("Label_") && !have.includes(id));
+    const add = local ? [] : card.labelIds.filter((id) => id.startsWith("Label_") && !have.includes(id));
     const labelIds = add.length ? await modifyThreadLabels(user, thread.threadId, add, []) : undefined;
-    const child = await upsertEmail(user.id, { ...thread, ...(labelIds ? { labelIds } : {}) });
-    const childPlacement = await db.placement.findUnique({ where: { emailId: child.id } });
-    const cardEvents = (await db.cardEvent.findMany({ where: { emailId: card.id }, select: { eventId: true } })).map((e) => e.eventId);
+    const child = local ? existing! : await upsertEmail(user.id, { ...thread, ...(labelIds ? { labelIds } : {}) });
+
+    const ids = (rows: { id: string }[]) => rows.map((r) => r.id);
+    const mine = { where: { emailId: child.id }, select: { id: true } };
+    const [threads, notes, tasks, links, activity, childEvents, cardEvents, placement] = await Promise.all([
+      db.email.findMany({ where: { parentId: child.id }, select: { id: true } }),
+      db.note.findMany(mine),
+      db.task.findMany(mine),
+      db.ticketLink.findMany(mine),
+      db.activity.findMany(mine),
+      db.cardEvent.findMany({ where: { emailId: child.id }, select: { id: true, eventId: true } }),
+      db.cardEvent.findMany({ where: { emailId: card.id }, select: { eventId: true } }),
+      db.placement.findUnique({ where: { emailId: child.id } }),
+    ]);
+    const onCard = new Set(cardEvents.map((e) => e.eventId));
+    const shared = childEvents.filter((e) => onCard.has(e.eventId));
+    const events = childEvents.filter((e) => !onCard.has(e.eventId));
+    const title = child.title || child.subject;
+    const words = [child.summary.trim(), local ? child.snippet.trim() : ""].filter(Boolean).join("\n\n");
+    const keep = local || words ? await db.note.create({ data: { emailId: card.id, body: `Linked card: ${title}${words ? `\n\n${words}` : ""}` } }) : null;
+    const gavePlacement = !!placement && card.placements.length === 0;
+
+    try {
+      await db.$transaction([
+        db.email.updateMany({ where: { parentId: child.id }, data: { parentId: card.id } }),
+        db.email.update({ where: { id: child.id }, data: { parentId: card.id } }),
+        db.note.updateMany({ where: { emailId: child.id }, data: { emailId: card.id } }),
+        db.task.updateMany({ where: { emailId: child.id }, data: { emailId: card.id } }),
+        db.ticketLink.updateMany({ where: { emailId: child.id }, data: { emailId: card.id } }),
+        // An event linked to both stays once, on the card.
+        db.cardEvent.deleteMany({ where: { id: { in: ids(shared) } } }),
+        db.cardEvent.updateMany({ where: { emailId: child.id }, data: { emailId: card.id } }),
+        db.activity.updateMany({ where: { emailId: child.id }, data: { emailId: card.id } }),
+        // A card has one status: the card's own, or this one's if the card had none.
+        ...(placement
+          ? [
+              gavePlacement
+                ? db.placement.update({ where: { id: placement.id }, data: { emailId: card.id } })
+                : db.placement.delete({ where: { id: placement.id } }),
+            ]
+          : []),
+        db.activity.create({ data: { userId: user.id, emailId: card.id, kind: "thread", detail: title.slice(0, 120) } }),
+      ]);
+    } catch (e) {
+      if (keep) await db.note.delete({ where: { id: keep.id } }).catch(() => {});
+      throw e;
+    }
+    revalidateBoards();
+    revalidateTaskPages();
+    return {
+      card: await cardOf(user.id, cardThreadId),
+      undo: {
+        card: cardThreadId,
+        child: thread.threadId,
+        threads: ids(threads),
+        notes: ids(notes),
+        tasks: ids(tasks),
+        links: ids(links),
+        events: ids(events),
+        activity: ids(activity),
+        sharedEvents: shared.map((e) => e.eventId),
+        made: keep ? [keep.id] : [],
+        labels: add,
+        placement: placement
+          ? {
+              workspaceId: placement.workspaceId,
+              laneId: placement.laneId,
+              position: placement.position,
+              movedAt: placement.movedAt.toISOString(),
+              archivedAt: placement.archivedAt?.toISOString() ?? null,
+            }
+          : null,
+        gavePlacement,
+      },
+    };
+  } catch (e) {
+    console.error("linkCards failed", e);
+    return { error: mailErrorMessage(e) };
+  }
+}
+
+// Take apart a link made just now: everything goes back where it was.
+export async function unlinkCards(u: LinkUndo): Promise<{ card?: BoardEmail; child?: BoardEmail; error?: string }> {
+  const user = await requireUser();
+  try {
+    const [card, child] = await Promise.all(
+      [u.card, u.child].map((threadId) => db.email.findUnique({ where: { userId_threadId: { userId: user.id, threadId } } })),
+    );
+    if (!card || !child || child.parentId !== card.id) return { error: "Those cards aren't linked any more." };
+    const labelIds = u.labels.length ? await modifyThreadLabels(user, u.child, [], u.labels) : undefined;
+    const back = (ids: string[]) => ({ where: { id: { in: ids }, emailId: card.id }, data: { emailId: child.id } });
+    const copies = await db.cardEvent.findMany({ where: { emailId: card.id, eventId: { in: u.sharedEvents } } });
+    const lane = u.placement
+      ? await db.lane.findFirst({ where: { id: u.placement.laneId, workspaceId: u.placement.workspaceId, workspace: { userId: user.id } } })
+      : null;
     await db.$transaction([
-      db.email.updateMany({ where: { parentId: child.id }, data: { parentId: card.id } }),
-      db.email.update({ where: { id: child.id }, data: { parentId: card.id } }),
-      db.note.updateMany({ where: { emailId: child.id }, data: { emailId: card.id } }),
-      db.task.updateMany({ where: { emailId: child.id }, data: { emailId: card.id } }),
-      db.ticketLink.updateMany({ where: { emailId: child.id }, data: { emailId: card.id } }),
-      // An event linked to both stays once, on the card.
-      db.cardEvent.deleteMany({ where: { emailId: child.id, eventId: { in: cardEvents } } }),
-      db.cardEvent.updateMany({ where: { emailId: child.id }, data: { emailId: card.id } }),
-      db.activity.updateMany({ where: { emailId: child.id }, data: { emailId: card.id } }),
-      // A card has one status: the card's own, or this email's if the card had none.
-      ...(childPlacement
+      db.email.update({ where: { id: child.id }, data: { parentId: null, ...(labelIds ? { labelIds } : {}) } }),
+      db.email.updateMany({ where: { id: { in: u.threads }, userId: user.id, parentId: card.id }, data: { parentId: child.id } }),
+      db.note.updateMany(back(u.notes)),
+      db.task.updateMany(back(u.tasks)),
+      db.ticketLink.updateMany(back(u.links)),
+      db.cardEvent.updateMany(back(u.events)),
+      db.activity.updateMany(back(u.activity)),
+      db.note.deleteMany({ where: { id: { in: u.made }, emailId: card.id } }),
+      db.activity.deleteMany({ where: { emailId: card.id, kind: "thread", detail: (child.title || child.subject).slice(0, 120) } }),
+      db.cardEvent.createMany({
+        data: copies.map((e) => ({ emailId: child.id, eventId: e.eventId, title: e.title, start: e.start, end: e.end, allDay: e.allDay, htmlLink: e.htmlLink, cancelled: e.cancelled })),
+        skipDuplicates: true,
+      }),
+      ...(u.gavePlacement ? [db.placement.deleteMany({ where: { emailId: card.id } })] : []),
+      ...(lane && u.placement
         ? [
-            card.placements.length
-              ? db.placement.delete({ where: { id: childPlacement.id } })
-              : db.placement.update({ where: { id: childPlacement.id }, data: { emailId: card.id } }),
+            db.placement.create({
+              data: {
+                workspaceId: lane.workspaceId,
+                laneId: lane.id,
+                emailId: child.id,
+                position: u.placement.position,
+                movedAt: new Date(u.placement.movedAt),
+                archivedAt: u.placement.archivedAt ? new Date(u.placement.archivedAt) : null,
+              },
+            }),
           ]
         : []),
-      db.activity.create({ data: { userId: user.id, emailId: card.id, kind: "thread", detail: thread.subject.slice(0, 120) } }),
     ]);
     revalidateBoards();
-    revalidatePath("/dashboard");
-    return { card: await cardOf(user.id, cardThreadId) };
+    revalidateTaskPages();
+    const [c, k] = await Promise.all([cardOf(user.id, u.card), cardOf(user.id, u.child)]);
+    return { card: c, child: k };
   } catch (e) {
-    console.error("addThreadToCard failed", e);
+    console.error("unlinkCards failed", e);
     return { error: mailErrorMessage(e) };
   }
 }

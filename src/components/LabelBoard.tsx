@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import {
   DndContext,
   DragOverlay,
@@ -34,6 +34,7 @@ import {
   deleteLane,
   fetchLabelEmails,
   fetchSentStarted,
+  linkCards,
   refreshEmails,
   removeThreadFromCard,
   renameLane,
@@ -41,6 +42,7 @@ import {
   createTicket,
   setTriageFrom,
   trashCard,
+  unlinkCards,
   untrashCard,
   reorderLanes,
   saveLaneCustom,
@@ -113,6 +115,10 @@ const T = "t:"; // draggable email ids
 const LANE = "lane:"; // droppable column ids; "lane:<id>#<row>" for one row of a column
 const fromId = (id: string) => id.slice(T.length);
 const FILE = "file:"; // what the pointer is over on the sidebar, while filing by drag
+const LINK = "link:"; // the pointer is over the middle of a card: hold there to link
+const EDGE = "edge:"; // over its top or bottom edge: pause there and the cards make room
+const LINK_HOLD_MS = 450;
+const EDGE_HOLD_MS = 140;
 const GENERAL = "__general"; // the row for cards with no sub-label
 const STALE_DAYS = 7; // a card waiting this long is flagged
 const REFRESH_MS = 2 * 60_000; // how often cards in a status are checked for new replies
@@ -558,6 +564,16 @@ export function LabelBoard({
   const [activeId, setActiveId] = useState<string | null>(null);
   const [overLane, setOverLane] = useState<string | null>(null);
   const [fromDock, setFromDock] = useState(false); // dragging a card out of triage
+  const [linkOver, setLinkOver] = useState<string | null>(null); // let go now and it's linked into this card
+  const [edgeReady, setEdgeReady] = useState<string | null>(null); // the card making room at its edge
+  const armed = useRef<string | null>(null); // the same, for the drop
+  const linkTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [justLinked, setJustLinked] = useState<string | null>(null);
+  useEffect(() => {
+    if (!justLinked) return;
+    const t = setTimeout(() => setJustLinked(null), 700);
+    return () => clearTimeout(t);
+  }, [justLinked]);
   const [overSide, setOverSide] = useState(false); // dragging it over the sidebar, to file it
   const laneWidth = useStoredWidth("mte.w.lanes", 0, 200, 720); // 0: fitted to the screen, until dragged to a width
   const snapshot = useRef<(Columns & { from?: string }) | null>(null);
@@ -758,11 +774,23 @@ export function LabelBoard({
     const dock = hits.filter((h) => h.id === DOCK_ID);
     if (dock.length) return dock;
     const cardHits = hits.filter((h) => String(h.id).startsWith(T));
+    // Over another card, the cards keep still while you aim. Held over its middle, the
+    // two are linked; paused at its top or bottom edge, the cards make room for it
+    // there. Let go before either, it's placed at that card.
+    const hit = cardHits[0];
+    const rect = hit && args.droppableRects.get(hit.id);
+    if (p && rect && !cardHits.some((h) => h.id === args.active.id)) {
+      const y = (p.y - rect.top) / rect.height;
+      const over = fromId(String(hit.id));
+      if (y > 0.25 && y < 0.75) return [{ id: `${LINK}${over}` }];
+      if (edgeReady !== over) return [{ id: `${EDGE}${over}` }];
+    }
     if (cardHits.length) return cardHits;
     const rowHits = hits.filter((h) => String(h.id).includes("#"));
     if (rowHits.length) return rowHits;
     if (hits.length) return hits;
-    return closestCorners(args);
+    // Between lanes: the nearest lane (never a card, which would make room for it in passing).
+    return closestCorners({ ...args, droppableContainers: args.droppableContainers.filter((c) => String(c.id).startsWith(LANE)) });
   };
 
   // Moving a card to another row swaps its sub-label in Gmail, on every thread.
@@ -815,8 +843,42 @@ export function LabelBoard({
     return id.startsWith(FILE) ? id.slice(FILE.length) : null;
   };
 
+  // The card the pointer is over the middle of, and the one it has been held over long enough.
+  const linkTargetOf = (collisions: DragOverEvent["collisions"]) => {
+    const id = String(collisions?.[0]?.id ?? "");
+    return id.startsWith(LINK) ? id.slice(LINK.length) : null;
+  };
+  const edgeTargetOf = (collisions: DragOverEvent["collisions"]) => {
+    const id = String(collisions?.[0]?.id ?? "");
+    return id.startsWith(EDGE) ? id.slice(EDGE.length) : null;
+  };
+  // edge: the card whose edge it's paused at. keep: the edge it paused at stays open.
+  const armLink = (threadId: string | null, edge: string | null = null, keep = false) => {
+    if (linkTimer.current) clearTimeout(linkTimer.current);
+    linkTimer.current = null;
+    armed.current = null;
+    setLinkOver(null);
+    if (!keep) setEdgeReady(null);
+    if (edge) linkTimer.current = setTimeout(() => setEdgeReady(edge), EDGE_HOLD_MS);
+    if (!threadId) return;
+    linkTimer.current = setTimeout(() => {
+      armed.current = threadId;
+      setLinkOver(threadId);
+    }, LINK_HOLD_MS);
+  };
+
   // Cards follow the pointer into lanes while dragging; the drop saves the move.
   function onDragOver({ active, over, collisions }: DragOverEvent) {
+    const linking = linkTargetOf(collisions);
+    const edge = edgeTargetOf(collisions);
+    armLink(linking, edge, !linking && !edge && !!over && String(over.id) === `${T}${edgeReady}`);
+    const near = linking ?? edge;
+    if (near) {
+      setFileDrop({ over: null });
+      setOverSide(false);
+      setOverLane(columnOf(containerOf(near, { lanes, unsorted })) ?? null);
+      return;
+    }
     const filing = fileTargetOf(collisions);
     setFileDrop({ over: filing || null });
     setOverSide(filing !== null);
@@ -850,6 +912,10 @@ export function LabelBoard({
     setFileDrop({ dragging: false, over: null });
     setOverSide(false);
     const id = fromId(String(active.id));
+    const linking = linkTargetOf(collisions);
+    const isArmed = !!linking && armed.current === linking;
+    armLink(null);
+    if (linking && isArmed && snap) return void link(id, linking, snap);
     const filing = fileTargetOf(collisions);
     if (filing !== null) {
       if (snap) apply(snap);
@@ -858,8 +924,11 @@ export function LabelBoard({
       return;
     }
     const cols = { lanes, unsorted };
-    const target = over ? columnOf(targetOf(String(over.id), cols)) : undefined;
-    if (!snap || !target) {
+    // Let go over a card before it was held long enough: placed there.
+    const near = linking ?? edgeTargetOf(collisions);
+    const overId = near ? `${T}${near}` : over ? String(over.id) : undefined;
+    const target = overId ? columnOf(targetOf(overId, cols)) : undefined;
+    if (!snap || !target || !overId) {
       if (snap) apply(snap);
       return;
     }
@@ -872,7 +941,7 @@ export function LabelBoard({
     let next = cols;
     if (target === UNSORTED) next = moveInto(cols, id, UNSORTED);
     else {
-      const overThread = String(over!.id).startsWith(T) ? fromId(String(over!.id)) : undefined;
+      const overThread = overId.startsWith(T) ? fromId(overId) : undefined;
       const lane = cols.lanes.find((l) => l.threadIds.includes(id));
       if (columnOf(lane?.id) !== target) next = moveInto(cols, id, target, overThread);
       else if (lane && overThread && overThread !== id && lane.threadIds.includes(overThread)) {
@@ -882,7 +951,6 @@ export function LabelBoard({
     }
     apply(next);
     // Which row it was dropped in: the row itself, or the row of the card it landed on.
-    const overId = String(over!.id);
     const row = rows && target !== UNSORTED ? (overId.startsWith(LANE) ? overId.split("#")[1] : rowOf(emails[fromId(overId)])) : undefined;
     await persist(id, snap.from, containerOf(id, next) ?? target, next, snap);
     if (row && row !== rowOf(emails[id])) await moveToRow(id, row);
@@ -1007,6 +1075,54 @@ export function LabelBoard({
     return undefined;
   };
 
+  // One card dropped onto another: it disappears into it, with Undo.
+  async function link(childId: string, cardId: string, snap: Columns & { from?: string }) {
+    const child = emails[childId];
+    const card = emails[cardId];
+    if (!child || !card) return apply(snap);
+    const before = { recentIds, sentIds };
+    const drop = (ids: string[]) => ids.filter((t) => t !== childId);
+    apply({ lanes: snap.lanes.map((l) => ({ ...l, threadIds: drop(l.threadIds) })), unsorted: drop(snap.unsorted) });
+    setRecentIds(drop);
+    setSentIds(drop);
+    setEmails((prev) => ({ ...prev, [childId]: { ...child, partOf: cardId } }));
+    setJustLinked(cardId);
+    acted.current = Date.now();
+    const restore = () => {
+      apply(snap);
+      setRecentIds(before.recentIds);
+      setSentIds(before.sentIds);
+      setEmails((prev) => ({ ...prev, [childId]: child }));
+    };
+    const res = await linkCards(cardId, snapshotOf(child)).catch(() => null);
+    if (!res?.card || !res.undo) {
+      restore();
+      return setSaveError(res?.error ?? "Couldn't link those cards, so it has been undone. Check your connection and try again.");
+    }
+    setSaveError("");
+    mergeEmails([res.card]);
+    if (selected === childId) setSelected(cardId);
+    const token = res.undo;
+    const laneId = snap.from;
+    const at = snap.lanes.find((l) => l.id === laneId)?.threadIds.indexOf(childId) ?? -1;
+    setUndo({
+      text: `Linked “${child.title}” into “${card.title}”.`,
+      run: async () => {
+        setUndo(null);
+        const back = await unlinkCards(token).catch(() => null);
+        if (!back?.card || !back.child) return setSaveError(back?.error ?? "Couldn't undo that. Check your connection and try again.");
+        mergeEmails([back.card, back.child]);
+        if (at >= 0)
+          setLanes((prev) =>
+            prev.map((l) => (l.id === laneId ? { ...l, threadIds: [...drop(l.threadIds).slice(0, at), childId, ...drop(l.threadIds).slice(at)] } : l)),
+          );
+        else setUnsorted((prev) => byDate([...drop(prev), childId]));
+        if (before.recentIds.includes(childId)) setRecentIds((prev) => [childId, ...drop(prev)]);
+        if (before.sentIds.includes(childId)) setSentIds((prev) => [childId, ...drop(prev)]);
+      },
+    });
+  }
+
   // Tick a next action straight from the card.
   const toggleTask = useCallback(
     (cardId: string, taskId: string, done: boolean) => {
@@ -1075,6 +1191,8 @@ export function LabelBoard({
   const cardBoard = {
     toggleTask,
     ageOf,
+    linkOver,
+    justLinked,
     subStatus: (threadId: string) => {
       const l = lanes.find((x) => x.threadIds.includes(threadId));
       return l && columnOf(l.id) !== l.id ? l.name : null;
@@ -1372,6 +1490,7 @@ export function LabelBoard({
       onDragCancel={() => {
         if (snapshot.current) apply(snapshot.current);
         snapshot.current = null;
+        armLink(null);
         setActiveId(null);
         setOverLane(null);
         setFromDock(false);
@@ -1678,7 +1797,9 @@ export function LabelBoard({
       <Bursts />
       <DragOverlay dropAnimation={null} style={fromDock ? { width: dockCardWidth, height: "auto" } : undefined}>
         {activeEmail ? (
-          <CardFace email={activeEmail} hideLabelId={sourceLabelId} dragging />
+          <div className={`origin-top transition-[transform,opacity] duration-200 ${linkOver ? "scale-75 opacity-75" : ""}`}>
+            <CardFace email={activeEmail} hideLabelId={sourceLabelId} dragging />
+          </div>
         ) : null}
       </DragOverlay>
 
@@ -1988,6 +2109,8 @@ function RowGroup({
 
 function SortableEmail({ email, labelId, onOpen }: { email: BoardEmail; labelId: string; onOpen: () => void }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: `${T}${email.threadId}` });
+  const board = useContext(CardBoardContext);
+  const linkHere = board?.linkOver === email.threadId;
   return (
     <div
       ref={setNodeRef}
@@ -1998,7 +2121,14 @@ function SortableEmail({ email, labelId, onOpen }: { email: BoardEmail; labelId:
       onClick={onOpen}
       className={`relative touch-manipulation ${isDragging ? "opacity-30" : ""}`}
     >
-      <CardFace email={email} hideLabelId={labelId} />
+      <div className={board?.justLinked === email.threadId ? "animate-pop" : ""}>
+        <CardFace email={email} hideLabelId={labelId} />
+      </div>
+      {linkHere && (
+        <div className="animate-fade-in pointer-events-none absolute inset-0 z-20 rounded-2xl bg-accent-soft/40 ring-4 ring-terracotta">
+          <span className="absolute -bottom-3 left-1/2 -translate-x-1/2 rounded-full bg-terracotta px-2.5 py-0.5 text-xs font-bold whitespace-nowrap text-cream shadow-md">Link into this card</span>
+        </div>
+      )}
     </div>
   );
 }
