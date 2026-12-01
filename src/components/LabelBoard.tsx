@@ -18,7 +18,7 @@ import {
   type DragStartEvent,
   type Modifier,
 } from "@dnd-kit/core";
-import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
+import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable } from "@dnd-kit/sortable";
 import { CSS, getEventCoordinates } from "@dnd-kit/utilities";
 import {
   addThreadToCard,
@@ -54,7 +54,7 @@ import {
   updateTask,
 } from "@/app/actions";
 import type { BoardEmail, LaneCustom, LaneDTO, LaneTemplateDTO, ThreadSnapshot, WorkspaceDTO } from "@/lib/types";
-import { CardFace, CardBoardContext, type CardAge } from "./CardFace";
+import { CardFace, CardBoardContext, type CardAge, type DropLine } from "./CardFace";
 import { EmailPanel, UNSORTED, type CardChoice } from "./EmailPanel";
 import { byCardDate, cardLabelIds, hasOwnLabel, senderAddress } from "@/lib/cards";
 import { useMail } from "./MailContext";
@@ -115,10 +115,14 @@ const T = "t:"; // draggable email ids
 const LANE = "lane:"; // droppable column ids; "lane:<id>#<row>" for one row of a column
 const fromId = (id: string) => id.slice(T.length);
 const FILE = "file:"; // what the pointer is over on the sidebar, while filing by drag
-const LINK = "link:"; // the pointer is over the middle of a card: hold there to link
-const EDGE = "edge:"; // over its top or bottom edge: pause there and the cards make room
-const LINK_HOLD_MS = 450;
-const EDGE_HOLD_MS = 140;
+// Where a dragged card would go: into a card, or beside it.
+const LINK = "link:"; // the pointer is over the middle of a card: hold there a moment to link
+const BEFORE = "before:";
+const AFTER = "after:";
+const LINK_HOLD_MS = 200;
+// Cards never move out of the way while one is dragged (a line shows where it
+// would go), so the one being aimed at keeps still.
+const noShift = () => null;
 const GENERAL = "__general"; // the row for cards with no sub-label
 const STALE_DAYS = 7; // a card waiting this long is flagged
 const REFRESH_MS = 2 * 60_000; // how often cards in a status are checked for new replies
@@ -565,7 +569,7 @@ export function LabelBoard({
   const [overLane, setOverLane] = useState<string | null>(null);
   const [fromDock, setFromDock] = useState(false); // dragging a card out of triage
   const [linkOver, setLinkOver] = useState<string | null>(null); // let go now and it's linked into this card
-  const [edgeReady, setEdgeReady] = useState<string | null>(null); // the card making room at its edge
+  const [dropLine, setDropLine] = useState<DropLine>(null); // let go now and it's placed here
   const armed = useRef<string | null>(null); // the same, for the drop
   const linkTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [justLinked, setJustLinked] = useState<string | null>(null);
@@ -774,23 +778,35 @@ export function LabelBoard({
     const dock = hits.filter((h) => h.id === DOCK_ID);
     if (dock.length) return dock;
     const cardHits = hits.filter((h) => String(h.id).startsWith(T));
-    // Over another card, the cards keep still while you aim. Held over its middle, the
-    // two are linked; paused at its top or bottom edge, the cards make room for it
-    // there. Let go before either, it's placed at that card.
+    // Over itself: nothing changes.
+    if (cardHits.some((h) => h.id === args.active.id)) return [{ id: args.active.id }];
     const hit = cardHits[0];
     const rect = hit && args.droppableRects.get(hit.id);
-    if (p && rect && !cardHits.some((h) => h.id === args.active.id)) {
+    if (p && rect) {
       const y = (p.y - rect.top) / rect.height;
-      const over = fromId(String(hit.id));
-      if (y > 0.25 && y < 0.75) return [{ id: `${LINK}${over}` }];
-      if (edgeReady !== over) return [{ id: `${EDGE}${over}` }];
+      return [{ id: `${y < 0.22 ? BEFORE : y > 0.78 ? AFTER : LINK}${fromId(String(hit.id))}` }];
     }
     if (cardHits.length) return cardHits;
-    const rowHits = hits.filter((h) => String(h.id).includes("#"));
-    if (rowHits.length) return rowHits;
-    if (hits.length) return hits;
-    // Between lanes: the nearest lane (never a card, which would make room for it in passing).
-    return closestCorners({ ...args, droppableContainers: args.droppableContainers.filter((c) => String(c.id).startsWith(LANE)) });
+    // In a lane but not on a card (or between lanes, the nearest one): beside the
+    // nearest card there, so the line doesn't jump as it crosses the gaps.
+    const laneIds = args.droppableContainers.filter((c) => String(c.id).startsWith(LANE));
+    if (!p) return closestCorners(args);
+    const rowHit = hits.find((h) => String(h.id).includes("#"));
+    const spot = rowHit ?? hits[0] ?? closestCorners({ ...args, droppableContainers: laneIds })[0];
+    const box = spot && args.droppableRects.get(spot.id);
+    if (!spot || !box) return spot ? [spot] : [];
+    const inside = args.droppableContainers
+      .filter((c) => String(c.id).startsWith(T) && c.id !== args.active.id)
+      .flatMap((c) => {
+        const r = args.droppableRects.get(c.id);
+        const x = r ? r.left + r.width / 2 : 0;
+        return r && x > box.left && x < box.right && (!rowHit || (r.top >= box.top - 1 && r.bottom <= box.bottom + 1)) ? [{ id: fromId(String(c.id)), r }] : [];
+      })
+      .sort((a, b) => a.r.top - b.r.top);
+    const next = inside.find((c) => c.r.top + c.r.height / 2 > p.y);
+    if (next) return [{ id: `${BEFORE}${next.id}` }];
+    const last = inside[inside.length - 1];
+    return last ? [{ id: `${AFTER}${last.id}` }] : [spot];
   };
 
   // Moving a card to another row swaps its sub-label in Gmail, on every thread.
@@ -843,23 +859,18 @@ export function LabelBoard({
     return id.startsWith(FILE) ? id.slice(FILE.length) : null;
   };
 
-  // The card the pointer is over the middle of, and the one it has been held over long enough.
-  const linkTargetOf = (collisions: DragOverEvent["collisions"]) => {
+  // Into or beside which card it would go.
+  const spotOf = (collisions: DragOverEvent["collisions"]) => {
     const id = String(collisions?.[0]?.id ?? "");
-    return id.startsWith(LINK) ? id.slice(LINK.length) : null;
+    for (const kind of [LINK, BEFORE, AFTER]) if (id.startsWith(kind)) return { kind, id: id.slice(kind.length) };
+    return null;
   };
-  const edgeTargetOf = (collisions: DragOverEvent["collisions"]) => {
-    const id = String(collisions?.[0]?.id ?? "");
-    return id.startsWith(EDGE) ? id.slice(EDGE.length) : null;
-  };
-  // edge: the card whose edge it's paused at. keep: the edge it paused at stays open.
-  const armLink = (threadId: string | null, edge: string | null = null, keep = false) => {
+  // Over the middle of a card: linked once it's been held there long enough.
+  const armLink = (threadId: string | null) => {
     if (linkTimer.current) clearTimeout(linkTimer.current);
     linkTimer.current = null;
     armed.current = null;
     setLinkOver(null);
-    if (!keep) setEdgeReady(null);
-    if (edge) linkTimer.current = setTimeout(() => setEdgeReady(edge), EDGE_HOLD_MS);
     if (!threadId) return;
     linkTimer.current = setTimeout(() => {
       armed.current = threadId;
@@ -867,40 +878,17 @@ export function LabelBoard({
     }, LINK_HOLD_MS);
   };
 
-  // Cards follow the pointer into lanes while dragging; the drop saves the move.
-  function onDragOver({ active, over, collisions }: DragOverEvent) {
-    const linking = linkTargetOf(collisions);
-    const edge = edgeTargetOf(collisions);
-    armLink(linking, edge, !linking && !edge && !!over && String(over.id) === `${T}${edgeReady}`);
-    const near = linking ?? edge;
-    if (near) {
-      setFileDrop({ over: null });
-      setOverSide(false);
-      setOverLane(columnOf(containerOf(near, { lanes, unsorted })) ?? null);
-      return;
-    }
+  // Nothing moves until it's let go: this only shows where it would go.
+  function onDragOver({ over, collisions }: DragOverEvent) {
+    const spot = spotOf(collisions);
+    armLink(spot?.kind === LINK ? spot.id : null);
+    setDropLine(spot && spot.kind !== LINK ? { id: spot.id, after: spot.kind === AFTER } : null);
     const filing = fileTargetOf(collisions);
     setFileDrop({ over: filing || null });
     setOverSide(filing !== null);
-    if (filing !== null) {
-      // It was shown in any status it was dragged across: not any more.
-      setOverLane(null);
-      if (snapshot.current) apply(snapshot.current);
-      return;
-    }
-    const id = fromId(String(active.id));
     const cols = { lanes, unsorted };
-    const target = over ? columnOf(targetOf(String(over.id), cols)) : undefined;
+    const target = spot ? columnOf(containerOf(spot.id, cols)) : over ? columnOf(targetOf(String(over.id), cols)) : undefined;
     setOverLane(target && target !== UNSORTED ? target : null);
-    if (!over) {
-      if (snapshot.current) apply(snapshot.current);
-      return;
-    }
-    if (!target || target === UNSORTED || target === columnOf(containerOf(id, cols))) return;
-    // Back over the column it came from: exactly where it was (it may be in a status that sits in it).
-    if (snapshot.current && target === columnOf(snapshot.current.from)) return apply(snapshot.current);
-    const before = String(over.id).startsWith(T) ? fromId(String(over.id)) : undefined;
-    apply(moveInto(cols, id, target, before));
   }
 
   async function onDragEnd({ active, over, collisions }: DragEndEvent) {
@@ -912,10 +900,11 @@ export function LabelBoard({
     setFileDrop({ dragging: false, over: null });
     setOverSide(false);
     const id = fromId(String(active.id));
-    const linking = linkTargetOf(collisions);
-    const isArmed = !!linking && armed.current === linking;
+    const spot = spotOf(collisions);
+    const linking = spot?.kind === LINK && armed.current === spot.id;
     armLink(null);
-    if (linking && isArmed && snap) return void link(id, linking, snap);
+    setDropLine(null);
+    if (spot && linking && snap) return void link(id, spot.id, snap);
     const filing = fileTargetOf(collisions);
     if (filing !== null) {
       if (snap) apply(snap);
@@ -924,9 +913,8 @@ export function LabelBoard({
       return;
     }
     const cols = { lanes, unsorted };
-    // Let go over a card before it was held long enough: placed there.
-    const near = linking ?? edgeTargetOf(collisions);
-    const overId = near ? `${T}${near}` : over ? String(over.id) : undefined;
+    // Let go over the middle of a card before it was held long enough: placed above it.
+    const overId = spot ? `${T}${spot.id}` : over ? String(over.id) : undefined;
     const target = overId ? columnOf(targetOf(overId, cols)) : undefined;
     if (!snap || !target || !overId) {
       if (snap) apply(snap);
@@ -941,12 +929,22 @@ export function LabelBoard({
     let next = cols;
     if (target === UNSORTED) next = moveInto(cols, id, UNSORTED);
     else {
-      const overThread = overId.startsWith(T) ? fromId(overId) : undefined;
+      const anchor = overId.startsWith(T) ? fromId(overId) : undefined;
+      const anchorLane = cols.lanes.find((l) => !!anchor && l.threadIds.includes(anchor));
       const lane = cols.lanes.find((l) => l.threadIds.includes(id));
-      if (columnOf(lane?.id) !== target) next = moveInto(cols, id, target, overThread);
-      else if (lane && overThread && overThread !== id && lane.threadIds.includes(overThread)) {
-        const threadIds = arrayMove(lane.threadIds, lane.threadIds.indexOf(id), lane.threadIds.indexOf(overThread));
-        next = { ...cols, lanes: cols.lanes.map((l) => (l.id === lane.id ? { ...l, threadIds } : l)) };
+      // The card it goes in front of (none: the end).
+      const before = () => {
+        if (!anchor || spot?.kind !== AFTER) return anchor;
+        const ids = anchorLane?.threadIds.filter((t) => t !== id) ?? [];
+        return ids[ids.indexOf(anchor) + 1];
+      };
+      if (columnOf(lane?.id) !== target) next = moveInto(cols, id, target, anchorLane?.id === target ? before() : undefined);
+      else if (lane && anchor && anchor !== id && anchorLane?.id === lane.id) {
+        if (spot) next = moveInto(cols, id, lane.id, before());
+        else {
+          const threadIds = arrayMove(lane.threadIds, lane.threadIds.indexOf(id), lane.threadIds.indexOf(anchor));
+          next = { ...cols, lanes: cols.lanes.map((l) => (l.id === lane.id ? { ...l, threadIds } : l)) };
+        }
       }
     }
     apply(next);
@@ -1192,6 +1190,7 @@ export function LabelBoard({
     toggleTask,
     ageOf,
     linkOver,
+    dropLine,
     justLinked,
     subStatus: (threadId: string) => {
       const l = lanes.find((x) => x.threadIds.includes(threadId));
@@ -1484,6 +1483,8 @@ export function LabelBoard({
       sensors={sensors}
       collisionDetection={collision}
       modifiers={[cardUnderPointer]}
+      // Only right at the edges, so the board doesn't slide away from where you're aiming.
+      autoScroll={{ threshold: { x: 0.04, y: 0.08 }, acceleration: 6 }}
       onDragStart={onDragStart}
       onDragOver={onDragOver}
       onDragEnd={onDragEnd}
@@ -1491,6 +1492,7 @@ export function LabelBoard({
         if (snapshot.current) apply(snapshot.current);
         snapshot.current = null;
         armLink(null);
+        setDropLine(null);
         setActiveId(null);
         setOverLane(null);
         setFromDock(false);
@@ -1602,6 +1604,7 @@ export function LabelBoard({
               onArchive={() => archiveDone(lane.id, lane.threadIds)}
               onNew={async (t) => void (await newCard(t, { laneId: lane.id }))}
               showEmptyRows={!!activeId && overLane === lane.id}
+              over={!!activeId && overLane === lane.id}
               width={laneWidth}
               laneCount={shownLanes.length}
               colors={LANE_THEMES[i % LANE_THEMES.length]}
@@ -1894,6 +1897,7 @@ function Lane({
   onFinishedChange,
   onOpen,
   rows,
+  over,
   showEmptyRows,
   rowOf,
   cheer,
@@ -1920,6 +1924,7 @@ function Lane({
   onFinishedChange: (on: boolean) => Promise<void>;
   onOpen: (threadId: string) => void;
   rows: Row[] | null;
+  over: boolean; // a card is being dragged over it
   showEmptyRows: boolean; // empty sub-labels stay hidden except while a card is being dragged
   rowOf: (e: BoardEmail | undefined) => string;
   cheer: boolean; // its cards were just archived
@@ -1931,12 +1936,12 @@ function Lane({
   icon: string;
 }) {
   const [adding, setAdding] = useState(false);
-  const { setNodeRef, isOver } = useDroppable({ id: `${LANE}${lane.id}` });
+  const { setNodeRef } = useDroppable({ id: `${LANE}${lane.id}` });
   return (
     <div
       id={`col-${lane.id}`}
       className={`lane animate-rise relative flex max-h-full shrink-0 snap-start flex-col overflow-visible rounded-3xl shadow-[inset_0_2px_6px_rgb(80_55_25/0.08)] ring-1 transition max-md:w-[calc(100vw-1.5rem)] md:w-[var(--w)] ${colors.box} ${
-        isOver ? "lane-over scale-[1.01] shadow-lg" : ""
+        over ? "lane-over shadow-lg" : ""
       }`}
       style={width.width ? widthVar(width.width) : fitWidth(laneCount)}
     >
@@ -2026,7 +2031,7 @@ function Lane({
           )}
         </div>
       )}
-      <div ref={setNodeRef} className={`flex min-h-24 flex-1 flex-col gap-2.5 overflow-y-auto px-2.5 pb-2.5 ${isOver && !rows ? "rounded-2xl bg-cream/50" : ""}`}>
+      <div ref={setNodeRef} className={`flex min-h-24 flex-1 flex-col gap-2.5 overflow-y-auto px-2.5 pb-2.5 ${over && !rows ? "rounded-2xl bg-cream/50" : ""}`}>
         {lane.finished && lane.threadIds.length === 0 &&
           (cheer ? (
             <p key="cheer" className="animate-pop rounded-2xl border-2 border-moss/50 bg-ok-bg px-3 py-4 text-center text-xs font-bold text-ok-ink">
@@ -2038,13 +2043,14 @@ function Lane({
             </p>
           ))}
         {rows ? (
-          rows.map((r) => {
+          // Empty ones go last, so showing them doesn't push the cards down.
+          [...rows].sort((a, b) => Number(!lane.threadIds.some((t) => rowOf(emails[t]) === a.key)) - Number(!lane.threadIds.some((t) => rowOf(emails[t]) === b.key))).map((r) => {
             const ids = lane.threadIds.filter((t) => rowOf(emails[t]) === r.key);
             if (!ids.length && !showEmptyRows) return null;
             return <RowGroup key={r.key} laneId={lane.id} row={r} threadIds={ids} emails={emails} labelId={labelId} onOpen={onOpen} />;
           })
         ) : (
-          <SortableContext items={lane.threadIds.map((t) => `${T}${t}`)} strategy={verticalListSortingStrategy}>
+          <SortableContext items={lane.threadIds.map((t) => `${T}${t}`)} strategy={noShift}>
             {lane.threadIds.map((t) =>
               emails[t] ? <SortableEmail key={t} email={emails[t]} labelId={labelId} onOpen={() => onOpen(t)} /> : null,
             )}
@@ -2099,7 +2105,7 @@ function RowGroup({
         </span>
         <span className="rounded-full bg-cream px-2 text-xs font-bold text-bark">{threadIds.length}</span>
       </h4>
-      <SortableContext items={threadIds.map((t) => `${T}${t}`)} strategy={verticalListSortingStrategy}>
+      <SortableContext items={threadIds.map((t) => `${T}${t}`)} strategy={noShift}>
         {threadIds.map((t) => (emails[t] ? <SortableEmail key={t} email={emails[t]} labelId={labelId} onOpen={() => onOpen(t)} /> : null))}
       </SortableContext>
       {threadIds.length === 0 && <div className="h-8 rounded-xl border border-dashed border-line" />}
@@ -2124,6 +2130,9 @@ function SortableEmail({ email, labelId, onOpen }: { email: BoardEmail; labelId:
       <div className={board?.justLinked === email.threadId ? "animate-pop" : ""}>
         <CardFace email={email} hideLabelId={labelId} />
       </div>
+      {board?.dropLine?.id === email.threadId && (
+        <span aria-hidden className={`pointer-events-none absolute inset-x-1 z-20 h-1 rounded-full bg-terracotta ${board.dropLine.after ? "-bottom-[7px]" : "-top-[7px]"}`} />
+      )}
       {linkHere && (
         <div className="animate-fade-in pointer-events-none absolute inset-0 z-20 rounded-2xl bg-accent-soft/40 ring-4 ring-terracotta">
           <span className="absolute -bottom-3 left-1/2 -translate-x-1/2 rounded-full bg-terracotta px-2.5 py-0.5 text-xs font-bold whitespace-nowrap text-cream shadow-md">Link into this card</span>

@@ -9,12 +9,14 @@ import { cardLabelIds, latestThread, nextAction, senderAddress } from "@/lib/car
 
 // What the board offers its cards: ticking off next actions without opening
 // the card, and how long the card has sat in its status.
+export type DropLine = { id: string; after: boolean } | null; // beside this card
 export type CardAge = { text: string; stale: boolean };
 export const CardBoardContext = createContext<{
   toggleTask: (cardId: string, taskId: string, done: boolean) => void;
   ageOf: (threadId: string) => CardAge | null;
   subStatus: (threadId: string) => string | null; // the sub-label's own status it's in, when shown in the wider one
   linkOver: string | null; // the card a dragged one would be linked into, if let go now
+  dropLine: DropLine; // where it would be placed, if let go now
   justLinked: string | null; // the card one just went into
   // On a phone, cards are filed with a menu rather than by dragging.
   statuses: { id: string; name: string }[];
