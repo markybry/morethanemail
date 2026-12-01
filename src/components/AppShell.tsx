@@ -9,6 +9,7 @@ import { RefreshButton } from "./RefreshButton";
 import { Sidebar } from "./Sidebar";
 import { ThemeProvider } from "./ThemeContext";
 import { Logo } from "./Logo";
+import { BoardToggles, LeftToggle } from "./PanelToggle";
 
 type User = { name: string; email: string; isDemo: boolean; triageFrom: string | null };
 
@@ -44,13 +45,16 @@ function Frame({ user, children }: { user: User; children: React.ReactNode }) {
       </header>
       <Sidebar user={user} mobileOpen={menuOpen} onClose={() => setMenuOpen(false)} />
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <div className="shrink-0 border-b border-line bg-cream px-4 py-2 max-md:hidden">
-          <div className="mx-auto flex max-w-2xl items-center gap-2">
+        <div className="flex shrink-0 items-center gap-3 border-b border-line bg-cream px-4 py-2 max-md:hidden">
+          <LeftToggle />
+          <div className="mx-auto flex min-w-0 max-w-2xl flex-1 items-center gap-2">
             <Suspense>
               <SearchBar className="min-w-0 flex-1" />
             </Suspense>
             <RefreshButton />
           </div>
+          {/* Room for both kept off the board too, so the search box doesn't move. */}
+          <div className="flex min-w-14 items-center justify-end gap-1.5">{pathname.startsWith("/l/") && <BoardToggles />}</div>
         </div>
         <main className="min-h-0 min-w-0 flex-1">{children}</main>
       </div>

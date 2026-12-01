@@ -9,6 +9,7 @@ import { cached, remember } from "@/lib/clientCache";
 import type { Due } from "./DuePicker";
 import { lateCount, SIDE_DELAY_MS, TaskList, useTaskRows, type OnBoard } from "./TaskList";
 import { WaitingForReplies } from "./WaitingForReplies";
+import { FoldHeader } from "./PanelToggle";
 
 const RECENT_KEY = "recentlyOpened";
 
@@ -144,13 +145,10 @@ function Section({
   const [open, toggle] = useStoredFlag(`mte.side.${id}`, true);
   return (
     <section aria-label={title} className="px-3 py-2.5">
-      <div className="flex items-center gap-2">
-        <button onClick={toggle} aria-expanded={open} className="btn" title={hint ?? (open ? "Fold" : "Show")}>
-          <span className="glyph">{open ? "▾" : "▸"}</span> {title}
-        </button>
+      <FoldHeader title={title} open={open} onToggle={toggle} hint={hint}>
         {count !== null && <span className="text-xs font-semibold text-muted">{count}</span>}
         {alert && <span className="rounded-full bg-bad-bg px-2 py-0.5 text-[0.6875rem] font-bold text-bad-ink">{alert}</span>}
-      </div>
+      </FoldHeader>
       {/* Kept while folded, so its count stays right. */}
       <div className="mt-2" hidden={!open}>
         {children}

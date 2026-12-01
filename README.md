@@ -16,7 +16,7 @@ How it's organised (the plan and its history are in [ROADMAP.md](ROADMAP.md)):
 - **Lanes, Calendar and Emails** are the board's three views, Lanes first. Beside all of them (a column of its own on a phone) sits a side panel with your **tasks** by due date, then new replies, sent mail waiting for a reply, cards stuck too long and what you opened lately, all for the open label. Emails lists everything under the label.
 - **Readable threads.** Older messages fold to their first lines, and quoted copies of earlier messages hide behind "show quoted text". Embedded images and attachments show in the email.
 - **On a phone**, statuses show one at a time with tabs, and each card has a "Move to…" menu (and Inbox cards an Archive button), so nothing needs dragging.
-- **Themes**: Woodland, Georgian writing desk, Pixel office, Dev (compact), Dark and Light. **Resizable layout**: drag the edges of the sidebar, the first column, the statuses and the card panel; double-click an edge to reset it. Four statuses fit the width of the board; the rest are a scroll away.
+- **Themes**: Woodland, Georgian writing desk, Pixel office, Dev (compact), Dark and Light. **Resizable layout**: drag the edges of the sidebar, the first column, the statuses and the card panel; double-click an edge to reset it. The statuses share the width of the board, and scroll once they'd be too narrow to read.
 
 Stack: Next.js 15 (App Router, server actions) · Prisma + Postgres · Gmail API (`gmail.modify`: read mail, change labels and move mail to Trash; never sends or deletes permanently) · dnd-kit · Tailwind.
 

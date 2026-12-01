@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { MailNav } from "./LabelTree";
 import { ResizeHandle, useStoredWidth, widthVar } from "./Resizable";
 import { Logo } from "./Logo";
+import { useLeftOpen } from "@/lib/panels";
 import { FILE_AREA, useFileDragging, useFileOver, useFileReady } from "@/lib/fileDrop";
 
 type Props = {
@@ -16,6 +17,7 @@ type Props = {
 // On desktop the sidebar sits beside the board; on phones it slides in over it.
 export function Sidebar({ user, mobileOpen, onClose }: Props) {
   const pathname = usePathname();
+  const [open] = useLeftOpen(); // on a desktop; on phones the menu button opens it
   const w = useStoredWidth("mte.w.side", 380, 200, 720);
 
   return (
@@ -23,7 +25,7 @@ export function Sidebar({ user, mobileOpen, onClose }: Props) {
       {mobileOpen && <div className="animate-fade-in fixed inset-0 z-40 bg-shadow/40 md:hidden" onClick={onClose} />}
       <nav
         data-sidebar
-        className={`felt flex shrink-0 flex-col text-side-text transition-transform duration-300 max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:z-50 max-md:w-[82vw] max-md:max-w-xs max-md:shadow-2xl md:relative md:w-[var(--w)] ${
+        className={`felt flex shrink-0 flex-col text-side-text transition-transform duration-300 max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:z-50 max-md:w-[82vw] max-md:max-w-xs max-md:shadow-2xl md:relative md:w-[var(--w)] ${open ? "" : "md:hidden"} ${
           mobileOpen ? "max-md:translate-x-0" : "max-md:-translate-x-full"
         }`}
         style={widthVar(w.width)}

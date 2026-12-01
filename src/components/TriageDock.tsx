@@ -4,18 +4,16 @@ import { useDroppable } from "@dnd-kit/core";
 import { SortableContext, useSortable } from "@dnd-kit/sortable";
 import type { BoardEmail } from "@/lib/types";
 import { UNSORTED } from "./EmailPanel";
-import { setStoredFlag, useStoredFlag } from "@/lib/stored";
+import { useStoredFlag } from "@/lib/stored";
+import { useBottomOpen, useLeftOpen } from "@/lib/panels";
+import { FoldHeader } from "./PanelToggle";
 import { isPlainEmail, Row, type RowAction } from "./ListView";
 
 // Droppable id of the dock; the board reads it as "lane:" + the unsorted column.
 export const DOCK_ID = `lane:${UNSORTED}`;
-const OPEN_KEY = "mte.triageOpen";
 const TRAY_KEY = "mte.trayOpen";
 // Rows stay where they are while one is dragged out (the list is by date).
 const noShift = () => null;
-
-// So a link to the dock shows its mail even if it was folded last time.
-export const unfoldTriage = () => setStoredFlag(OPEN_KEY, true);
 
 // What a row still to triage can do, without opening it first.
 export type Triage = {
@@ -23,16 +21,17 @@ export type Triage = {
   trash: (threadId: string) => void; // to Gmail's Trash, with undo
 };
 // Rows with a tag (sent mail) only get Delete. Filing is a drag onto the sidebar,
-// with a button only on phones, where the sidebar is out of sight.
-function triageActions(t: Triage, e: BoardEmail, tag: string | undefined) {
+// with a button only when that's out of sight (hidden, or on a phone).
+function triageActions(t: Triage, e: BoardEmail, tag: string | undefined, sidebar: boolean) {
   const out: RowAction[] = [];
-  if (!tag && !e.hidden) out.push({ label: "File", run: () => t.file(e.threadId), phoneOnly: true, tone: "file" });
+  if (!tag && !e.hidden) out.push({ label: "File", run: () => t.file(e.threadId), phoneOnly: sidebar, tone: "file" });
   if (!e.local) out.push({ label: "Delete", run: () => t.trash(e.threadId), tone: "danger" });
   return out;
 }
 
 // Under the lanes: the mail still to triage, dragged straight up into a status.
-// The board only shows it when there is something in it.
+// The board only shows it when there is something in it, and (on a desktop) its
+// toggle is on; on a phone it folds to its header instead.
 export function TriageDock({
   ids,
   trayIds,
@@ -62,7 +61,8 @@ export function TriageDock({
   onClearQueue: () => Promise<void>;
   onShowOlder: (on: boolean) => void;
 }) {
-  const [open, toggle] = useStoredFlag(OPEN_KEY, true);
+  const [open, toggle] = useBottomOpen();
+  const [sidebar] = useLeftOpen();
   const [trayOpen, toggleTray] = useStoredFlag(TRAY_KEY, false);
   const { setNodeRef, isOver } = useDroppable({ id: DOCK_ID });
   const trayUnread = trayIds.filter((id) => emails[id]?.unread).length;
@@ -77,7 +77,7 @@ export function TriageDock({
         hideLabelId={hideLabelId}
         tag={tag}
         onOpen={onOpen}
-        actions={[...triageActions(triage, e, tag), ...more]}
+        actions={[...triageActions(triage, e, tag, sidebar), ...more]}
       />
     );
   };
@@ -92,11 +92,10 @@ export function TriageDock({
     >
       {ids.length > 0 && (
         <div className="flex shrink-0 flex-wrap items-center gap-2 px-4 py-1.5">
-          <button onClick={toggle} aria-expanded={open} className="btn" title={open ? "Fold it away" : "Show the mail to triage"}>
-            <span className="glyph">{open ? "▾" : "▸"}</span> {isInbox ? "Inbox to triage" : "To triage"}
-          </button>
+          <FoldHeader title={isInbox ? "Inbox to triage" : "To triage"} open={open} onToggle={toggle} className="md:hidden" />
+          <h2 className="text-sm font-semibold text-walnut max-md:hidden">{isInbox ? "Inbox to triage" : "To triage"}</h2>
           <span className="text-xs text-muted">{ids.length}</span>
-          {open && <span className="text-xs text-muted max-md:hidden">Drag up into a status, or onto the sidebar to file</span>}
+          <span className="text-xs text-muted max-md:hidden">Drag up into a status{sidebar && ", or onto the sidebar to file"}</span>
           {cutoff.from && (
             <span className="text-xs text-muted">
               Cleared {new Date(cutoff.from).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}{" "}
@@ -122,20 +121,18 @@ export function TriageDock({
           {/* Gmail's Updates, Promotions, Social and Forums mail: skimmed here without burying real mail. */}
           {trayIds.length > 0 && (
             <div className={ids.length > 0 ? "border-t border-dashed border-line-strong" : ""}>
-              <div className="flex items-center gap-2 px-4 py-1.5">
-                <button
-                  onClick={toggleTray}
-                  aria-expanded={trayOpen}
-                  className="btn"
-                  title="Mail Gmail sorted into Updates, Promotions, Social or Forums"
-                >
-                  <span className="glyph">{trayOpen ? "▾" : "▸"}</span> Updates &amp; promotions
-                </button>
+              <FoldHeader
+                title="Updates & promotions"
+                open={trayOpen}
+                onToggle={toggleTray}
+                hint="Mail Gmail sorted into Updates, Promotions, Social or Forums"
+                className="px-4 py-1.5"
+              >
                 <span className="text-xs text-muted">
                   {trayIds.length}
                   {trayUnread > 0 && ` · ${trayUnread} unread`}
                 </span>
-              </div>
+              </FoldHeader>
               {trayOpen && (
                 <>
                   <p className="px-4 pb-1 text-xs text-muted">

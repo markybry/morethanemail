@@ -63,9 +63,10 @@ import { CalendarBoard } from "./CalendarBoard";
 import { NewCardForm } from "./NewCard";
 import { ListView } from "./ListView";
 import { burstAtCard, Bursts, Visitor } from "./Celebrate";
-import { DOCK_ID, TriageDock, unfoldTriage } from "./TriageDock";
+import { DOCK_ID, TriageDock } from "./TriageDock";
+import { setTriageCount, unfoldTriage, useBottomOpen, useRightOpen } from "@/lib/panels";
 import { SidePanel } from "./SidePanel";
-import { useMedia, useStoredFlag } from "@/lib/stored";
+import { useMedia } from "@/lib/stored";
 import { FileUnder } from "./FileUnder";
 import type { Due } from "./DuePicker";
 import { cached, isFresh, remember } from "@/lib/clientCache";
@@ -87,7 +88,6 @@ const VIEWS: { id: BoardView; name: string }[] = [
   { id: "calendar", name: "▦ Calendar" },
   { id: "emails", name: "✉ Emails" },
 ];
-const SIDE_KEY = "mte.sideOpen"; // the side panel, on desktop
 
 // Each lane gets its own colour (defined per theme in globals.css) and an
 // icon from the theme, cycling through these. Literal class names so Tailwind keeps them.
@@ -99,11 +99,16 @@ const LANE_THEMES = [
   { box: "bg-[var(--lane-5-bg)] ring-[var(--lane-5-ring)]", bar: "bg-[var(--lane-5-bar)]", text: "text-[var(--lane-5-text)]", count: "bg-[var(--lane-5-bar)]" },
   { box: "bg-[var(--lane-6-bg)] ring-[var(--lane-6-ring)]", bar: "bg-[var(--lane-6-bar)]", text: "text-[var(--lane-6-text)]", count: "bg-[var(--lane-6-bar)]" },
 ];
-// This many statuses share the board's width; the rest are a scroll away (with a
-// sliver of the next one showing). cqw is the board's width, less its padding.
+// All the statuses share the board's width while each has room to read (190px).
+// Past that they scroll, with four fitted and a sliver of the next one showing.
+// cqw is the board's width, less its padding.
 const FIT_LANES = 4;
-const fitWidth = (peek: boolean) =>
-  ({ "--w": `max(180px, calc((100cqw - ${FIT_LANES - 1}rem${peek ? " - 2.5rem" : ""}) / ${FIT_LANES}))` }) as React.CSSProperties;
+const fitWidth = (count: number) => {
+  const n = Math.max(count, FIT_LANES);
+  const all = `(100cqw - ${n - 1}rem) / ${n}`;
+  const four = `(100cqw - ${FIT_LANES - 1}rem${n > FIT_LANES ? " - 2.5rem" : ""}) / ${FIT_LANES}`;
+  return { "--w": `max(180px, ${all}, min(190px, ${four}))` } as React.CSSProperties;
+};
 const T = "t:"; // draggable email ids
 const LANE = "lane:"; // droppable column ids; "lane:<id>#<row>" for one row of a column
 const fromId = (id: string) => id.slice(T.length);
@@ -700,12 +705,20 @@ export function LabelBoard({
   // Primary first, then the tray, so triage keys step on into the tray.
   const firstList = [...triageIds, ...inboxTray];
   // Collapsed away when there's nothing in it (kept until the drop while its last card is dragged out).
-  const showDock = triageIds.length > 0 || inboxTray.length > 0 || fromDock;
+  const hasDock = triageIds.length > 0 || inboxTray.length > 0 || fromDock;
+  const wide = useMedia("(min-width: 768px)", true);
+  const [bottomOpen] = useBottomOpen();
+  const showDock = view === "lanes" && hasDock && (bottomOpen || !wide);
+  // For the toggle in the top bar.
+  useEffect(() => {
+    setTriageCount(view === "lanes" && hasDock ? triageIds.length : null);
+    return () => setTriageCount(null);
+  }, [view, hasDock, triageIds.length]);
   // The sidebar shows its File area while there's mail here to drag onto it.
   useEffect(() => {
-    setFileDrop({ ready: view === "lanes" && showDock });
+    setFileDrop({ ready: showDock });
     return () => setFileDrop({ ready: false });
-  }, [view, showDock]);
+  }, [showDock]);
   // Triage just emptied, by hand: someone comes by to say so.
   const [visit, setVisit] = useState(false);
   const hadTriage = useRef(false);
@@ -1308,9 +1321,7 @@ export function LabelBoard({
   const parents = board.filter((l) => !isOwn(l) && !l.hidden);
   const newInId = parents.find((l) => l.id === newIn)?.id ?? (parents.find((l) => !l.finished) ?? parents[0])?.id ?? "";
   // The side panel: beside the board on a desktop, the last column on a phone.
-  const wide = useMedia("(min-width: 768px)", true);
-  const roomy = useMedia("(min-width: 1600px)", true);
-  const [sideOpen, toggleSide] = useStoredFlag(SIDE_KEY, roomy);
+  const [sideOpen] = useRightOpen();
   const sideWidth = useStoredWidth("mte.w.summary", 360, 260, 640);
   const onBoard = useMemo(
     () => shownLanes.filter((l) => !l.finished).flatMap((l) => l.threadIds.filter((t) => emails[t]).map((t) => ({ card: emails[t], status: l.name }))),
@@ -1329,7 +1340,7 @@ export function LabelBoard({
       labelName={lens?.name ?? null}
       onCreateTask={(t, due) => newCard(t, { filed: true, task: true, ...due })}
       triage={
-        view === "lanes"
+        showDock
           ? null
           : {
               count: triageIds.length,
@@ -1388,11 +1399,6 @@ export function LabelBoard({
         <div className="board-bg flex min-h-0 min-w-0 flex-1 flex-col max-md:contents">
         <div className="flex items-center gap-2 px-4 pt-3 max-md:hidden">
           <ViewSwitch view={view} onView={changeView} />
-          {!sideOpen && (
-            <button onClick={toggleSide} className="btn ml-auto" title="Tasks, replies and what's waiting, beside the board">
-              <span className="glyph">‹</span> Tasks &amp; summary
-            </button>
-          )}
         </div>
         {view === "emails" ? (
           <section
@@ -1478,7 +1484,7 @@ export function LabelBoard({
               onNew={async (t) => void (await newCard(t, { laneId: lane.id }))}
               showEmptyRows={!!activeId && overLane === lane.id}
               width={laneWidth}
-              peek={shownLanes.length > FIT_LANES}
+              laneCount={shownLanes.length}
               colors={LANE_THEMES[i % LANE_THEMES.length]}
               icon={look.icons.lanes[i % look.icons.lanes.length]}
             />
@@ -1594,7 +1600,7 @@ export function LabelBoard({
         </div>
 
         {view === "lanes" && visit && <Visitor lift={!!undo || !!saveError} onDone={() => setVisit(false)} />}
-        {view === "lanes" && showDock && (
+        {showDock && (
           <TriageDock
             ids={triageIds}
             trayIds={inboxTray}
@@ -1637,9 +1643,6 @@ export function LabelBoard({
           <ResizeHandle edge="left" width={sideWidth.width} onResize={sideWidth.setWidth} onDone={sideWidth.save} onReset={sideWidth.reset} label="Resize side panel" />
           <div className="flex shrink-0 items-center border-b border-line px-3 py-2">
             <h2 className="font-display text-base font-semibold text-walnut">{lens ? title.split("/").pop() : "Tasks & summary"}</h2>
-            <button onClick={toggleSide} className="btn btn-icon ml-auto" title="Hide the side panel" aria-label="Hide the side panel">
-              <span className="glyph">›</span>
-            </button>
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto">{sidePanel}</div>
         </aside>
@@ -1776,7 +1779,7 @@ function Lane({
   onArchive,
   onNew,
   width,
-  peek,
+  laneCount,
   colors,
   icon,
 }: {
@@ -1802,7 +1805,7 @@ function Lane({
   onArchive: () => void; // a finished status: clear its cards off the board
   onNew: (title: string) => Promise<void>; // a new card with no email, in this status
   width: ReturnType<typeof useStoredWidth>;
-  peek: boolean; // there are more than fit: leave the edge of the next one in sight
+  laneCount: number; // how many share the board's width
   colors: (typeof LANE_THEMES)[number];
   icon: string;
 }) {
@@ -1814,7 +1817,7 @@ function Lane({
       className={`lane animate-rise relative flex max-h-full shrink-0 snap-start flex-col overflow-visible rounded-3xl shadow-[inset_0_2px_6px_rgb(80_55_25/0.08)] ring-1 transition max-md:w-[calc(100vw-1.5rem)] md:w-[var(--w)] ${colors.box} ${
         isOver ? "lane-over scale-[1.01] shadow-lg" : ""
       }`}
-      style={width.width ? widthVar(width.width) : fitWidth(peek)}
+      style={width.width ? widthVar(width.width) : fitWidth(laneCount)}
     >
       <div className={`mx-6 mt-0 h-1.5 rounded-b-full ${colors.bar}`} />
       <ResizeHandle width={width.width} onResize={width.setWidth} onDone={width.save} onReset={width.reset} label="Resize statuses" />
