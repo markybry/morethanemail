@@ -19,7 +19,7 @@
   --color-walnut: #3b2f26; /* strongest text, dark surfaces */
   --color-bark: #5a4636; /* secondary text */
   --color-ink: #3a2f27; /* body text */
-  --color-muted: #a8957a; /* quiet text: dates, snippets */
+  --color-muted: #715e4a; /* quiet text: dates, snippets */
   --color-faint: #cdb999; /* very quiet text, scrollbars */
   --color-line: #e3d5bf; /* hairlines and borders */
   --color-line-strong: #d9c9ad;
@@ -368,7 +368,7 @@ html[data-theme="beach"] {
   --color-walnut: #123a4a;
   --color-bark: #3f5f68;
   --color-ink: #1f3a44;
-  --color-muted: #8a9a93;
+  --color-muted: #48666d;
   --color-faint: #c9c2a8;
   --color-line: #e6dcc3;
   --color-line-strong: #d8cba9;
@@ -462,7 +462,7 @@ html[data-theme="georgian"] {
   --color-walnut: #3a1810;
   --color-bark: #6b3a26;
   --color-ink: #2a1a12;
-  --color-muted: #8f7656;
+  --color-muted: #7a533a;
   --color-faint: #c2a77c;
   --color-line: #dcc89f;
   --color-line-strong: #cdb47f;
@@ -578,7 +578,7 @@ html[data-theme="pixel"] {
   --color-walnut: #22223b;
   --color-bark: #4a4e69;
   --color-ink: #1b1b2f;
-  --color-muted: #6b6b80;
+  --color-muted: #555871;
   --color-faint: #9a9aa8;
   --color-line: #1b1b2f;
   --color-line-strong: #1b1b2f;
@@ -703,7 +703,7 @@ html[data-theme="dev"] {
   --color-walnut: #1f2328;
   --color-bark: #424a53;
   --color-ink: #1f2328;
-  --color-muted: #656d76;
+  --color-muted: #5f6770;
   --color-faint: #afb8c1;
   --color-line: #d0d7de;
   --color-line-strong: #afb8c1;
@@ -965,7 +965,7 @@ html[data-theme="light"] {
   --color-walnut: #14171c; /* strongest text */
   --color-bark: #3d4450; /* secondary text */
   --color-ink: #1d2128; /* body text */
-  --color-muted: #6b7280; /* dates, snippets */
+  --color-muted: #5f6674; /* dates, snippets */
   --color-faint: #c3c8d1;
   --color-line: #e3e6eb;
   --color-line-strong: #d3d7de;
@@ -1095,7 +1095,7 @@ html[data-theme="studio"] {
   --color-walnut: #16161d; /* strongest text */
   --color-bark: #45455a; /* secondary text */
   --color-ink: #1f1f29; /* body text */
-  --color-muted: #6e6e85; /* dates, snippets */
+  --color-muted: #64647b; /* dates, snippets */
   --color-faint: #c6c6d4;
   --color-line: #e7e7ef;
   --color-line-strong: #d6d6e2;

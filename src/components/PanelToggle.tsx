@@ -31,6 +31,16 @@ function Toggle({ side, open, onToggle, name, disabled, badge }: { side: Side; o
   );
 }
 
+// Points right when shut and down when open; with `down`, down when shut and up when open.
+export function Chevron({ open, down = false }: { open: boolean; down?: boolean }) {
+  const turn = down ? (open ? "rotate-180" : "") : open ? "" : "-rotate-90";
+  return (
+    <svg viewBox="0 0 16 16" className={`h-3 w-3 transition-transform ${turn}`} fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d="m3 5.5 5 5 5-5" />
+    </svg>
+  );
+}
+
 // A section's header inside a panel: a chevron and its name; the whole row folds it.
 export function FoldHeader({
   title,
@@ -50,9 +60,7 @@ export function FoldHeader({
   return (
     <div className={`flex cursor-pointer items-center gap-2 ${className}`} onClick={onToggle} title={hint}>
       <button aria-expanded={open} aria-label={`${open ? "Fold" : "Show"} ${title}`} className="btn btn-icon">
-        <svg viewBox="0 0 16 16" className={`h-3 w-3 transition-transform ${open ? "" : "-rotate-90"}`} fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-          <path d="m3 5.5 5 5 5-5" />
-        </svg>
+        <Chevron open={open} />
       </button>
       <h3 className="text-sm font-semibold text-walnut">{title}</h3>
       {children}

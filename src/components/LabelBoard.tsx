@@ -1552,7 +1552,7 @@ export function LabelBoard({
               </div>
             )}
             {level && (
-              <p className="px-1 text-xs text-muted">
+              <p className="card-tactile rounded-2xl px-3 py-2 text-xs text-bark">
                 Statuses flow down from {aboveName}. What you change here is for {title.split("/").pop()} and its sub-labels.
               </p>
             )}

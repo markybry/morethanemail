@@ -8,6 +8,7 @@ import { senderName, shortDate } from "@/lib/format";
 import { useMail } from "./MailContext";
 import { NewCardForm } from "./NewCard";
 import { Loading } from "./Loading";
+import { Chevron } from "./PanelToggle";
 import { ThreadView } from "./ThreadView";
 import { cached, isFresh, remember } from "@/lib/clientCache";
 
@@ -336,73 +337,84 @@ export function Row({
   return (
     <li
       {...dragProps}
-      className={`list-row group animate-rise cursor-pointer px-3 py-2.5 ${dragProps ? "touch-manipulation select-none" : ""} ${dragging ? "opacity-30" : ""}`}
+      className={`list-row group animate-rise cursor-pointer px-3 py-2 ${dragProps ? "touch-manipulation select-none" : ""} ${dragging ? "opacity-30" : ""}`}
       style={{ animationDelay: `${Math.min(i, 15) * 25}ms` }}
       onClick={() => onOpen(card.threadId)}
     >
-      <div className="flex flex-col gap-1.5 md:flex-row md:gap-4">
-      {/* Left: what it is. */}
-      <div className="min-w-0 md:w-1/3 md:shrink-0">
-        <div className="flex items-baseline gap-1.5">
-          {plain && (
-            <span className="shrink-0 text-xs text-muted" title="Just an email: no tasks, notes or summary on it">
-              ✉
-            </span>
-          )}
-          <button className="min-w-0 truncate text-left text-sm font-semibold text-walnut group-hover:text-terracotta">{card.title}</button>
-        </div>
-        <div className="mt-0.5 flex items-baseline gap-1.5 text-xs text-muted">
-          <span className="min-w-0 truncate">
-            {card.local && card.threads.length <= 1 ? "✎ Ticket" : senderName(latest.from)}
-            {card.threads.length > 1 && ` · ✉ ${card.threads.length}`}
-          </span>
-          <span className="ml-auto shrink-0">{shortDate(when)}</span>
-        </div>
-        {(tag || labels.length > 0 || actions.length > 0) && (
-          <div className="mt-1 flex flex-wrap items-center gap-1">
-            {tag && <span className="rounded-full bg-info-bg px-2 py-0.5 text-[0.6875rem] font-semibold text-info-ink">{tag}</span>}
-            {labels.map((l) => (
-              <span key={l.id} className="rounded-full border border-line bg-paper px-2 py-0.5 text-[0.6875rem] font-semibold text-bark">
-                <span className="mr-1 inline-block h-1.5 w-1.5 rounded-full align-middle" style={{ background: colorOf(l.id) }} />
-                {l.name.split("/").join(" › ")}
+      <div className="relative flex flex-col gap-1 md:flex-row md:items-center md:gap-4">
+        {/* Left: what it is. */}
+        <div className="min-w-0 md:w-1/3 md:shrink-0">
+          <div className="flex items-baseline gap-1.5">
+            {plain && (
+              <span className="shrink-0 text-xs text-muted" title="Just an email: no tasks, notes or summary on it">
+                ✉
               </span>
-            ))}
-            {actions.map((a, k) => (
-              <button
-                key={a.label}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  a.run();
-                }}
-                className={`btn ${a.tone ? `btn-${a.tone}` : ""} ${k === 0 ? "ml-auto" : actions[k - 1].phoneOnly ? "md:ml-auto" : ""} ${a.phoneOnly ? "md:hidden" : ""} opacity-0 group-hover:opacity-100 focus:opacity-100 max-md:opacity-100`}
-              >
-                {a.label}
-              </button>
-            ))}
+            )}
+            <button className="min-w-0 flex-1 truncate text-left text-sm font-semibold text-walnut group-hover:text-terracotta">{card.title}</button>
+            <span className="shrink-0 text-xs text-muted">{shortDate(when)}</span>
           </div>
-        )}
-      </div>
-      {/* Right: the first lines of the email (or the card's summary). Clicking them opens the email here. */}
-      <div
-        className="min-w-0 flex-1 md:border-l md:border-line md:pl-4"
-        onClick={(e) => {
-          if (!canRead) return;
-          e.stopPropagation();
-          setReading((v) => !v);
-        }}
-      >
-        {card.summary.trim() && <p className="line-clamp-2 text-xs font-semibold text-bark">{card.summary.trim()}</p>}
-        {!reading && <p className="line-clamp-3 text-sm leading-relaxed text-muted">{preview || "No preview."}</p>}
-        {canRead && (
-          <button
-            aria-expanded={reading}
-            className="btn mt-1"
-            title={reading ? "Close the email" : "Read the whole email here"}
-          >
-            {reading ? "▴ Close" : "▾ Read here"}
-          </button>
-        )}
-      </div>
+          <div className="mt-0.5 flex items-center gap-1.5 text-xs text-bark">
+            <span className="min-w-0 truncate">
+              {card.local && card.threads.length <= 1 ? "✎ Ticket" : senderName(latest.from)}
+              {card.threads.length > 1 && ` · ✉ ${card.threads.length}`}
+            </span>
+            {(tag || labels.length > 0) && (
+              <span className="ml-auto flex min-w-0 shrink-0 items-center gap-1">
+                {tag && <span className="rounded-full bg-info-bg px-2 text-[0.6875rem] font-semibold text-info-ink">{tag}</span>}
+                {labels.map((l) => (
+                  <span key={l.id} className="max-w-40 truncate rounded-full border border-line bg-paper px-2 text-[0.6875rem] font-semibold text-bark" title={l.name.split("/").join(" › ")}>
+                    <span className="mr-1 inline-block h-1.5 w-1.5 rounded-full align-middle" style={{ background: colorOf(l.id) }} />
+                    {l.name.split("/").join(" › ")}
+                  </span>
+                ))}
+              </span>
+            )}
+          </div>
+        </div>
+        {/* Middle: the first lines of the email (or the card's summary). Clicking them opens the email here. */}
+        <div
+          className="min-w-0 flex-1 md:border-l md:border-line md:pr-8 md:pl-4"
+          title={canRead ? (reading ? "Close the email" : "Read the whole email here") : undefined}
+          onClick={(e) => {
+            if (!canRead) return;
+            e.stopPropagation();
+            setReading((v) => !v);
+          }}
+        >
+          {card.summary.trim() && <p className="line-clamp-1 text-xs font-semibold text-ink">{card.summary.trim()}</p>}
+          {!reading && (
+            <p className={`${card.summary.trim() ? "line-clamp-1" : "line-clamp-2"} text-sm leading-snug text-bark`}>{preview || "No preview."}</p>
+          )}
+        </div>
+        {/* What can be done with it: over the end of the row when pointed at, so it takes no room of its own. */}
+        <div className="flex items-center justify-end gap-1 md:absolute md:inset-y-0 md:right-0 md:pl-3 md:group-focus-within:bg-row md:group-hover:bg-row">
+          {actions.map((a) => (
+            <button
+              key={a.label}
+              onClick={(e) => {
+                e.stopPropagation();
+                a.run();
+              }}
+              className={`btn ${a.tone ? `btn-${a.tone}` : ""} ${a.phoneOnly ? "md:hidden" : ""} md:pointer-events-none md:opacity-0 md:group-focus-within:pointer-events-auto md:group-focus-within:opacity-100 md:group-hover:pointer-events-auto md:group-hover:opacity-100`}
+            >
+              {a.label}
+            </button>
+          ))}
+          {canRead && (
+            <button
+              aria-expanded={reading}
+              aria-label={reading ? "Close the email" : "Read the email here"}
+              title={reading ? "Close the email" : "Read the whole email here"}
+              onClick={(e) => {
+                e.stopPropagation();
+                setReading((v) => !v);
+              }}
+              className="btn btn-icon"
+            >
+              <Chevron open={reading} down />
+            </button>
+          )}
+        </div>
       </div>
       {reading && (
         // Reading and clicking inside the email shouldn't open the side panel, or drag the row.
@@ -418,7 +430,7 @@ export function Row({
               Open card (reply, tasks, labels)
             </button>
             <button onClick={() => setReading(false)} className="btn">
-              ▴ Close
+              Close
             </button>
           </div>
         </div>
