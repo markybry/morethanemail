@@ -19,9 +19,10 @@ import { gmailLink, isLocalThread, senderName, shortDate } from "@/lib/format";
 import { cardLabelIds, latestThread, senderAddress } from "@/lib/cards";
 import { Drawer, DrawerHeader } from "./Drawer";
 import { ThreadView } from "./ThreadView";
-import { NextAction, TaskList } from "./CardTasks";
+import { TaskList } from "./CardTasks";
 import { Meetings } from "./CardMeetings";
-import { ConfirmButton, InlineEdit, Section } from "./ui";
+import { ConfirmButton, FoldSection, InlineEdit, Section } from "./ui";
+import { Chevron } from "./PanelToggle";
 import { useMail } from "./MailContext";
 
 export const UNSORTED = "__unsorted";
@@ -40,6 +41,7 @@ type Props = {
   onAddThread: (thread: ThreadSnapshot) => Promise<string | undefined>;
   onRemoveThread: (threadId: string) => Promise<string | undefined>;
   onDelete: () => Promise<void>; // only for tickets with no email
+  onFile?: () => void; // off the board and kept in Inbox, without being done
   onTrash: () => void; // a card with email: move its emails to Gmail's Trash
   onClose: () => void;
 };
@@ -58,7 +60,14 @@ const snapshot = (e: BoardEmail): ThreadSnapshot => ({
 export function EmailPanel(p: Props) {
   const { email, onChange, onClose } = p;
   const latest = latestThread(email);
-  const emailCount = email.threads.filter((t) => !isLocalThread(t.threadId)).length;
+  const threads = email.threads.filter((t) => !isLocalThread(t.threadId));
+  const emailCount = threads.length;
+  const newest = threads[0];
+  const fileButton = p.onFile && (
+    <button onClick={p.onFile} className="btn btn-file" title="Off the board and kept in Inbox, without being done. A new message brings it back to triage.">
+      File
+    </button>
+  );
   return (
     <Drawer onClose={onClose}>
       <DrawerHeader onClose={onClose}>
@@ -79,6 +88,7 @@ export function EmailPanel(p: Props) {
           {email.local && emailCount === 0 ? (
             <>
               <span>Ticket · no email</span>
+              {fileButton}
               <ConfirmButton label="Delete ticket" confirmLabel="Delete for good?" onConfirm={p.onDelete} small />
             </>
           ) : (
@@ -90,6 +100,7 @@ export function EmailPanel(p: Props) {
                   Open in Gmail ↗
                 </a>
               )}
+              {fileButton}
               {emailCount > 0 && (
                 <ConfirmButton
                   label="Delete"
@@ -103,9 +114,9 @@ export function EmailPanel(p: Props) {
         </div>
       </DrawerHeader>
 
-      {/* The message first: the email(s), or a ticket's description. Then what's
-          kept on the card: labels, summary, next action, links, notes, tasks. */}
-      {email.local ? (
+      {/* What it's about in a few lines, what to do (the top task is the next action),
+          its labels, then what's linked to it. The rest is below. */}
+      {email.local && (
         <TextBlock
           title="Description"
           value={email.snippet}
@@ -115,10 +126,27 @@ export function EmailPanel(p: Props) {
             onChange({ ...email, snippet });
           }}
         />
-      ) : (
-        <Emails email={email} onSeenThread={p.onSeenThread} onAddThread={p.onAddThread} onRemoveThread={p.onRemoveThread} />
       )}
+      {newest && (
+        <Section title={emailCount > 1 ? "Latest email" : "Email"}>
+          <ThreadView
+            key={newest.threadId}
+            threadId={newest.threadId}
+            onLoaded={() => p.onSeenThread(newest.threadId)}
+            highlight={{ from: newest.from, date: newest.date, text: newest.snippet }}
+          />
+        </Section>
+      )}
+      <TaskList email={email} snapshot={snapshot(email)} onChange={onChange} />
       {!email.local && <Labels email={email} here={p.workspaceLabelId} onLabelsChange={p.onLabelsChange} />}
+      <Linked
+        email={email}
+        onSeenThread={p.onSeenThread}
+        onAddThread={p.onAddThread}
+        onRemoveThread={p.onRemoveThread}
+        choices={email.local ? [] : p.cardChoices}
+        onAddToCard={p.onAddToCard}
+      />
       {!email.local && (
         <TextBlock
           title="Summary"
@@ -130,13 +158,9 @@ export function EmailPanel(p: Props) {
           }}
         />
       )}
-      <NextAction email={email} snapshot={snapshot(email)} onChange={onChange} />
-      <Meetings email={email} snapshot={snapshot(email)} onChange={onChange} />
-      {email.local && <Emails email={email} onSeenThread={p.onSeenThread} onAddThread={p.onAddThread} onRemoveThread={p.onRemoveThread} />}
-      <Links email={email} onChange={onChange} />
       <Notes email={email} onChange={onChange} />
-      <TaskList email={email} snapshot={snapshot(email)} onChange={onChange} />
-      {!email.local && <AddToCard email={email} choices={p.cardChoices} onAdd={p.onAddToCard} />}
+      <Links email={email} onChange={onChange} />
+      <Meetings email={email} snapshot={snapshot(email)} onChange={onChange} />
     </Drawer>
   );
 }
@@ -202,14 +226,18 @@ function AddToCard({ email, choices, onAdd }: { email: BoardEmail; choices: Card
   if (choices.length === 0) return null;
   if (!open)
     return (
-      <div className="px-5 pt-3">
-        <button onClick={() => setOpen(true)} className="btn btn-add">
-          ⊕ Add to another card…
-        </button>
-      </div>
+      <button onClick={() => setOpen(true)} className="btn btn-add">
+        ⊕ Add to another card…
+      </button>
     );
   return (
-    <Section title="Add to a card" action={<button onClick={() => setOpen(false)} className="btn">Cancel</button>}>
+    <div className="w-full rounded-lg border border-line p-2">
+      <div className="mb-1 flex items-center">
+        <h4 className="text-sm font-semibold text-walnut">Add to another card</h4>
+        <button onClick={() => setOpen(false)} className="btn ml-auto">
+          Cancel
+        </button>
+      </div>
       <p className="mb-2 text-xs text-muted">This card&apos;s email, notes and next actions move into the card you pick, and it gets that card&apos;s labels.</p>
       <input
         autoFocus
@@ -240,26 +268,46 @@ function AddToCard({ email, choices, onAdd }: { email: BoardEmail; choices: Card
         {ranked.length === 0 && <p className="text-sm text-muted">No cards match.</p>}
       </div>
       {error && <p className="mt-1 text-sm text-red-600">{error}</p>}
-    </Section>
+    </div>
   );
 }
 
-// Every email thread on the card, newest first. The newest is open; the rest
-// fold away. Older emails can be found and added from here.
-function Emails({
+// What is linked to the card: its emails (newest first) and any tickets, each a
+// line that opens here. More emails can be found and added, or the whole card
+// added to another.
+function Linked({
   email,
   onSeenThread,
   onAddThread,
   onRemoveThread,
+  choices,
+  onAddToCard,
 }: {
   email: BoardEmail;
+  choices: CardChoice[];
+  onAddToCard: (cardThreadId: string) => Promise<string | undefined>;
   onSeenThread: (threadId: string) => void;
   onAddThread: (thread: ThreadSnapshot) => Promise<string | undefined>;
   onRemoveThread: (threadId: string) => Promise<string | undefined>;
 }) {
   const threads = email.threads.filter((t) => !isLocalThread(t.threadId));
-  const [open, setOpen] = useState<Set<string>>(() => new Set(threads.slice(0, 1).map((t) => t.threadId)));
+  const [open, setOpen] = useState<Set<string>>(new Set());
   const [error, setError] = useState("");
+  // A single email is the one shown above.
+  const listed = threads.length > 1 || email.local ? threads : [];
+  const count = listed.length + email.tickets.length;
+  const split = (threadId: string) => (
+    <ConfirmButton
+      label="Split off"
+      confirmLabel="Make it its own card?"
+      tone="warn"
+      small
+      onConfirm={async () => {
+        const err = await onRemoveThread(threadId);
+        if (err) setError(err);
+      }}
+    />
+  );
   const toggle = (id: string) =>
     setOpen((prev) => {
       const next = new Set(prev);
@@ -269,37 +317,31 @@ function Emails({
     });
 
   return (
-    <Section title={threads.length > 1 ? `Emails · ${threads.length}` : "Email"}>
-      {threads.length === 0 && <p className="mb-2 text-sm text-muted">No emails on this card yet.</p>}
-      {threads.length === 1 ? (
-        <ThreadView threadId={threads[0].threadId} onLoaded={() => onSeenThread(threads[0].threadId)} />
-      ) : (
-        <div className="space-y-2">
-          {threads.map((t) => (
+    <Section title={`Linked emails and tickets${count ? ` · ${count}` : ""}`}>
+      {count === 0 && <p className="text-sm text-muted">{threads.length ? "Just the email above." : "Nothing linked yet."}</p>}
+      {count > 0 && (
+        <div className="space-y-1.5">
+          {listed.map((t) => (
             <div key={t.threadId} className="box rounded-lg border border-line">
-              <div className="flex items-baseline gap-2 px-3 py-2 text-sm">
-                <button onClick={() => toggle(t.threadId)} className="min-w-0 flex-1 text-left" aria-expanded={open.has(t.threadId)}>
-                  <span className="mr-1 text-muted">{open.has(t.threadId) ? "▾" : "▸"}</span>
-                  <span className={t.newReply ? "font-bold text-walnut" : "font-semibold text-ink"}>{t.subject}</span>
-                  <span className="block truncate pl-4 text-xs text-muted">
-                    {senderName(t.from)} · {shortDate(t.date)}
-                    {t.newReply && <span className="text-accent-ink"> · new reply</span>}
+              <div className="flex items-center gap-2 px-3 py-1.5 text-sm">
+                <button onClick={() => toggle(t.threadId)} className="flex min-w-0 flex-1 items-center gap-2 text-left" aria-expanded={open.has(t.threadId)}>
+                  <span aria-hidden className="btn btn-icon shrink-0">
+                    <Chevron open={open.has(t.threadId)} />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="flex items-baseline gap-2">
+                      <span className={`min-w-0 truncate ${t.newReply ? "font-bold text-walnut" : "font-semibold text-ink"}`}>✉ {t.subject}</span>
+                      {t.newReply && <span className="shrink-0 text-xs font-semibold text-accent-ink">new reply</span>}
+                    </span>
+                    <span className="block truncate text-xs text-bark">
+                      {senderName(t.from)} · {shortDate(t.date)} · {t.snippet}
+                    </span>
                   </span>
                 </button>
                 <a href={gmailLink(t.threadId)} target="_blank" rel="noreferrer" className="btn shrink-0">
                   Gmail ↗
                 </a>
-                {t.threadId !== email.threadId && (
-                  <ConfirmButton
-                    label="Split off"
-                    confirmLabel="Make it its own card?"
-                    small
-                    onConfirm={async () => {
-                      const err = await onRemoveThread(t.threadId);
-                      if (err) setError(err);
-                    }}
-                  />
-                )}
+                {t.threadId !== email.threadId && split(t.threadId)}
               </div>
               {open.has(t.threadId) && (
                 <div className="border-t border-line p-2">
@@ -308,10 +350,22 @@ function Emails({
               )}
             </div>
           ))}
+          {email.tickets.map((t) => (
+            <div key={t.threadId} className="box flex items-center gap-2 rounded-lg border border-line px-3 py-1.5 text-sm">
+              <span className="min-w-0 flex-1">
+                <span className="block truncate font-semibold text-ink">✎ {t.title}</span>
+                {t.text && <span className="line-clamp-2 text-xs text-bark">{t.text}</span>}
+              </span>
+              {split(t.threadId)}
+            </div>
+          ))}
         </div>
       )}
       {error && <p className="mt-1 text-sm text-red-600">{error}</p>}
-      <AddEmail onCard={new Set(threads.map((t) => t.threadId))} onAdd={onAddThread} />
+      <div className="mt-2 flex flex-wrap items-start gap-1.5">
+        <AddEmail onCard={new Set(threads.map((t) => t.threadId))} onAdd={onAddThread} />
+        <AddToCard email={email} choices={choices} onAdd={onAddToCard} />
+      </div>
     </Section>
   );
 }
@@ -326,12 +380,12 @@ function AddEmail({ onCard, onAdd }: { onCard: Set<string>; onAdd: (thread: Thre
 
   if (!open)
     return (
-      <button onClick={() => setOpen(true)} className="btn btn-add mt-2">
-        + Add an email to this card
+      <button onClick={() => setOpen(true)} className="btn btn-add">
+        + Add an email
       </button>
     );
   return (
-    <div className="mt-3 space-y-2">
+    <div className="w-full space-y-2">
       <form
         className="flex gap-2"
         onSubmit={async (e) => {
@@ -582,7 +636,7 @@ function Links({ email, onChange }: { email: BoardEmail; onChange: (e: BoardEmai
     }
   };
   return (
-    <Section title="Links">
+    <FoldSection title="Links" count={email.links.length} initial={email.links.length > 0}>
       <ul className="space-y-1">
         {email.links.map((l) => (
           <li key={l.id} className="group flex items-center gap-2 text-sm">
@@ -631,7 +685,7 @@ function Links({ email, onChange }: { email: BoardEmail; onChange: (e: BoardEmai
         {url.trim() && <button className="btn-press rounded-xl btn-add px-3 py-1 text-sm font-bold">Add</button>}
       </form>
       {error && <p className="mt-1 text-sm text-red-600">{error}</p>}
-    </Section>
+    </FoldSection>
   );
 }
 

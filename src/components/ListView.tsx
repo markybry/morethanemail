@@ -16,7 +16,7 @@ import { cached, isFresh, remember } from "@/lib/clientCache";
 const FILED_KEY = "filed";
 const ALL_FRESH_MS = 3 * 60_000;
 
-// The Emails tab: everything
+// The Inbox tab: everything
 // under the label (all labelled mail in the Workspace), older mail
 // included, plus labelled cards with no email. Only labelled things are filed:
 // the rest is ignored or deleted. Cards show their status; rows that are just

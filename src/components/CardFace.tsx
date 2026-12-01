@@ -23,7 +23,7 @@ export const CardBoardContext = createContext<{
   statusOf: (threadId: string) => string | null;
   moveTo: (threadId: string, statusId: string | null) => void;
   canFile: (threadId: string) => boolean;
-  file: (threadId: string) => void; // filed in Emails: just information
+  file: (threadId: string) => void; // filed in Inbox: just information
   label: (threadId: string) => void; // add a label, without filing
   remove: (threadId: string) => void; // to Gmail's Trash
 } | null>(null);
@@ -195,7 +195,7 @@ export function CardFace({
               👍
             </button>
           )}
-          {board.canFile(email.threadId) && !email.local && (
+          {board.canFile(email.threadId) && !board.statusOf(email.threadId) && !email.local && (
             <button onClick={() => board.remove(email.threadId)} className="btn btn-danger px-2.5 text-sm" title="Delete (move to Gmail's Trash)" aria-label="Delete">
               ❌
             </button>

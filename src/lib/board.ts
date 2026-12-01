@@ -6,7 +6,7 @@ import { getLabelName, INBOX, labelChain, type ThreadSummary } from "./mail";
 import { BUILT_IN_TEMPLATES, parseTemplateLanes } from "./laneTemplates";
 import type { BoardEmail, LaneCustom, LaneDTO, LaneTemplateDTO, Lens, ThreadSnapshot, WorkspaceDTO } from "./types";
 
-const threadFields = { threadId: true, subject: true, from: true, snippet: true, date: true, lastSeenAt: true, labelIds: true } as const;
+const threadFields = { threadId: true, title: true, summary: true, subject: true, from: true, snippet: true, date: true, lastSeenAt: true, labelIds: true } as const;
 
 export const emailInclude = {
   notes: { orderBy: { createdAt: "desc" } },
@@ -20,7 +20,7 @@ export const emailInclude = {
   activity: { where: { kind: { not: "note" } }, orderBy: { createdAt: "desc" }, take: 5, select: { kind: true, detail: true, createdAt: true } },
 } as const;
 
-type StoredThread = { threadId: string; subject: string; from: string; snippet: string; date: Date; lastSeenAt: Date | null; labelIds: string[] };
+type StoredThread = { threadId: string; title: string | null; summary: string; subject: string; from: string; snippet: string; date: Date; lastSeenAt: Date | null; labelIds: string[] };
 type EmailWithMeta = Email & {
   notes: Note[];
   tasks: Task[];
@@ -90,6 +90,9 @@ export function toBoardEmail(stored: EmailWithMeta | undefined, live?: ThreadSum
     title: stored?.title || first.subject,
     summary: stored?.summary ?? "",
     threads,
+    tickets: (stored?.threads ?? [])
+      .filter((t) => isLocalThread(t.threadId))
+      .map((t) => ({ threadId: t.threadId, title: t.title || t.subject, text: t.snippet || t.summary })),
     partOf: stored?.parent?.threadId ?? null,
     done: !!stored?.placements?.some((p) => p.lane.finished),
     doneLaneId: stored?.placements?.find((p) => p.lane.finished)?.lane.id ?? null,
@@ -229,7 +232,7 @@ export async function loadWorkspace(
       },
     },
   });
-  // Finished cards stay on show until archived; then they're only in Emails.
+  // Finished cards stay on show until archived; then they're only in Inbox.
   const lanes = ws.lanes.map((l) => ({ ...l, shown: l.finished ? l.placements.filter((p) => !p.archivedAt) : l.placements }));
   const placedIds = new Set(ws.lanes.flatMap((l) => l.placements.map((p) => p.email.threadId)));
   const emails: Record<string, BoardEmail> = {};

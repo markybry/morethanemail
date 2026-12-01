@@ -6,7 +6,6 @@ import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, v
 import { CSS } from "@dnd-kit/utilities";
 import { addTask, deleteTask, reorderTasks, updateTask } from "@/app/actions";
 import type { BoardEmail, TaskDTO, ThreadSnapshot } from "@/lib/types";
-import { nextAction } from "@/lib/cards";
 import { DueChips, DuePicker, type Due } from "./DuePicker";
 import { InlineEdit, Section } from "./ui";
 
@@ -27,16 +26,14 @@ function useTaskEdits({ email, onChange }: Props) {
   return { setTasks, patch, remove };
 }
 
-// The one thing to do next on this card: the top open task of the list below.
-// Ticking it off brings up the next one.
-export function NextAction(p: Props) {
+// Every task on the card, in order. Drag to reorder; the top open one is the next
+// action, and ticking it off brings up the one below.
+export function TaskList(p: Props) {
   const { email, snapshot } = p;
-  const { setTasks, patch } = useTaskEdits(p);
-  const next = nextAction(email.tasks);
+  const { setTasks, patch, remove } = useTaskEdits(p);
   const open = email.tasks.filter((t) => !t.done);
-  const after = open[1];
-  const [title, setTitle] = useState("");
-  const [due, setDue] = useState<Due>(NO_DUE);
+  const done = email.tasks.filter((t) => t.done);
+  const [showDone, setShowDone] = useState(false);
   // A little "done!" floats up when the next action is ticked off.
   const [cheer, setCheer] = useState(0);
   useEffect(() => {
@@ -44,84 +41,6 @@ export function NextAction(p: Props) {
     const t = setTimeout(() => setCheer(0), 1100);
     return () => clearTimeout(t);
   }, [cheer]);
-
-  return (
-    <Section title="Next action">
-      <div className="relative">
-      {cheer > 0 && (
-        <span key={cheer} className="animate-cheer pointer-events-none absolute -top-3 left-3 z-10 rounded-full bg-moss px-2 py-0.5 text-xs font-bold text-cream shadow">
-          ✓ Done!
-        </span>
-      )}
-      {next ? (
-        <>
-          <div key={next.id} className="list-row animate-slide-up flex items-center gap-2.5 border-l-4 border-l-moss px-3 py-2">
-            <input
-              type="checkbox"
-              checked={false}
-              onChange={() => {
-                setCheer(Date.now());
-                void patch(next.id, { done: true });
-              }}
-              className="h-5 w-5 shrink-0 accent-moss transition active:scale-125"
-              aria-label={`Done: ${next.title}`}
-              title="Done: the next task on the list moves up"
-            />
-            <div className="flex min-w-0 flex-1 text-base font-semibold text-walnut">
-              <InlineEdit value={next.title} onSave={(t) => patch(next.id, { title: t })} />
-            </div>
-            <DuePicker
-              value={{ dueDate: next.dueDate, dueTime: next.dueTime }}
-              onChange={(d) => patch(next.id, d)}
-              className={next.dueDate ? "" : "text-xs"}
-            />
-          </div>
-          <p className="mt-1 truncate text-xs text-muted">
-            {after ? (
-              <>
-                Then: {after.title}
-                {open.length > 2 && ` · ${open.length - 2} more in Tasks below`}
-              </>
-            ) : (
-              "Nothing after this. Add more in Tasks below."
-            )}
-          </p>
-        </>
-      ) : (
-        <form
-          className="flex gap-2"
-          onSubmit={async (e) => {
-            e.preventDefault();
-            if (!title.trim()) return;
-            const task = await addTask(snapshot, title, due.dueDate, due.dueTime, true);
-            setTasks([task, ...email.tasks]);
-            setTitle("");
-            setDue(NO_DUE);
-          }}
-        >
-          <input
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            placeholder={email.tasks.length ? "All done. What's next?" : "What's the next action?"}
-            className="field min-w-0 flex-1 rounded-xl px-2.5 py-1.5 text-sm"
-          />
-          <DuePicker value={due} onChange={setDue} variant="field" />
-          <button className="btn-press rounded-xl btn-add px-3 text-sm font-bold">Set</button>
-        </form>
-      )}
-      {!next && <DueChips value={due} onChange={setDue} />}
-      </div>
-    </Section>
-  );
-}
-
-// Every task on the card, in order. Drag to reorder; the top open one is the next action.
-export function TaskList(p: Props) {
-  const { email, snapshot } = p;
-  const { setTasks, patch, remove } = useTaskEdits(p);
-  const open = email.tasks.filter((t) => !t.done);
-  const done = email.tasks.filter((t) => t.done);
-  const [showDone, setShowDone] = useState(false);
   const [title, setTitle] = useState("");
   const [due, setDue] = useState<Due>(NO_DUE);
   const sensors = useSensors(
@@ -144,7 +63,12 @@ export function TaskList(p: Props) {
 
   return (
     <Section title={`Tasks${email.tasks.length ? ` · ${done.length}/${email.tasks.length} done` : ""}`}>
-      {open.length === 0 && <p className="mb-1 text-sm text-muted">No open tasks.</p>}
+      <div className="relative">
+      {cheer > 0 && (
+        <span key={cheer} className="animate-cheer pointer-events-none absolute -top-3 left-3 z-10 rounded-full bg-moss px-2 py-0.5 text-xs font-bold text-cream shadow">
+          ✓ Done!
+        </span>
+      )}
       <DndContext id={`tasks-${email.threadId}`} sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
         <SortableContext items={open.map((t) => t.id)} strategy={verticalListSortingStrategy}>
           <ul className="space-y-1">
@@ -153,7 +77,10 @@ export function TaskList(p: Props) {
                 key={t.id}
                 task={t}
                 isNext={i === 0}
-                onPatch={(x) => patch(t.id, x)}
+                onPatch={(x) => {
+                  if (i === 0 && x.done) setCheer(Date.now());
+                  void patch(t.id, x);
+                }}
                 onRemove={() => remove(t.id)}
                 onMakeNext={i > 0 ? () => reorder([t.id, ...open.map((o) => o.id).filter((id) => id !== t.id)]) : undefined}
               />
@@ -161,6 +88,7 @@ export function TaskList(p: Props) {
           </ul>
         </SortableContext>
       </DndContext>
+      </div>
 
       <form
         className="mt-2 flex gap-2"
@@ -176,7 +104,7 @@ export function TaskList(p: Props) {
         <input
           value={title}
           onChange={(e) => setTitle(e.target.value)}
-          placeholder="Add a task…"
+          placeholder={open.length ? "Add a task…" : email.tasks.length ? "All done. What’s next?" : "What’s the next action?"}
           className="field min-w-0 flex-1 rounded-xl px-2.5 py-1.5 text-sm"
         />
         <DuePicker value={due} onChange={setDue} variant="field" />
@@ -230,7 +158,7 @@ function SortableTask({
     <li
       ref={setNodeRef}
       style={{ transform: CSS.Translate.toString(transform), transition }}
-      className={`list-row group animate-rise flex items-center gap-2 px-1.5 py-1 ${isDragging ? "relative z-10 shadow-lg" : ""}`}
+      className={`list-row group animate-rise flex items-center gap-2 px-1.5 ${isNext ? "border-l-4 border-l-moss py-2" : "py-1"} ${isDragging ? "relative z-10 shadow-lg" : ""}`}
     >
       <button
         ref={setActivatorNodeRef}
@@ -246,10 +174,10 @@ function SortableTask({
         type="checkbox"
         checked={false}
         onChange={() => onPatch({ done: true })}
-        className="h-4 w-4 shrink-0 accent-moss transition active:scale-125"
+        className={`${isNext ? "h-5 w-5" : "h-4 w-4"} shrink-0 accent-moss transition active:scale-125`}
         aria-label={`Done: ${t.title}`}
       />
-      <div className="flex min-w-0 flex-1 items-center gap-1.5 text-sm text-walnut">
+      <div className={`flex min-w-0 flex-1 items-center gap-1.5 text-walnut ${isNext ? "text-base font-semibold" : "text-sm"}`}>
         {isNext && <span className="shrink-0 rounded-full bg-accent-soft px-1.5 text-[0.625rem] font-bold tracking-wide text-accent-ink uppercase">Next</span>}
         <InlineEdit value={t.title} onSave={(title) => onPatch({ title })} />
       </div>

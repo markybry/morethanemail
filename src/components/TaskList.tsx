@@ -146,7 +146,6 @@ export function TaskList({
         </button>
       </form>
       {error && <p className="text-sm text-bad-ink">{error}</p>}
-      {groups.length === 0 && <p className="text-sm text-muted">No open tasks here. Add one above, or open a card and add them there.</p>}
       {groups.map((g) => (
         <section key={g.title}>
           <h3 className={`mb-1.5 text-xs font-semibold tracking-wide uppercase ${g.alert ? "text-terracotta" : "text-muted"}`}>

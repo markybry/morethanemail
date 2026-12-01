@@ -424,7 +424,7 @@ export async function setLaneReopenOnReply(laneId: string, reopenOnReply: boolea
 }
 
 // A finished status: cards in it are done. They stay on show there until
-// archived, then they're kept in Emails. Gmail is left as it is.
+// archived, then they're kept in Inbox. Gmail is left as it is.
 export async function setLaneFinished(laneId: string, finished: boolean) {
   const { lane } = await ownLane(laneId);
   // One that sits in another is done when that is, so the boards agree.
@@ -434,7 +434,7 @@ export async function setLaneFinished(laneId: string, finished: boolean) {
   revalidateBoards();
 }
 
-// Clear done cards off the board (they stay in Emails, still done). Only
+// Clear done cards off the board (they stay in Inbox, still done). Only
 // cards in a finished status; none named means all of that status's.
 export async function archiveDoneCards(laneId: string, threadIds?: string[]) {
   const { user, lane } = await ownLane(laneId);
@@ -1279,7 +1279,7 @@ export async function unallowSender(address: string): Promise<string[]> {
   return list;
 }
 
-// ---------- the Emails view ----------
+// ---------- the Inbox view ----------
 
 // Done: cards in a finished status, newest first, including those that have
 // dropped off the board. Filed: emails set aside as information (no status),
@@ -1317,6 +1317,8 @@ export async function setHidden(thread: ThreadSnapshot, hidden: boolean) {
   const user = await requireUser();
   const email = await upsertEmail(user.id, thread);
   await db.email.update({ where: { id: email.id }, data: { hiddenAt: hidden ? new Date() : null } });
+  // Filed from the board: it leaves its status too (it isn't done, just kept).
+  if (hidden) await db.placement.deleteMany({ where: { emailId: email.id } });
   revalidateBoards();
 }
 

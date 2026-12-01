@@ -67,8 +67,8 @@ export function Sidebar({ user, mobileOpen, onClose }: Props) {
   );
 }
 
-// Mail to triage is filed by dropping it here (it asks which label, if it has
-// none), or straight onto a label above. Shown while there's mail to triage.
+// Mail to triage, or a card on the board, is filed by dropping it here (it asks which label, if it has
+// none), or straight onto a label above. Shown with the lanes.
 function FileArea() {
   const ready = useFileReady();
   const dragging = useFileDragging();
@@ -86,7 +86,7 @@ function FileArea() {
       }`}
     >
       <div className="font-bold">File</div>
-      <div className="text-xs">{over ? "Let go to file it" : "Drop mail here, or on a label"}</div>
+      <div className="text-xs">{over ? "Let go to file it" : "Drop a card or mail here, or on a label"}</div>
     </div>
   );
 }

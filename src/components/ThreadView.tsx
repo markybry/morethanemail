@@ -4,13 +4,25 @@ import { useEffect, useRef, useState } from "react";
 import { fetchThread } from "@/app/actions";
 import type { MessageDetail, ThreadDetail } from "@/lib/mail";
 import { senderName } from "@/lib/format";
+import { Chevron } from "./PanelToggle";
 import type { Attachment } from "@/lib/mime";
 
 // Loads and renders a thread, newest message first. To keep long threads readable, older messages
 // fold to one line (the newest stays open) and each message's quoted copy of
 // earlier ones is hidden behind "show quoted text". HTML bodies go into a
 // sandboxed iframe with scripts disabled, so email content can't run code.
-export function ThreadView({ threadId, onLoaded }: { threadId: string; onLoaded?: () => void }) {
+// With `highlight`, only the newest message's first lines show until it's opened;
+// what's passed is shown while it loads.
+export function ThreadView({
+  threadId,
+  onLoaded,
+  highlight,
+}: {
+  threadId: string;
+  onLoaded?: () => void;
+  highlight?: { from: string; date: string; text: string };
+}) {
+  const [full, setFull] = useState(!highlight);
   const [thread, setThread] = useState<ThreadDetail | null | undefined>(undefined);
   const [error, setError] = useState("");
   const [open, setOpen] = useState<Set<string>>(new Set());
@@ -39,6 +51,32 @@ export function ThreadView({ threadId, onLoaded }: { threadId: string; onLoaded?
   }, [threadId]);
 
   if (error) return <p className="text-sm text-red-600">{error}</p>;
+  if (highlight && !full) {
+    const last = thread?.messages[thread.messages.length - 1];
+    const text = (last && preview(last)) || highlight.text || "No preview.";
+    return (
+      <button
+        onClick={() => setFull(true)}
+        aria-expanded={false}
+        title="Read the whole email"
+        className="box flex w-full items-center gap-3 rounded-lg border border-line px-3 py-2 text-left hover:border-line-strong"
+      >
+        <span className="min-w-0 flex-1">
+          <span className="flex gap-2 text-xs">
+            <span className="min-w-0 flex-1 truncate font-semibold text-ink">{senderName(last?.from ?? highlight.from)}</span>
+            <span className="shrink-0 text-muted">
+              {thread && thread.messages.length > 1 && `${thread.messages.length} messages · `}
+              {new Date(last?.date ?? highlight.date).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}
+            </span>
+          </span>
+          <span className="mt-0.5 line-clamp-3 text-sm leading-snug text-bark">{text}</span>
+        </span>
+        <span aria-hidden className="btn btn-icon shrink-0">
+          <Chevron open={false} down />
+        </span>
+      </button>
+    );
+  }
   if (thread === undefined) return <p className="text-sm text-muted">Loading email…</p>;
   if (thread === null) return <p className="text-sm text-muted">This email is no longer available.</p>;
 
@@ -53,6 +91,13 @@ export function ThreadView({ threadId, onLoaded }: { threadId: string; onLoaded?
 
   return (
     <div className="space-y-2">
+      {highlight && (
+        <div className="flex justify-end">
+          <button onClick={() => setFull(false)} aria-expanded aria-label="Just the first lines" title="Just the first lines" className="btn btn-icon">
+            <Chevron open down />
+          </button>
+        </div>
+      )}
       {thread.messages.length > 2 && (
         <button
           onClick={() => setOpen(allOpen ? new Set([thread.messages[thread.messages.length - 1].id]) : new Set(thread.messages.map((m) => m.id)))}

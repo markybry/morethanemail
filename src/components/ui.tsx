@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { FoldHeader } from "./PanelToggle";
 
 // Text that becomes an input on click; saves on Enter or blur.
 export function InlineEdit({ value, onSave, className = "" }: { value: string; onSave: (v: string) => unknown; className?: string }) {
@@ -66,6 +67,22 @@ export function ConfirmButton({
     >
       {armed ? confirmLabel : [...label].length === 1 ? <span className="glyph">{label}</span> : label}
     </button>
+  );
+}
+
+// A section that folds, for what's seldom needed. Its contents stay put while
+// folded, so anything they keep up to date carries on.
+export function FoldSection({ title, count, initial = false, children }: { title: string; count?: number; initial?: boolean; children: React.ReactNode }) {
+  const [open, setOpen] = useState(initial);
+  return (
+    <section className="animate-rise border-t border-dashed border-line px-5 py-3">
+      <FoldHeader title={title} open={open} onToggle={() => setOpen(!open)}>
+        {!!count && <span className="text-xs font-semibold text-muted">{count}</span>}
+      </FoldHeader>
+      <div className="mt-2" hidden={!open}>
+        {children}
+      </div>
+    </section>
   );
 }
 

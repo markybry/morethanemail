@@ -88,7 +88,7 @@ type BoardView = "lanes" | "calendar" | "emails";
 const VIEWS: { id: BoardView; name: string }[] = [
   { id: "lanes", name: "▥ Lanes" },
   { id: "calendar", name: "▦ Calendar" },
-  { id: "emails", name: "✉ Emails" },
+  { id: "emails", name: "✉ Inbox" },
 ];
 
 // Each lane gets its own colour (defined per theme in globals.css) and an
@@ -531,7 +531,7 @@ export function LabelBoard({
       setEmails((prev) => (prev[threadId] ? { ...prev, [threadId]: { ...prev[threadId], done: true, doneLaneId: to } } : prev));
   };
 
-  // Clear a finished status's cards off the board: they're kept in Emails.
+  // Clear a finished status's cards off the board: they're kept in Inbox.
   // Seen through a label, only the cards shown here go.
   const archiveDone = async (laneId: string, ids: string[]) => {
     const lane = lanes.find((l) => l.id === laneId);
@@ -734,11 +734,11 @@ export function LabelBoard({
     setTriageCount(view === "lanes" && hasDock ? triageIds.length : null);
     return () => setTriageCount(null);
   }, [view, hasDock, triageIds.length]);
-  // The sidebar shows its File area while there's mail here to drag onto it.
+  // The sidebar shows its File area beside the lanes: mail and cards are dragged onto it.
   useEffect(() => {
-    setFileDrop({ ready: showDock });
+    setFileDrop({ ready: view === "lanes" });
     return () => setFileDrop({ ready: false });
-  }, [showDock]);
+  }, [view]);
   // Triage just emptied, by hand: someone comes by to say so.
   const [visit, setVisit] = useState(false);
   const hadTriage = useRef(false);
@@ -757,7 +757,7 @@ export function LabelBoard({
   // A triage row is as wide as the board: while dragged it's a card under the pointer.
   const dockCardWidth = Math.min(laneWidth.width || 300, 300);
   const cardUnderPointer: Modifier = ({ activatorEvent, draggingNodeRect, transform }) => {
-    const at = fromDock && activatorEvent ? getEventCoordinates(activatorEvent) : null;
+    const at = (fromDock || overSide) && activatorEvent ? getEventCoordinates(activatorEvent) : null;
     if (!at || !draggingNodeRect) return transform;
     // Over the sidebar it hangs off the pointer, so the label under it can be read.
     const [dx, dy] = overSide ? [12, 22] : [-dockCardWidth / 2, -24];
@@ -765,8 +765,8 @@ export function LabelBoard({
   };
 
   const collision: CollisionDetection = (args) => {
-    // Triage mail over the sidebar is being filed, not put in the nearest status.
-    const at = fromDock ? args.pointerCoordinates : null;
+    // Over the sidebar it's being filed, not put in the nearest status.
+    const at = args.pointerCoordinates;
     const target = at ? fileTargetAt(at.x, at.y) : null;
     if (target !== null) return [{ id: `${FILE}${target}` }];
     // Lanes carry on out of sight behind the side panel: letting go there puts it back.
@@ -849,7 +849,7 @@ export function LabelBoard({
     setActiveId(id);
     const from = lanes.find((l) => l.threadIds.includes(id))?.id ?? UNSORTED;
     setFromDock(from === UNSORTED);
-    setFileDrop({ dragging: from === UNSORTED });
+    setFileDrop({ dragging: true });
     snapshot.current = { lanes, unsorted, from };
   }
 
@@ -1144,7 +1144,7 @@ export function LabelBoard({
 
   // A new card with no email, from the "+" in each view: in a status (Lanes), due
   // on a day (Calendar) or filed as information (File). One made in a finished
-  // status goes straight to Emails.
+  // status goes straight to Inbox.
   const newCard = async (
     title: string,
     opts: { laneId?: string; dueDate?: string | null; dueTime?: boolean; filed?: boolean; task?: boolean } = {},
@@ -1199,7 +1199,7 @@ export function LabelBoard({
     statuses: shownLanes.map((l) => ({ id: l.id, name: l.name })),
     statusOf: (threadId: string) => columnOf(lanes.find((l) => l.threadIds.includes(threadId))?.id) ?? null,
     moveTo: (threadId: string, statusId: string | null) => void place(threadId, statusId ?? UNSORTED),
-    canFile: (threadId: string) => !lanes.some((l) => l.threadIds.includes(threadId)) && !emails[threadId]?.hidden,
+    canFile: (threadId: string) => !emails[threadId]?.hidden,
     file: (threadId: string) => void file(threadId, true),
     label: (threadId: string) => setLabelAsk([threadId]),
     remove: (threadId: string) => void trash(threadId),
@@ -1270,17 +1270,63 @@ export function LabelBoard({
     return true;
   };
 
-  // Says whether it saved.
+  // Off its status, if it's in one; says where it was, to put it back.
+  const takeOff = (threadId: string) => {
+    const lane = lanesRef.current.find((l) => l.threadIds.includes(threadId));
+    if (!lane) return null;
+    setLanes((prev) => prev.map((l) => ({ ...l, threadIds: l.threadIds.filter((t) => t !== threadId) })));
+    return { laneId: lane.id, at: lane.threadIds.indexOf(threadId), since: lane.since[threadId] };
+  };
+  const putBack = (threadId: string, home: { laneId: string; at: number; since?: string }) => {
+    const lane = lanesRef.current.find((l) => l.id === home.laneId);
+    const rest = lane?.threadIds.filter((t) => t !== threadId) ?? [];
+    const threadIds = [...rest.slice(0, home.at), threadId, ...rest.slice(home.at)];
+    setLanes((prev) =>
+      prev.map((l) => (l.id === home.laneId ? { ...l, threadIds, since: home.since ? { ...l.since, [threadId]: home.since } : l.since } : l)),
+    );
+    if (lane?.finished)
+      setEmails((prev) => (prev[threadId] ? { ...prev, [threadId]: { ...prev[threadId], done: true, doneLaneId: lane.id } } : prev));
+    return threadIds;
+  };
+  const putBackSaved = async (threadId: string, home: { laneId: string; at: number; since?: string }) => {
+    const threadIds = putBack(threadId, home);
+    await save(
+      () => arrangeEmails(workspace.id, { lanes: [{ laneId: home.laneId, threadIds }], unsorted: [], snapshots: [] }),
+      () => void takeOff(threadId),
+    );
+  };
+
+  // Says whether it saved. A card on the board leaves it, without being done.
   const fileNow = async (threadId: string, filed: boolean, labelIds?: string[]): Promise<boolean> => {
     const e = emailsRef.current[threadId] ?? emails[threadId];
     if (!e) return false;
     if (filed) acted.current = Date.now();
-    if (filed && selected === threadId) openNext(threadId);
-    const set = (v: boolean) => setEmails((prev) => (prev[threadId] ? { ...prev, [threadId]: { ...prev[threadId], hidden: v } } : prev));
+    const home = filed ? takeOff(threadId) : null;
+    if (filed && selected === threadId) {
+      if (home) setSelected(null);
+      else openNext(threadId);
+    }
+    const set = (v: boolean) =>
+      setEmails((prev) => (prev[threadId] ? { ...prev, [threadId]: { ...prev[threadId], hidden: v, ...(v ? { done: false, doneLaneId: null } : {}) } } : prev));
     set(filed);
     // Filing only hides it here: the email stays exactly where it is in Gmail.
     // labelIds: labels set a moment ago, so the saved ones aren't put back as they were.
-    return save(() => setHidden({ ...snapshotOf(e), ...(labelIds ? { labelIds } : {}) }, filed), () => set(!filed));
+    const ok = await save(
+      () => setHidden({ ...snapshotOf(e), ...(labelIds ? { labelIds } : {}) }, filed),
+      () => {
+        set(!filed);
+        if (home) putBack(threadId, home);
+      },
+    );
+    if (ok && home)
+      setUndo({
+        text: `Filed “${e.title}”: off the board, kept in Inbox.`,
+        run: async () => {
+          setUndo(null);
+          if (await fileNow(threadId, false)) await putBackSaved(threadId, home);
+        },
+      });
+    return ok;
   };
 
   // Only labelled things are filed: anything without a label asks for one first
@@ -1331,10 +1377,12 @@ export function LabelBoard({
     const had = e.labelIds.includes(labelId);
     const hide = (hidden: boolean) => setEmails((prev) => (prev[id] ? { ...prev, [id]: { ...prev[id], hidden } } : prev));
     acted.current = Date.now();
-    hide(true); // gone from triage straight away
+    const home = takeOff(id); // from the board, if it's on it
+    hide(true); // gone straight away
     const err = await fileUnder([id], { id: labelId }).catch(() => "Couldn't file that. Check your connection and try again.");
     if (err) {
       hide(false);
+      if (home) putBack(id, home);
       return setSaveError(err);
     }
     noteLabelUsed(labelId);
@@ -1354,7 +1402,7 @@ export function LabelBoard({
             return { ...prev, [id]: { ...cur, labelIds: back, threads: cur.threads.map((t) => (t.threadId === id ? { ...t, labelIds: back } : t)) } };
           });
         }
-        await fileNow(id, false, labelIds);
+        if ((await fileNow(id, false, labelIds)) && home) await putBackSaved(id, home);
       },
     });
   };
@@ -1411,7 +1459,7 @@ export function LabelBoard({
       } else if (ev.key === "#" && !emails[selected]?.local) {
         ev.preventDefault();
         void trash(selected);
-      } else if ((ev.key === "f" || ev.key === "h") && fromFirst && !emails[selected]?.hidden) {
+      } else if ((ev.key === "f" || ev.key === "h") && !emails[selected]?.hidden) {
         ev.preventDefault();
         void file(selected, true);
       } else if (/^[1-9]$/.test(ev.key) && shownLanes[Number(ev.key) - 1]) {
@@ -1508,7 +1556,7 @@ export function LabelBoard({
           columns={[
             { id: "side", name: "Tasks", count: null },
             ...(view !== "lanes"
-              ? [{ id: view, name: view === "emails" ? "Emails" : "Calendar", count: null }]
+              ? [{ id: view, name: view === "emails" ? "Inbox" : "Calendar", count: null }]
               : [...shownLanes.map((l) => ({ id: l.id, name: l.name, count: l.threadIds.length })), { id: "add", name: "+ Status", count: null }]),
           ]}
         />
@@ -1845,6 +1893,7 @@ export function LabelBoard({
             else setUnsorted((prev) => byDate([...prev.filter((x) => x !== threadId), threadId]));
             return undefined;
           }}
+          onFile={selectedEmail.hidden ? undefined : () => file(selectedEmail.threadId, true)}
           onTrash={() => void trash(selectedEmail.threadId)}
           onDelete={async () => {
             const t = selectedEmail.threadId;
@@ -1969,7 +2018,7 @@ function Lane({
           </span>
         )}
         {lane.finished && (
-          <span className="text-xs text-muted" title="Finished: cards here are done. Archive clears them off the board; they're kept in Emails">
+          <span className="text-xs text-muted" title="Finished: cards here are done. Archive clears them off the board; they're kept in Inbox">
             <span className="glyph">✓</span>
           </span>
         )}
@@ -1992,8 +2041,8 @@ function Lane({
             className="btn btn-icon"
             title={
               lane.finished
-                ? "Finished: cards here are done (Archive keeps them in Emails). Click to stop."
-                : "Mark as finished: cards here count as done, and can be archived to Emails"
+                ? "Finished: cards here are done (Archive keeps them in Inbox). Click to stop."
+                : "Mark as finished: cards here count as done, and can be archived to Inbox"
             }
             aria-pressed={lane.finished}
           >
@@ -2024,7 +2073,7 @@ function Lane({
             <button
               onClick={onArchive}
               className="btn btn-file"
-              title="Clear these done cards off the board. They're kept in Emails (Gmail is left alone)."
+              title="Clear these done cards off the board. They're kept in Inbox (Gmail is left alone)."
             >
               Archive
             </button>
@@ -2035,11 +2084,11 @@ function Lane({
         {lane.finished && lane.threadIds.length === 0 &&
           (cheer ? (
             <p key="cheer" className="animate-pop rounded-2xl border-2 border-moss/50 bg-ok-bg px-3 py-4 text-center text-xs font-bold text-ok-ink">
-              <span className="animate-wiggle mr-1 inline-block">✓</span> Archived to Emails
+              <span className="animate-wiggle mr-1 inline-block">✓</span> Archived to Inbox
             </p>
           ) : (
             <p className="rounded-2xl border-2 border-dashed border-line px-3 py-4 text-center text-xs text-muted">
-              Drop a card here when it&apos;s done. Archive clears done cards off the board; they&apos;re kept in Emails.
+              Drop a card here when it&apos;s done. Archive clears done cards off the board; they&apos;re kept in Inbox.
             </p>
           ))}
         {rows ? (
@@ -2225,7 +2274,7 @@ function LaneTemplates({
 
 // Phones show one column at a time; these tabs jump between them.
 // Lanes (statuses side by side, mail to triage under them), Calendar (cards on the
-// day their next action is due) or Emails (everything under the label).
+// day their next action is due) or Inbox (everything under the label).
 function ViewSwitch({ view, onView, small }: { view: BoardView; onView: (v: BoardView) => void; small?: boolean }) {
   return (
     <div role="group" aria-label="Board view" className="inline-flex shrink-0 gap-0.5 rounded-full border border-line-strong bg-oat p-0.5">

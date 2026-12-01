@@ -86,7 +86,7 @@ export function SidePanel({
           </button>
         </div>
       )}
-      <Section id="tasks" title="Tasks" count={tasks.rows.length} alert={late ? `${late} overdue` : undefined}>
+      <Section id="tasks" keep title="Tasks" count={tasks.rows.length} alert={late ? `${late} overdue` : undefined}>
         <TaskList
           rows={tasks.rows}
           labelName={labelName}
@@ -114,7 +114,7 @@ export function SidePanel({
       <Section id="stuck" title="Stuck" count={stuck.length} hint="In a status that waits on others for a week or more">
         <CardRows rows={stuck.map(({ card }) => ({ card, right: ageOf(card.threadId)?.text ?? "" }))} onOpen={onOpen} empty="Nothing stuck." />
       </Section>
-      <Section id="recent" title="Recently opened" count={null}>
+      <Section id="recent" title="Recently opened" count={recentShown.length}>
         {!recent && <p className="text-sm text-muted">…</p>}
         {recent && recentShown.length === 0 && <p className="text-sm text-muted">Emails you open show up here, on the board or not.</p>}
         <ul className="space-y-1.5">
@@ -133,6 +133,7 @@ function Section({
   count,
   alert,
   hint,
+  keep = false,
   children,
 }: {
   id: string;
@@ -140,11 +141,17 @@ function Section({
   count: number | null;
   alert?: string;
   hint?: string;
+  keep?: boolean; // stays open when empty (there's something to type in)
   children: React.ReactNode;
 }) {
-  const [open, toggle] = useStoredFlag(`mte.side.${id}`, true);
+  // Empty sections fold themselves; opening one then is just for now.
+  const [stored, toggleStored] = useStoredFlag(`mte.side.${id}`, true);
+  const [peek, setPeek] = useState(false);
+  const empty = !keep && !count;
+  const open = empty ? peek : stored;
+  const toggle = empty ? () => setPeek(!peek) : toggleStored;
   return (
-    <section aria-label={title} className="px-3 py-2.5">
+    <section aria-label={title} className={`px-3 ${open ? "py-2.5" : "py-1.5"}`}>
       <FoldHeader title={title} open={open} onToggle={toggle} hint={hint}>
         {count !== null && <span className="text-xs font-semibold text-muted">{count}</span>}
         {alert && <span className="rounded-full bg-bad-bg px-2 py-0.5 text-[0.6875rem] font-bold text-bad-ink">{alert}</span>}
