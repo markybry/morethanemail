@@ -63,6 +63,7 @@ import { CalendarBoard } from "./CalendarBoard";
 import { NewCardForm } from "./NewCard";
 import { ListView } from "./ListView";
 import { Summary } from "./Summary";
+import { burstAtCard, Bursts, Visitor } from "./Celebrate";
 import { DOCK_ID, TriageDock, unfoldTriage } from "./TriageDock";
 import { TasksView } from "./TasksView";
 import { FileUnder } from "./FileUnder";
@@ -475,12 +476,15 @@ export function LabelBoard({
   };
 
   const reopened = useRef(new Set<string>());
+  // When something was last sorted by hand, so only that (not a reload) counts as emptying triage.
+  const acted = useRef(0);
 
   // Save a move from one column to another (or a reorder within a lane).
   // `before` is the board as it was, restored if the save fails.
   const persist = async (threadId: string, from: string | undefined, to: string, cols: Columns, before: Columns) => {
     if (from === to && to === UNSORTED) return;
     reopened.current.add(threadId);
+    acted.current = Date.now();
     // Taken back out of the workflow: it shows in the first column again, Recent included.
     if (to === UNSORTED) setRecentIds((prev) => (prev.includes(threadId) ? prev : [threadId, ...prev]));
     if (from !== to && to !== UNSORTED) {
@@ -489,6 +493,7 @@ export function LabelBoard({
     }
     // A finished status marks the card done; it stays there until archived.
     const finished = from !== to && !!lanes.find((l) => l.id === to)?.finished;
+    if (finished) burstAtCard(threadId);
     const affected = new Set([from, to].filter((x): x is string => !!x && x !== UNSORTED));
     const email = emailsRef.current[threadId] ?? emails[threadId];
     await save(
@@ -696,6 +701,16 @@ export function LabelBoard({
     setFileDrop({ ready: view === "lanes" && showDock });
     return () => setFileDrop({ ready: false });
   }, [view, showDock]);
+  // Triage just emptied, by hand: someone comes by to say so.
+  const [visit, setVisit] = useState(false);
+  const hadTriage = useRef(false);
+  useEffect(() => {
+    if (triageIds.length > 0) hadTriage.current = true;
+    else if (hadTriage.current && !fromDock) {
+      hadTriage.current = false;
+      if (Date.now() - acted.current < 4000) setVisit(true);
+    }
+  }, [triageIds.length, fromDock]);
   // Would a card taken off the board show in triage? Mail archived in Gmail isn't in the Inbox's.
   const canTriage = (t: string) => {
     const e = emails[t];
@@ -1071,6 +1086,7 @@ export function LabelBoard({
     const e = emailsRef.current[threadId] ?? emails[threadId];
     const ids = (e?.threads ?? []).map((t) => t.threadId).filter((t) => !t.startsWith("local:"));
     if (!e || ids.length === 0) return false;
+    acted.current = Date.now();
     if (selected === threadId) {
       if (lanes.some((l) => l.threadIds.includes(threadId))) setSelected(null);
       else openNext(threadId);
@@ -1105,6 +1121,7 @@ export function LabelBoard({
   const fileNow = async (threadId: string, filed: boolean, labelIds?: string[]): Promise<boolean> => {
     const e = emailsRef.current[threadId] ?? emails[threadId];
     if (!e) return false;
+    if (filed) acted.current = Date.now();
     if (filed && selected === threadId) openNext(threadId);
     const set = (v: boolean) => setEmails((prev) => (prev[threadId] ? { ...prev, [threadId]: { ...prev[threadId], hidden: v } } : prev));
     set(filed);
@@ -1160,6 +1177,7 @@ export function LabelBoard({
     if (!e) return;
     const had = e.labelIds.includes(labelId);
     const hide = (hidden: boolean) => setEmails((prev) => (prev[id] ? { ...prev, [id]: { ...prev[id], hidden } } : prev));
+    acted.current = Date.now();
     hide(true); // gone from triage straight away
     const err = await fileUnder([id], { id: labelId }).catch(() => "Couldn't file that. Check your connection and try again.");
     if (err) {
@@ -1530,6 +1548,7 @@ export function LabelBoard({
         </div>
         </div>
 
+        {view === "lanes" && visit && <Visitor lift={!!undo || !!saveError} onDone={() => setVisit(false)} />}
         {view === "lanes" && showDock && (
           <TriageDock
             ids={triageIds}
@@ -1590,6 +1609,7 @@ export function LabelBoard({
         </div>
       )}
 
+      <Bursts />
       <DragOverlay dropAnimation={null} style={fromDock ? { width: dockCardWidth, height: "auto" } : undefined}>
         {activeEmail ? (
           <CardFace email={activeEmail} hideLabelId={sourceLabelId} dragging />
@@ -1872,13 +1892,19 @@ function RowGroup({
   onOpen: (threadId: string) => void;
 }) {
   const { setNodeRef, isOver } = useDroppable({ id: `${LANE}${laneId}#${row.key}` });
+  const { colorOf } = useMail();
+  const color = (row.labelId && colorOf(row.labelId)) || "var(--color-muted)";
   return (
     <div ref={setNodeRef} className={`space-y-2 rounded-2xl p-1 transition-colors ${isOver ? "bg-cream/60" : ""}`}>
-      <h4 className="flex items-baseline gap-2 px-1 text-xs font-bold text-bark">
+      {/* A bar in the label's colour; it stays in sight while its cards scroll. */}
+      <h4
+        className="sticky top-0 z-10 flex items-center gap-2 rounded-lg border-l-[6px] px-2.5 py-1.5 font-display text-[0.9375rem] leading-tight font-bold text-ink shadow-sm"
+        style={{ borderColor: color, background: `color-mix(in srgb, ${color} 32%, var(--color-cream))` }}
+      >
         <span className="min-w-0 flex-1 truncate" title={row.path}>
           {row.name}
         </span>
-        <span className="text-muted">{threadIds.length}</span>
+        <span className="rounded-full bg-cream px-2 text-xs font-bold text-bark">{threadIds.length}</span>
       </h4>
       <SortableContext items={threadIds.map((t) => `${T}${t}`)} strategy={verticalListSortingStrategy}>
         {threadIds.map((t) => (emails[t] ? <SortableEmail key={t} email={emails[t]} labelId={labelId} onOpen={() => onOpen(t)} /> : null))}
@@ -1893,6 +1919,7 @@ function SortableEmail({ email, labelId, onOpen }: { email: BoardEmail; labelId:
   return (
     <div
       ref={setNodeRef}
+      data-card={email.threadId}
       style={{ transform: CSS.Translate.toString(transform), transition }}
       {...attributes}
       {...listeners}
