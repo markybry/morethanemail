@@ -71,7 +71,6 @@ export function TriageDock({
   const height = useStoredWidth("mte.h.triage", 0, 96, 4000);
   const { setNodeRef, isOver } = useDroppable({ id: DOCK_ID });
   const trayUnread = trayIds.filter((id) => emails[id]?.unread).length;
-  const trayImportant = trayIds.filter((id) => flagOf(id)).length;
   const row = (id: string, i: number, tag: string | undefined, more: RowAction[] = [], flag?: string) => {
     const e = emails[id];
     if (!e) return null;
@@ -146,13 +145,12 @@ export function TriageDock({
               >
                 <span className="text-xs text-muted">
                   {trayIds.length}
-                  {trayImportant > 0 && ` · ${trayImportant} marked Important by Gmail`}
                   {trayUnread > 0 && ` · ${trayUnread} unread`}
                 </span>
               </FoldHeader>
               {trayOpen && (
                 <p className="px-4 pb-1 text-xs text-muted">
-                  Mail from senders you know, starred mail and replies are already up with your main mail.
+                  Mail Gmail marks Important, mail from senders you know, starred mail and replies are already up with your main mail.
                 </p>
               )}
               {trayOpen && (

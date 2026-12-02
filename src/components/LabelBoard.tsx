@@ -675,8 +675,9 @@ export function LabelBoard({
   // Gmail's Updates, Promotions, Social and Forums mail folds into a tray under
   // the Inbox, unless it's already been dealt with (a status, Done, filed, a
   // label of yours) or its sender is allowed. Starred mail, threads the user has
-  // replied in, and mail from a known sender (one they've worked on mail from)
-  // matter whatever Gmail's tab says: they stay up with the main mail.
+  // replied in, mail Gmail marks Important and mail from a known sender (one
+  // they've worked on mail from) matter whatever Gmail's tab says: they stay up
+  // with the main mail.
   const isKnown = useCallback((e: BoardEmail) => known.has(senderKey(e.from) ?? ""), [known]);
   const inTray = useCallback(
     (t: string) => {
@@ -685,28 +686,26 @@ export function LabelBoard({
       if (lanes.some((l) => l.threadIds.includes(t))) return false;
       if (allowed.has(senderAddress(e.from)) || isKnown(e)) return false;
       const ids = cardLabelIds(e);
-      if (ids.includes("STARRED") || ids.includes("SENT")) return false;
+      if (ids.includes("STARRED") || ids.includes("SENT") || ids.includes("IMPORTANT")) return false;
       return ids.some((id) => OTHER_TABS.includes(id));
     },
     [isInbox, emails, lanes, allowed, isKnown],
   );
   const inboxMain = useMemo(() => shownInbox.filter((t) => !inTray(t)), [shownInbox, inTray]);
-  // A badge saying why a row is where it is: in the tray, Gmail's Important (those
-  // come first); moved up out of Gmail's other tabs, "Known sender".
+  // A badge on mail moved up out of Gmail's other tabs, saying why: "Known
+  // sender", or Gmail's "Important".
   const trayFlag = useCallback(
     (t: string) => {
       const e = emails[t];
-      if (!e) return undefined;
+      if (!e || !isInbox || inTray(t)) return undefined;
       const ids = cardLabelIds(e);
-      if (inTray(t)) return ids.includes("IMPORTANT") ? "Important" : undefined;
-      return isInbox && isKnown(e) && ids.some((id) => OTHER_TABS.includes(id)) ? "Known sender" : undefined;
+      if (!ids.some((id) => OTHER_TABS.includes(id))) return undefined;
+      if (isKnown(e)) return "Known sender";
+      return ids.includes("IMPORTANT") ? "Important" : undefined;
     },
     [emails, inTray, isInbox, isKnown],
   );
-  const inboxTray = useMemo(() => {
-    const tray = shownInbox.filter(inTray);
-    return [...tray.filter((t) => trayFlag(t)), ...tray.filter((t) => !trayFlag(t))];
-  }, [shownInbox, inTray, trayFlag]);
+  const inboxTray = useMemo(() => shownInbox.filter(inTray), [shownInbox, inTray]);
   // Learn senders from what the user does with mail: put it in a status, filed it
   // or gave it a label (here or in Gmail). The server leaves out their own address.
   useEffect(() => {
