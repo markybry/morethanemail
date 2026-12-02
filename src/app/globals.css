@@ -329,6 +329,59 @@ h3,
     0 12px 22px -8px rgb(80 55 25 / 0.3);
 }
 
+/* A card left untouched for days yellows like paper on a desk: a wash, browned
+   edges and a few foxing spots, stronger with --age (0 to 1, set on the card);
+   after two weeks a coffee ring. Clean themes fade it into the board instead. */
+.card-tactile[data-aged] {
+  isolation: isolate;
+}
+.card-tactile[data-aged]::before,
+.card-tactile[data-aged="old"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+}
+.card-tactile[data-aged]::before {
+  opacity: var(--age, 0);
+  background:
+    radial-gradient(14px 10px at 84% 76%, rgb(150 95 35 / 0.22), transparent 70%),
+    radial-gradient(9px 9px at 16% 28%, rgb(150 95 35 / 0.18), transparent 70%),
+    radial-gradient(6px 6px at 62% 14%, rgb(150 95 35 / 0.16), transparent 70%),
+    radial-gradient(120% 95% at 50% 40%, transparent 50%, rgb(140 90 30 / 0.5) 100%),
+    rgb(218 178 100 / 0.45);
+}
+.card-tactile[data-aged="old"]::after {
+  background: radial-gradient(
+    circle at 86% 22%,
+    transparent 15px,
+    rgb(120 70 20 / 0.16) 16px,
+    rgb(120 70 20 / 0.24) 17.5px,
+    transparent 19px
+  );
+}
+/* Pixel: a flat yellowed tint, no soft edges or ring. */
+html[data-theme="pixel"] .card-tactile[data-aged]::before {
+  background: rgb(214 176 92 / 0.4);
+}
+/* Clean themes: no paper to yellow; the card fades back into the board. */
+html[data-theme="dev"] .card-tactile[data-aged]::before,
+html[data-theme="light"] .card-tactile[data-aged]::before,
+html[data-theme="studio"] .card-tactile[data-aged]::before,
+html[data-theme="dark"] .card-tactile[data-aged]::before {
+  background: var(--color-paper);
+  opacity: calc(var(--age, 0) * 0.6);
+}
+html[data-theme="pixel"] .card-tactile[data-aged="old"]::after,
+html[data-theme="dev"] .card-tactile[data-aged="old"]::after,
+html[data-theme="light"] .card-tactile[data-aged="old"]::after,
+html[data-theme="studio"] .card-tactile[data-aged="old"]::after,
+html[data-theme="dark"] .card-tactile[data-aged="old"]::after {
+  content: none;
+}
+
 /* Buttons that press down like keys. */
 .btn-press {
   box-shadow: 0 3px 0 rgb(0 0 0 / 0.22);

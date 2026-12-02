@@ -1242,7 +1242,7 @@ export function LabelBoard({
       if (!lane || lane.finished || !since) return null;
       const days = Math.floor((Date.now() - Date.parse(since)) / 86_400_000);
       if (days < 1) return null;
-      return { text: `${days} day${days === 1 ? "" : "s"} in ${nameOf(lane)}`, stale: lane.reopenOnReply && days >= STALE_DAYS };
+      return { text: `${days} day${days === 1 ? "" : "s"} in ${nameOf(lane)}`, stale: lane.reopenOnReply && days >= STALE_DAYS, since };
     },
     [lanes, nameOf],
   );

@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext } from "react";
+import { createContext, useContext, type CSSProperties } from "react";
 import type { BoardEmail } from "@/lib/types";
 import { dueLabel, isOverdue, senderName, shortDate, timeAgo } from "@/lib/format";
 import { useMail } from "./MailContext";
@@ -10,7 +10,23 @@ import { cardLabelIds, latestThread, nextAction, senderAddress } from "@/lib/car
 // What the board offers its cards: ticking off next actions without opening
 // the card, and how long the card has sat in its status.
 export type DropLine = { id: string; after: boolean } | null; // beside this card
-export type CardAge = { text: string; stale: boolean };
+export type CardAge = { text: string; stale: boolean; since: string }; // since: when it went into its status
+
+// A card left alone (not moved, nothing new on it) yellows like paper on a desk:
+// from 2 days untouched, fully by 2 weeks, when it picks up a coffee ring too.
+const AGE_FROM_DAYS = 2;
+const AGE_FULL_DAYS = 14;
+function agedLook(sinceMoved: string, lastChange: string) {
+  const quiet = (Date.now() - Math.max(Date.parse(sinceMoved), Date.parse(lastChange))) / 86_400_000;
+  if (!(quiet >= AGE_FROM_DAYS)) return null;
+  const days = Math.floor(quiet);
+  return {
+    // Quick to show at first, then slower: a few days already reads as yellowed.
+    level: Math.min(1, (quiet - AGE_FROM_DAYS + 1) / (AGE_FULL_DAYS - AGE_FROM_DAYS + 1)) ** 0.6,
+    old: quiet >= AGE_FULL_DAYS,
+    hint: `Untouched for ${days} days`,
+  };
+}
 export const CardBoardContext = createContext<{
   toggleTask: (cardId: string, taskId: string, done: boolean) => void;
   ageOf: (threadId: string) => CardAge | null;
@@ -92,6 +108,7 @@ export function CardFace({
   const latest = latestThread(email);
   const happenings = latestHappenings(email, me);
   const lastChange = happenings[0]?.at ?? latest.date;
+  const aged = age && !dragging ? agedLook(age.since, lastChange) : null;
   const named = cardLabelIds(email)
     .map((id) => ({ id, name: labelNames.get(id) }))
     .filter((l): l is { id: string; name: string } => !!l.name && l.name !== here && !(here && here.startsWith(`${l.name}/`)));
@@ -101,6 +118,9 @@ export function CardFace({
 
   return (
     <div
+      data-aged={aged ? (aged.old ? "old" : "") : undefined}
+      style={aged ? ({ "--age": aged.level.toFixed(2) } as CSSProperties) : undefined}
+      title={aged?.hint}
       className={`card-tactile group/card animate-rise relative cursor-grab overflow-hidden rounded-2xl ${compact ? "p-2.5 pl-4" : "p-3 pl-4"} ${tall ? "min-h-28 md:pb-9" : ""} transition duration-200 hover:-translate-y-0.5 active:translate-y-px ${
         email.newReply ? "ring-2 ring-mustard/70" : age?.stale ? "ring-2 ring-bad-ink/40" : ""
       } ${dragging ? "w-68 rotate-2 cursor-grabbing" : ""}`}
