@@ -45,6 +45,8 @@ export function TriageDock({
   emails,
   isInbox,
   hideLabelId,
+  holding,
+  source,
   triage,
   tagOf,
   cutoff,
@@ -60,6 +62,9 @@ export function TriageDock({
   emails: Record<string, BoardEmail>;
   isInbox: boolean;
   hideLabelId?: string;
+  holding: boolean; // its last row is being dragged out
+  // Seen through a label: triage shows that label's mail, or the whole Inbox.
+  source?: { label: string; inbox: boolean; onToggle: () => void };
   triage: Triage;
   tagOf: (threadId: string) => string | undefined;
   cutoff: { from: string | null; applies: boolean };
@@ -117,7 +122,7 @@ export function TriageDock({
         />
       )}
       {/* Folded, the dock is just this bar (mail can still be dropped on it). */}
-      {(ids.length > 0 || trayIds.length > 0) && (
+      {(ids.length > 0 || trayIds.length > 0 || source) && (
         <div className="flex shrink-0 flex-wrap items-center gap-2 px-4 py-1.5">
           <FoldHeader title={isInbox ? "Inbox to triage" : "To triage"} open={open} onToggle={toggle} hint={open ? "Fold triage down" : "Show triage"}>
             <span className="text-xs text-muted">
@@ -125,6 +130,7 @@ export function TriageDock({
               {!open && trayIds.length > 0 && ` · ${trayIds.length} updates`}
             </span>
           </FoldHeader>
+          {source && <SourceSwitch {...source} />}
           {open && <TriageFilter cutoff={cutoff} canClear={ids.length > 0} onShowOlder={onShowOlder} onClearQueue={onClearQueue} />}
           {open && (
             <span className="min-w-0 truncate text-xs text-muted max-md:hidden">
@@ -134,7 +140,11 @@ export function TriageDock({
         </div>
       )}
       {/* The last one being dragged out: the dock waits for the drop before it goes. */}
-      {ids.length === 0 && trayIds.length === 0 && <p className="px-4 py-1.5 text-sm text-muted">Drop here to leave it in triage.</p>}
+      {(open || !source) && ids.length === 0 && trayIds.length === 0 && (
+        <p className="px-4 py-1.5 text-sm text-muted">
+          {holding || !source ? "Drop here to leave it in triage." : source.inbox ? "Nothing in the Inbox to triage." : `Nothing in ${source.label} to triage.`}
+        </p>
+      )}
       <SortableContext items={[...ids, ...trayIds].map((t) => `t:${t}`)} strategy={noShift}>
         <div className="min-h-0 flex-1 overflow-y-auto">
           {open && ids.length > 0 && (
@@ -182,6 +192,32 @@ export function TriageDock({
         </div>
       </SortableContext>
     </section>
+  );
+}
+
+// Which mail triage shows on a label's board: the label's own, or the whole Inbox
+// (mail with no label yet, to drag onto a card here).
+function SourceSwitch({ label, inbox, onToggle }: { label: string; inbox: boolean; onToggle: () => void }) {
+  const choices = [
+    { name: label, on: !inbox, hint: `Mail labelled ${label} that isn't on the board yet` },
+    { name: "Inbox", on: inbox, hint: "Everything in the Inbox, labelled or not" },
+  ];
+  return (
+    <div role="group" aria-label="Triage shows" className="inline-flex shrink-0 gap-0.5 rounded-full border border-line-strong bg-oat p-0.5">
+      {choices.map((c) => (
+        <button
+          key={c.name}
+          onClick={() => !c.on && onToggle()}
+          aria-pressed={c.on}
+          title={c.hint}
+          className={`max-w-[10rem] truncate rounded-full px-2.5 py-0.5 text-xs font-semibold whitespace-nowrap transition ${
+            c.on ? "bg-cream text-walnut shadow-sm ring-1 ring-line-strong" : "bg-row text-bark hover:text-terracotta"
+          }`}
+        >
+          {c.name}
+        </button>
+      ))}
+    </div>
   );
 }
 

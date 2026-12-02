@@ -70,7 +70,7 @@ import { burstAtCard, Bursts, Visitor } from "./Celebrate";
 import { ALWAYS_SHOWN, DOCK_ID, INTERESTING, TriageDock } from "./TriageDock";
 import { setTriageCount, unfoldTriage, useRightOpen } from "@/lib/panels";
 import { SidePanel } from "./SidePanel";
-import { useMedia } from "@/lib/stored";
+import { useMedia, useStoredFlag } from "@/lib/stored";
 import { FileUnder } from "./FileUnder";
 import type { Due } from "./DuePicker";
 import { cached, isFresh, remember } from "@/lib/clientCache";
@@ -174,6 +174,12 @@ export function LabelBoard({
   const sourceLabelId = lens?.labelId ?? workspace.labelId;
   const isInbox = sourceLabelId === "INBOX";
   const title = lens?.name ?? workspace.name;
+  // Seen through a label, triage can show that label's mail or the whole Inbox
+  // (to drag mail with no label onto a card here). Remembered across labels.
+  const [dockInbox, toggleDockInbox] = useStoredFlag("mte.triageInbox", true);
+  const triageInbox = isInbox || dockInbox;
+  // The Gmail label whose mail fills triage.
+  const listLabelId = triageInbox ? "INBOX" : sourceLabelId;
 
   // Does a card belong in this view? With a lens: it carries the label or one of its sub-labels.
   const inLens = useCallback(
@@ -314,8 +320,8 @@ export function LabelBoard({
   useEffect(() => {
     if (!listKey.current) return;
     const pick = (ids: string[]) => ({ emails: ids.map((id) => emails[id]).filter((e): e is BoardEmail => !!e) });
-    remember(listKey.current, { list: pick(recentIds), sent: isInbox ? pick(sentIds) : undefined });
-  }, [emails, recentIds, sentIds, isInbox]);
+    remember(listKey.current, { list: pick(recentIds), sent: triageInbox ? pick(sentIds) : undefined });
+  }, [emails, recentIds, sentIds, triageInbox]);
   // Show the list as it was last time straight away (kept in this tab), then
   // the fresh one from Gmail. The remembered copy never overwrites what the
   // page brought from the database, and changes nothing on the server.
@@ -369,9 +375,13 @@ export function LabelBoard({
     },
     [workspace.id, mergeEmails],
   );
+  // Only the latest load shows (the source or filter can change while one is out).
+  const loadSeq = useRef(0);
   const load = useCallback(
     async () => {
-      const key = `list:${sourceLabelId}:${showOlder ? "all" : "new"}:${triageFrom ?? ""}`;
+      const seq = ++loadSeq.current;
+      if (!triageInbox) setSentIds([]);
+      const key = `list:${listLabelId}:${showOlder ? "all" : "new"}:${triageFrom ?? ""}`;
       const hit = cached<{ list: { emails: BoardEmail[] }; sent?: { emails: BoardEmail[] } }>(key);
       if (hit) {
         showList(hit.list, true);
@@ -383,15 +393,16 @@ export function LabelBoard({
           return;
         }
       }
-      const res = await fetchLabelEmails(sourceLabelId, {
+      const res = await fetchLabelEmails(listLabelId, {
         primaryOnly,
         includeOlder: showOlder,
       });
-      if (res.error) return;
+      if (res.error || seq !== loadSeq.current) return;
       showList(res, false);
       let sent: { emails: BoardEmail[] } | undefined;
-      if (isInbox) {
+      if (triageInbox) {
         const s = await fetchSentStarted();
+        if (seq !== loadSeq.current) return;
         if (!s.error) {
           sent = s;
           showSent(s, false);
@@ -401,7 +412,7 @@ export function LabelBoard({
       listKey.current = key;
     },
     // triageFrom: the server applies it, so a new cut-off must reload the list.
-    [sourceLabelId, isInbox, primaryOnly, showOlder, triageFrom, showList, showSent],
+    [listLabelId, triageInbox, primaryOnly, showOlder, triageFrom, showList, showSent],
   );
 
   useEffect(() => {
@@ -644,8 +655,8 @@ export function LabelBoard({
   const inFirstColumn = useMemo(() => unsorted.filter((t) => inLens(emails[t])), [unsorted, emails, inLens]);
   // A label's first column: what's left to triage (not in a status, not filed).
   const isIgnored = useCallback(
-    (e: BoardEmail | undefined) => isInbox && !!e && !e.local && ignored.has(senderAddress(e.from)),
-    [isInbox, ignored],
+    (e: BoardEmail | undefined) => triageInbox && !!e && !e.local && ignored.has(senderAddress(e.from)),
+    [triageInbox, ignored],
   );
   const shownUnsorted = useMemo(
     () =>
@@ -663,14 +674,14 @@ export function LabelBoard({
   }
   const shownInbox = useMemo(
     () => [
-      ...inFirstColumn.filter((t) => emails[t]?.local && !emails[t].hidden),
+      ...unsorted.filter((t) => emails[t]?.local && !emails[t].hidden),
       ...[
         ...recentIds.filter((t) => emails[t] && !emails[t].local && !emails[t].hidden && cardLabelIds(emails[t]).includes("INBOX") && !isIgnored(emails[t])),
         ...sentIds.filter((t) => isSentOnly(t) && !recentIds.includes(t)),
       ].sort((a, b) => byCardDate(emails[a], emails[b])),
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [inFirstColumn, recentIds, sentIds, emails, isIgnored, lanes],
+    [unsorted, recentIds, sentIds, emails, isIgnored, lanes],
   );
   // Gmail's Updates, Promotions, Social and Forums mail folds into a tray under
   // the Inbox, unless it's already been dealt with (a status, Done, filed, a
@@ -682,14 +693,14 @@ export function LabelBoard({
   const inTray = useCallback(
     (t: string) => {
       const e = emails[t];
-      if (!isInbox || !e || e.local || e.done || e.hidden || hasOwnLabel(e)) return false;
+      if (!triageInbox || !e || e.local || e.done || e.hidden || hasOwnLabel(e)) return false;
       if (lanes.some((l) => l.threadIds.includes(t))) return false;
       if (allowed.has(senderAddress(e.from)) || isKnown(e)) return false;
       const ids = cardLabelIds(e);
       if (ids.includes("STARRED") || ids.includes("SENT") || ids.includes("IMPORTANT")) return false;
       return ids.some((id) => OTHER_TABS.includes(id));
     },
-    [isInbox, emails, lanes, allowed, isKnown],
+    [triageInbox, emails, lanes, allowed, isKnown],
   );
   const inboxMain = useMemo(() => shownInbox.filter((t) => !inTray(t)), [shownInbox, inTray]);
   // A badge on mail moved up out of Gmail's other tabs, saying why: "Known
@@ -698,14 +709,14 @@ export function LabelBoard({
   const trayFlag = useCallback(
     (t: string) => {
       const e = emails[t];
-      if (!e || !isInbox || inTray(t)) return undefined;
+      if (!e || !triageInbox || inTray(t)) return undefined;
       if (!e.local && allowed.has(senderAddress(e.from))) return ALWAYS_SHOWN;
       const ids = cardLabelIds(e);
       if (!ids.some((id) => OTHER_TABS.includes(id))) return undefined;
       if (isKnown(e)) return "Known sender";
       return ids.includes("IMPORTANT") ? INTERESTING : undefined;
     },
-    [emails, inTray, isInbox, isKnown, allowed],
+    [emails, inTray, triageInbox, isKnown, allowed],
   );
   const inboxTray = useMemo(() => shownInbox.filter(inTray), [shownInbox, inTray]);
   // Learn senders from what the user does with mail: put it in a status, filed it
@@ -768,13 +779,14 @@ export function LabelBoard({
   // What's in a status or Done has been dealt with, so it isn't listed even if
   // Gmail still has it in the inbox: dragged up, it leaves.
   const triageIds = useMemo(
-    () => (isInbox ? inboxMain : shownUnsorted).filter((t) => !placed.has(t) && !emails[t]?.done),
-    [isInbox, inboxMain, shownUnsorted, placed, emails],
+    () => (triageInbox ? inboxMain : shownUnsorted).filter((t) => !placed.has(t) && !emails[t]?.done),
+    [triageInbox, inboxMain, shownUnsorted, placed, emails],
   );
   // Primary first, then the tray, so triage keys step on into the tray.
   const firstList = [...triageIds, ...inboxTray];
   // Collapsed away when there's nothing in it (kept until the drop while its last card is dragged out).
-  const hasDock = triageIds.length > 0 || inboxTray.length > 0 || fromDock;
+  // Seen through a label it always stays, for its Label/Inbox switch.
+  const hasDock = triageIds.length > 0 || inboxTray.length > 0 || fromDock || !!lens;
   const wide = useMedia("(min-width: 768px)", true);
   const showDock = view === "lanes" && hasDock;
   // For the toggle in the top bar.
@@ -800,7 +812,7 @@ export function LabelBoard({
   // Would a card taken off the board show in triage? Mail archived in Gmail isn't in the Inbox's.
   const canTriage = (t: string) => {
     const e = emails[t];
-    return !!e && (!isInbox || !!e.local || cardLabelIds(e).includes("INBOX") || sentIds.includes(t));
+    return !!e && (!triageInbox || !!e.local || cardLabelIds(e).includes("INBOX") || sentIds.includes(t));
   };
   // A triage row is as wide as the board: while dragged it's a card under the pointer.
   const dockCardWidth = Math.min(laneWidth.width || 300, 300);
@@ -1825,7 +1837,9 @@ export function LabelBoard({
             flagOf={trayFlag}
             emails={emails}
             isInbox={isInbox}
-            hideLabelId={isInbox ? undefined : sourceLabelId}
+            hideLabelId={triageInbox ? undefined : sourceLabelId}
+            holding={fromDock}
+            source={lens ? { label: title.split("/").pop() ?? title, inbox: dockInbox, onToggle: toggleDockInbox } : undefined}
             triage={{
               file: (id) => file(id, true),
               trash: (id) => void trash(id),
@@ -1914,7 +1928,7 @@ export function LabelBoard({
             // Labels never move a card out of its status. An unsorted email that
             // loses this column's label (archived, for the Inbox) leaves the column;
             // one that gains it joins.
-            if (!labelIds.includes(sourceLabelId)) setUnsorted((prev) => prev.filter((x) => x !== t));
+            if (!labelIds.includes(listLabelId)) setUnsorted((prev) => prev.filter((x) => x !== t));
             else if (!containerOf(t, { lanes, unsorted })) setUnsorted((prev) => byDate([...prev, t]));
           }}
           onChange={(e) => mergeEmails([e])}
