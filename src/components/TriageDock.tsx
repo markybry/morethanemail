@@ -14,6 +14,8 @@ import { heightVar, ResizeHandle, useStoredWidth } from "./Resizable";
 // Droppable id of the dock; the board reads it as "lane:" + the unsorted column.
 export const DOCK_ID = `lane:${UNSORTED}`;
 const TRAY_KEY = "mte.trayOpen";
+// The badge on mail from a sender chosen with "Always show sender".
+export const ALWAYS_SHOWN = "★ Always shown";
 // Rows stay where they are while one is dragged out (the list is by date).
 const noShift = () => null;
 
@@ -135,7 +137,8 @@ export function TriageDock({
         <div className="min-h-0 flex-1 overflow-y-auto">
           {open && ids.length > 0 && (
             <ul className="space-y-1.5 px-4 pb-2 max-md:px-3">
-              {/* Moved up from the tray only because Gmail marked it Important: the tray's sender buttons come with it. */}
+              {/* Moved up from the tray only because Gmail marked it Important: the tray's sender buttons come with it,
+                  until the sender is chosen (always shown: starred, buttons gone; ignored: gone). */}
               {ids.map((id, i) => row(id, i, tagOf(id), flagOf(id) === "Important" ? senderActions(id) : [], flagOf(id)))}
             </ul>
           )}
