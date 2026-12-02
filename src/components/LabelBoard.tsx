@@ -68,7 +68,7 @@ import { NewCardForm } from "./NewCard";
 import { ListView } from "./ListView";
 import { burstAtCard, Bursts, Visitor } from "./Celebrate";
 import { DOCK_ID, TriageDock } from "./TriageDock";
-import { setTriageCount, unfoldTriage, useBottomOpen, useRightOpen } from "@/lib/panels";
+import { setTriageCount, unfoldTriage, useRightOpen } from "@/lib/panels";
 import { SidePanel } from "./SidePanel";
 import { useMedia } from "@/lib/stored";
 import { FileUnder } from "./FileUnder";
@@ -774,8 +774,7 @@ export function LabelBoard({
   // Collapsed away when there's nothing in it (kept until the drop while its last card is dragged out).
   const hasDock = triageIds.length > 0 || inboxTray.length > 0 || fromDock;
   const wide = useMedia("(min-width: 768px)", true);
-  const [bottomOpen] = useBottomOpen();
-  const showDock = view === "lanes" && hasDock && (bottomOpen || !wide);
+  const showDock = view === "lanes" && hasDock;
   // For the toggle in the top bar.
   useEffect(() => {
     setTriageCount(view === "lanes" && hasDock ? triageIds.length : null);

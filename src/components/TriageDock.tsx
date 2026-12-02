@@ -6,7 +6,8 @@ import type { BoardEmail } from "@/lib/types";
 import { UNSORTED } from "./EmailPanel";
 import { useStoredFlag } from "@/lib/stored";
 import { useBottomOpen, useLeftOpen } from "@/lib/panels";
-import { FoldHeader } from "./PanelToggle";
+import { useEffect, useRef, useState } from "react";
+import { Chevron, FoldHeader } from "./PanelToggle";
 import { isPlainEmail, Row, type RowAction } from "./ListView";
 import { heightVar, ResizeHandle, useStoredWidth } from "./Resizable";
 
@@ -31,8 +32,8 @@ function triageActions(t: Triage, e: BoardEmail, tag: string | undefined, sideba
 }
 
 // Under the lanes: the mail still to triage, dragged straight up into a status.
-// The board only shows it when there is something in it, and (on a desktop) its
-// toggle is on; on a phone it folds to its header instead.
+// The board only shows it when there is something in it. Folded (its chevron, or
+// the top bar's toggle), it's just its header bar.
 export function TriageDock({
   ids,
   trayIds,
@@ -96,40 +97,36 @@ export function TriageDock({
       ref={setNodeRef}
       id="col-inbox"
       aria-label="To triage"
-      style={height.width ? heightVar(height.width) : undefined}
+      style={open && height.width ? heightVar(height.width) : undefined}
       className={`paper relative z-10 flex shrink-0 flex-col border-t-2 shadow-[0_-6px_16px_-10px_rgb(0_0_0/0.35)] transition-colors ${
-        height.width ? "max-h-[42%] md:h-[var(--h)] md:max-h-[calc(100%-6rem)]" : "max-h-[42%]"
+        !open ? "" : height.width ? "max-h-[42%] md:h-[var(--h)] md:max-h-[calc(100%-6rem)]" : "max-h-[42%]"
       } ${isOver ? "border-terracotta" : "border-line-strong"}`}
     >
-      <ResizeHandle
-        edge="top"
-        width={height.width}
-        onResize={height.setWidth}
-        onDone={height.save}
-        onReset={height.reset}
-        label="Resize triage"
-      />
-      {ids.length > 0 && (
+      {open && (
+        <ResizeHandle
+          edge="top"
+          width={height.width}
+          onResize={height.setWidth}
+          onDone={height.save}
+          onReset={height.reset}
+          label="Resize triage"
+        />
+      )}
+      {/* Folded, the dock is just this bar (mail can still be dropped on it). */}
+      {(ids.length > 0 || trayIds.length > 0) && (
         <div className="flex shrink-0 flex-wrap items-center gap-2 px-4 py-1.5">
-          <FoldHeader title={isInbox ? "Inbox to triage" : "To triage"} open={open} onToggle={toggle} className="md:hidden" />
-          <h2 className="text-sm font-semibold text-walnut max-md:hidden">{isInbox ? "Inbox to triage" : "To triage"}</h2>
-          <span className="text-xs text-muted">{ids.length}</span>
-          <span className="text-xs text-muted max-md:hidden">Drag up into a status, hold over a card to link them{sidebar && ", or onto the sidebar to file"}</span>
-          {cutoff.from && (
+          <FoldHeader title={isInbox ? "Inbox to triage" : "To triage"} open={open} onToggle={toggle} hint={open ? "Fold triage down" : "Show triage"}>
             <span className="text-xs text-muted">
-              Cleared {new Date(cutoff.from).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}{" "}
-              <button onClick={() => onShowOlder(cutoff.applies)} className="btn">
-                {cutoff.applies ? "Show older" : "Only new mail"}
-              </button>
+              {ids.length}
+              {!open && trayIds.length > 0 && ` · ${trayIds.length} updates`}
+            </span>
+          </FoldHeader>
+          {open && <TriageFilter cutoff={cutoff} canClear={ids.length > 0} onShowOlder={onShowOlder} onClearQueue={onClearQueue} />}
+          {open && (
+            <span className="min-w-0 truncate text-xs text-muted max-md:hidden">
+              Drag up into a status, hold over a card to link them{sidebar && ", or onto the sidebar to file"}
             </span>
           )}
-          <button
-            onClick={() => void onClearQueue()}
-            className="btn btn-warn ml-auto"
-            title="Nothing here needs you: clear it all. Only mail that arrives after now shows."
-          >
-            Clear queue
-          </button>
         </div>
       )}
       {/* The last one being dragged out: the dock waits for the drop before it goes. */}
@@ -143,8 +140,8 @@ export function TriageDock({
             </ul>
           )}
           {/* Gmail's Updates, Promotions, Social and Forums mail: skimmed here without burying real mail. */}
-          {trayIds.length > 0 && (
-            <div className={ids.length > 0 ? "border-t border-dashed border-line-strong" : ""}>
+          {open && trayIds.length > 0 && (
+            <div className={ids.length > 0 ?"border-t border-dashed border-line-strong" : ""}>
               <FoldHeader
                 title="Updates & promotions"
                 open={trayOpen}
@@ -180,6 +177,88 @@ export function TriageDock({
         </div>
       </SortableContext>
     </section>
+  );
+}
+
+// What triage shows: all mail, or only what came after the queue was last
+// cleared, and clearing it now. Next to the title, opening upward over the lanes.
+function TriageFilter({
+  cutoff,
+  canClear,
+  onShowOlder,
+  onClearQueue,
+}: {
+  cutoff: { from: string | null; applies: boolean };
+  canClear: boolean;
+  onShowOlder: (on: boolean) => void;
+  onClearQueue: () => Promise<void>;
+}) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const down = (e: MouseEvent | TouchEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    };
+    const key = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    document.addEventListener("mousedown", down);
+    document.addEventListener("touchstart", down);
+    document.addEventListener("keydown", key);
+    return () => {
+      document.removeEventListener("mousedown", down);
+      document.removeEventListener("touchstart", down);
+      document.removeEventListener("keydown", key);
+    };
+  }, [open]);
+  const since = cutoff.from && new Date(cutoff.from).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  const filtered = !!since && cutoff.applies;
+  return (
+    <div ref={ref} className="relative">
+      <button
+        onClick={() => setOpen((v) => !v)}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        title="What triage shows, and clearing the queue"
+        className={`btn ${filtered ? "border-terracotta! bg-accent-soft! text-accent-ink!" : ""}`}
+      >
+        {filtered ? `New since ${since}` : "Filter"}
+        <Chevron open={open} down />
+      </button>
+      {open && (
+        <div
+          role="dialog"
+          aria-label="Triage filter"
+          className="animate-drop-in absolute bottom-full left-0 z-30 mb-1 w-72 max-w-[calc(100vw-2rem)] origin-bottom-left space-y-3 rounded-xl border border-line bg-cream p-3 text-sm text-ink shadow-lg"
+        >
+          {since && (
+            <div className="space-y-1.5">
+              <p className="text-xs text-muted">Queue cleared {since}.</p>
+              <div className="flex gap-1.5">
+                <button onClick={() => onShowOlder(false)} aria-pressed={cutoff.applies} className="btn">
+                  Only new mail
+                </button>
+                <button onClick={() => onShowOlder(true)} aria-pressed={!cutoff.applies} className="btn">
+                  Show older too
+                </button>
+              </div>
+            </div>
+          )}
+          <div className={`space-y-1.5 ${since ? "border-t border-line pt-3" : ""}`}>
+            <p className="text-xs text-muted">Nothing here needs you? Clear it all: only mail that arrives after now shows.</p>
+            <button
+              disabled={!canClear}
+              onClick={() => {
+                setOpen(false);
+                void onClearQueue();
+              }}
+              className="btn btn-warn"
+            >
+              Clear queue
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
   );
 }
 
