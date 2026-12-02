@@ -71,7 +71,11 @@ export function TriageDock({
   const height = useStoredWidth("mte.h.triage", 0, 96, 4000);
   const { setNodeRef, isOver } = useDroppable({ id: DOCK_ID });
   const trayUnread = trayIds.filter((id) => emails[id]?.unread).length;
-  const row = (id: string, i: number, tag: string | undefined, more: RowAction[] = [], flag?: string) => {
+  const senderActions = (id: string): RowAction[] => [
+    { label: "Always show sender", run: () => void onAllowSender(id), tone: "add" },
+    { label: "Ignore sender", run: () => void onIgnoreSender(id), tone: "warn" },
+  ];
+  const row = (id: string,i: number, tag: string | undefined, more: RowAction[] = [], flag?: string) => {
     const e = emails[id];
     if (!e) return null;
     return (
@@ -132,7 +136,12 @@ export function TriageDock({
       {ids.length === 0 && trayIds.length === 0 && <p className="px-4 py-1.5 text-sm text-muted">Drop here to leave it in triage.</p>}
       <SortableContext items={[...ids, ...trayIds].map((t) => `t:${t}`)} strategy={noShift}>
         <div className="min-h-0 flex-1 overflow-y-auto">
-          {open && ids.length > 0 && <ul className="space-y-1.5 px-4 pb-2 max-md:px-3">{ids.map((id, i) => row(id, i, tagOf(id), [], flagOf(id)))}</ul>}
+          {open && ids.length > 0 && (
+            <ul className="space-y-1.5 px-4 pb-2 max-md:px-3">
+              {/* Moved up from the tray only because Gmail marked it Important: the tray's sender buttons come with it. */}
+              {ids.map((id, i) => row(id, i, tagOf(id), flagOf(id) === "Important" ? senderActions(id) : [], flagOf(id)))}
+            </ul>
+          )}
           {/* Gmail's Updates, Promotions, Social and Forums mail: skimmed here without burying real mail. */}
           {trayIds.length > 0 && (
             <div className={ids.length > 0 ? "border-t border-dashed border-line-strong" : ""}>
@@ -160,10 +169,7 @@ export function TriageDock({
                       id,
                       i,
                       undefined,
-                      [
-                        { label: "Always show sender", run: () => void onAllowSender(id), tone: "add" },
-                        { label: "Ignore sender", run: () => void onIgnoreSender(id), tone: "warn" },
-                      ],
+                      senderActions(id),
                       flagOf(id),
                     ),
                   )}
