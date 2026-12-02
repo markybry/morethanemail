@@ -299,6 +299,7 @@ export function Row({
   card,
   hideLabelId,
   tag,
+  flag,
   plain,
   when,
   onOpen,
@@ -311,6 +312,7 @@ export function Row({
   card: BoardEmail;
   hideLabelId?: string;
   tag?: string;
+  flag?: string; // a highlight, such as "Important", that changes nothing else about the row
   plain?: boolean; // just an email, nothing added
   when: string;
   onOpen: (threadId: string) => void;
@@ -358,8 +360,9 @@ export function Row({
               {card.local && card.threads.length <= 1 ? "✎ Ticket" : senderName(latest.from)}
               {card.threads.length > 1 && ` · ✉ ${card.threads.length}`}
             </span>
-            {(tag || labels.length > 0) && (
+            {(tag || flag || labels.length > 0) && (
               <span className="ml-auto flex min-w-0 shrink-0 items-center gap-1">
+                {flag && <span className="rounded-full bg-accent-soft px-2 text-[0.6875rem] font-semibold text-accent-ink">{flag}</span>}
                 {tag && <span className="rounded-full bg-info-bg px-2 text-[0.6875rem] font-semibold text-info-ink">{tag}</span>}
                 {labels.map((l) => (
                   <span key={l.id} className="max-w-40 truncate rounded-full border border-line bg-paper px-2 text-[0.6875rem] font-semibold text-bark" title={l.name.split("/").join(" › ")}>

@@ -9,6 +9,7 @@ import { useBottomOpen, useLeftOpen } from "@/lib/panels";
 import { FoldHeader } from "./PanelToggle";
 import { isPlainEmail, Row, type RowAction } from "./ListView";
 import { heightVar, ResizeHandle, useStoredWidth } from "./Resizable";
+import { cardLabelIds } from "@/lib/cards";
 
 // Droppable id of the dock; the board reads it as "lane:" + the unsorted column.
 export const DOCK_ID = `lane:${UNSORTED}`;
@@ -69,7 +70,11 @@ export function TriageDock({
   const height = useStoredWidth("mte.h.triage", 0, 96, 4000);
   const { setNodeRef, isOver } = useDroppable({ id: DOCK_ID });
   const trayUnread = trayIds.filter((id) => emails[id]?.unread).length;
-  const row = (id: string, i: number, tag: string | undefined, more: RowAction[] = []) => {
+  // Gmail's own Important marker: those come first, and show even with the tray folded.
+  const isImportant = (id: string) => !!emails[id] && cardLabelIds(emails[id]).includes("IMPORTANT");
+  const trayImportant = trayIds.filter(isImportant);
+  const trayShown = trayOpen ? trayIds : trayImportant;
+  const row = (id: string, i: number, tag: string | undefined, more: RowAction[] = [], flag?: string) => {
     const e = emails[id];
     if (!e) return null;
     return (
@@ -79,6 +84,7 @@ export function TriageDock({
         card={e}
         hideLabelId={hideLabelId}
         tag={tag}
+        flag={flag}
         onOpen={onOpen}
         actions={[...triageActions(triage, e, tag, sidebar), ...more]}
       />
@@ -142,24 +148,31 @@ export function TriageDock({
               >
                 <span className="text-xs text-muted">
                   {trayIds.length}
+                  {trayImportant.length > 0 && ` · ${trayImportant.length} important`}
                   {trayUnread > 0 && ` · ${trayUnread} unread`}
                 </span>
               </FoldHeader>
               {trayOpen && (
-                <>
-                  <p className="px-4 pb-1 text-xs text-muted">
-                    &ldquo;Always show&rdquo; moves a sender up with your main mail; &ldquo;Ignore&rdquo; drops them from the Inbox. Both are undone
-                    in Settings.
-                  </p>
-                  <ul className="space-y-1.5 px-4 pb-2 max-md:px-3">
-                    {trayIds.map((id, i) =>
-                      row(id, i, undefined, [
+                <p className="px-4 pb-1 text-xs text-muted">
+                  Starred mail and threads you&rsquo;ve replied in already show with your main mail. &ldquo;Always show&rdquo; moves a sender up
+                  too; &ldquo;Ignore&rdquo; drops them from the Inbox. Both are undone in Settings.
+                </p>
+              )}
+              {trayShown.length > 0 && (
+                <ul className="space-y-1.5 px-4 pb-2 max-md:px-3">
+                  {trayShown.map((id, i) =>
+                    row(
+                      id,
+                      i,
+                      undefined,
+                      [
                         { label: "Always show sender", run: () => void onAllowSender(id), tone: "add" },
                         { label: "Ignore sender", run: () => void onIgnoreSender(id), tone: "warn" },
-                      ]),
-                    )}
-                  </ul>
-                </>
+                      ],
+                      isImportant(id) ? "Important" : undefined,
+                    ),
+                  )}
+                </ul>
               )}
             </div>
           )}
@@ -174,6 +187,7 @@ function DraggableRow({
   card,
   hideLabelId,
   tag,
+  flag,
   onOpen,
   actions,
 }: {
@@ -181,6 +195,7 @@ function DraggableRow({
   card: BoardEmail;
   hideLabelId?: string;
   tag?: string;
+  flag?: string;
   onOpen: (threadId: string) => void;
   actions: RowAction[];
 }) {
@@ -196,6 +211,7 @@ function DraggableRow({
       card={card}
       hideLabelId={hideLabelId}
       tag={tag}
+      flag={flag}
       plain={isPlainEmail(card)}
       when={card.date}
       onOpen={onOpen}

@@ -662,19 +662,27 @@ export function LabelBoard({
   );
   // Gmail's Updates, Promotions, Social and Forums mail folds into a tray under
   // the Inbox, unless it's already been dealt with (a status, Done, filed, a
-  // label of yours) or its sender is allowed.
+  // label of yours) or its sender is allowed. Starred mail, and threads the user
+  // has replied in, are real conversations whatever Gmail's tab says: they stay up.
   const inTray = useCallback(
     (t: string) => {
       const e = emails[t];
       if (!isInbox || !e || e.local || e.done || e.hidden || hasOwnLabel(e)) return false;
       if (lanes.some((l) => l.threadIds.includes(t))) return false;
       if (allowed.has(senderAddress(e.from))) return false;
-      return cardLabelIds(e).some((id) => OTHER_TABS.includes(id));
+      const ids = cardLabelIds(e);
+      if (ids.includes("STARRED") || ids.includes("SENT")) return false;
+      return ids.some((id) => OTHER_TABS.includes(id));
     },
     [isInbox, emails, lanes, allowed],
   );
   const inboxMain = useMemo(() => shownInbox.filter((t) => !inTray(t)), [shownInbox, inTray]);
-  const inboxTray = useMemo(() => shownInbox.filter(inTray), [shownInbox, inTray]);
+  // What Gmail marked Important comes first in the tray.
+  const inboxTray = useMemo(() => {
+    const tray = shownInbox.filter(inTray);
+    const important = (t: string) => cardLabelIds(emails[t]).includes("IMPORTANT");
+    return [...tray.filter(important), ...tray.filter((t) => !important(t))];
+  }, [shownInbox, inTray, emails]);
   const allowFrom = async (threadId: string) => {
     const e = emails[threadId];
     if (!e) return;
