@@ -674,32 +674,34 @@ export function LabelBoard({
   );
   // Gmail's Updates, Promotions, Social and Forums mail folds into a tray under
   // the Inbox, unless it's already been dealt with (a status, Done, filed, a
-  // label of yours) or its sender is allowed. Starred mail, and threads the user
-  // has replied in, are real conversations whatever Gmail's tab says: they stay up.
+  // label of yours) or its sender is allowed. Starred mail, threads the user has
+  // replied in, and mail from a known sender (one they've worked on mail from)
+  // matter whatever Gmail's tab says: they stay up with the main mail.
+  const isKnown = useCallback((e: BoardEmail) => known.has(senderKey(e.from) ?? ""), [known]);
   const inTray = useCallback(
     (t: string) => {
       const e = emails[t];
       if (!isInbox || !e || e.local || e.done || e.hidden || hasOwnLabel(e)) return false;
       if (lanes.some((l) => l.threadIds.includes(t))) return false;
-      if (allowed.has(senderAddress(e.from))) return false;
+      if (allowed.has(senderAddress(e.from)) || isKnown(e)) return false;
       const ids = cardLabelIds(e);
       if (ids.includes("STARRED") || ids.includes("SENT")) return false;
       return ids.some((id) => OTHER_TABS.includes(id));
     },
-    [isInbox, emails, lanes, allowed],
+    [isInbox, emails, lanes, allowed, isKnown],
   );
   const inboxMain = useMemo(() => shownInbox.filter((t) => !inTray(t)), [shownInbox, inTray]);
-  // Why mail in the tray may matter: Gmail marked it Important, or it's from a
-  // sender the user has worked on mail from before. Those come first.
+  // A badge saying why a row is where it is: in the tray, Gmail's Important (those
+  // come first); moved up out of Gmail's other tabs, "Known sender".
   const trayFlag = useCallback(
     (t: string) => {
       const e = emails[t];
       if (!e) return undefined;
-      if (cardLabelIds(e).includes("IMPORTANT")) return "Important";
-      const k = senderKey(e.from);
-      return k && known.has(k) ? "Known sender" : undefined;
+      const ids = cardLabelIds(e);
+      if (inTray(t)) return ids.includes("IMPORTANT") ? "Important" : undefined;
+      return isInbox && isKnown(e) && ids.some((id) => OTHER_TABS.includes(id)) ? "Known sender" : undefined;
     },
-    [emails, known],
+    [emails, inTray, isInbox, isKnown],
   );
   const inboxTray = useMemo(() => {
     const tray = shownInbox.filter(inTray);
