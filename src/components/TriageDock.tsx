@@ -16,6 +16,8 @@ export const DOCK_ID = `lane:${UNSORTED}`;
 const TRAY_KEY = "mte.trayOpen";
 // The badge on mail from a sender chosen with "Always show sender".
 export const ALWAYS_SHOWN = "★ Always shown";
+// The badge on Updates/Promotions mail Gmail marked Important: noticed, but not yet wanted or not.
+export const INTERESTING = "Interesting?";
 // Rows stay where they are while one is dragged out (the list is by date).
 const noShift = () => null;
 
@@ -54,7 +56,7 @@ export function TriageDock({
 }: {
   ids: string[]; // not in a status, Done or filed
   trayIds: string[]; // the Inbox's Updates/Promotions/Social/Forums mail, folded away
-  flagOf: (threadId: string) => string | undefined; // a badge for why a row is where it is ("Important", "Known sender")
+  flagOf: (threadId: string) => string | undefined; // a badge for why a row is where it is ("Interesting?", "Known sender")
   emails: Record<string, BoardEmail>;
   isInbox: boolean;
   hideLabelId?: string;
@@ -139,7 +141,7 @@ export function TriageDock({
             <ul className="space-y-1.5 px-4 pb-2 max-md:px-3">
               {/* Moved up from the tray only because Gmail marked it Important: the tray's sender buttons come with it,
                   until the sender is chosen (always shown: starred, buttons gone; ignored: gone). */}
-              {ids.map((id, i) => row(id, i, tagOf(id), flagOf(id) === "Important" ? senderActions(id) : [], flagOf(id)))}
+              {ids.map((id, i) => row(id, i, tagOf(id), flagOf(id) === INTERESTING ? senderActions(id) : [], flagOf(id)))}
             </ul>
           )}
           {/* Gmail's Updates, Promotions, Social and Forums mail: skimmed here without burying real mail. */}

@@ -67,7 +67,7 @@ import { CalendarBoard } from "./CalendarBoard";
 import { NewCardForm } from "./NewCard";
 import { ListView } from "./ListView";
 import { burstAtCard, Bursts, Visitor } from "./Celebrate";
-import { ALWAYS_SHOWN, DOCK_ID, TriageDock } from "./TriageDock";
+import { ALWAYS_SHOWN, DOCK_ID, INTERESTING, TriageDock } from "./TriageDock";
 import { setTriageCount, unfoldTriage, useRightOpen } from "@/lib/panels";
 import { SidePanel } from "./SidePanel";
 import { useMedia } from "@/lib/stored";
@@ -693,7 +693,7 @@ export function LabelBoard({
   );
   const inboxMain = useMemo(() => shownInbox.filter((t) => !inTray(t)), [shownInbox, inTray]);
   // A badge on mail moved up out of Gmail's other tabs, saying why: "Known
-  // sender", or Gmail's "Important". A sender chosen with "Always show sender"
+  // sender", or "Interesting?" (Gmail marked it Important). A sender chosen with "Always show sender"
   // is starred on all their mail in triage.
   const trayFlag = useCallback(
     (t: string) => {
@@ -703,7 +703,7 @@ export function LabelBoard({
       const ids = cardLabelIds(e);
       if (!ids.some((id) => OTHER_TABS.includes(id))) return undefined;
       if (isKnown(e)) return "Known sender";
-      return ids.includes("IMPORTANT") ? "Important" : undefined;
+      return ids.includes("IMPORTANT") ? INTERESTING : undefined;
     },
     [emails, inTray, isInbox, isKnown, allowed],
   );

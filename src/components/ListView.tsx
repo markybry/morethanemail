@@ -312,7 +312,7 @@ export function Row({
   card: BoardEmail;
   hideLabelId?: string;
   tag?: string;
-  flag?: string; // a highlight, such as "Important", that changes nothing else about the row
+  flag?: string; // a highlight, such as "Interesting?", that changes nothing else about the row
   plain?: boolean; // just an email, nothing added
   when: string;
   onOpen: (threadId: string) => void;
