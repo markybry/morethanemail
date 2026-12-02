@@ -23,6 +23,7 @@ import { CSS, getEventCoordinates } from "@dnd-kit/utilities";
 import {
   addThreadToCard,
   allowSender,
+  rememberSenders,
   archiveDoneCards,
   ignoreSenders,
   applyLaneTemplate,
@@ -57,6 +58,7 @@ import type { BoardEmail, LaneCustom, LaneDTO, LaneTemplateDTO, ThreadSnapshot, 
 import { CardFace, CardBoardContext, type CardAge, type DropLine } from "./CardFace";
 import { EmailPanel, UNSORTED, type CardChoice } from "./EmailPanel";
 import { byCardDate, cardLabelIds, hasOwnLabel, senderAddress } from "@/lib/cards";
+import { senderKey } from "@/lib/senders";
 import { useMail } from "./MailContext";
 import { ConfirmButton, InlineEdit } from "./ui";
 import { ResizeHandle, useStoredWidth, widthVar } from "./Resizable";
@@ -152,6 +154,8 @@ export function LabelBoard({
   triageFrom: initialTriageFrom,
   ignoredSenders: initialIgnored,
   allowedSenders: initialAllowed,
+  knownSenders: initialKnown,
+  forgottenSenders,
 }: {
   workspace: WorkspaceDTO;
   initialEmails: Record<string, BoardEmail>;
@@ -160,6 +164,8 @@ export function LabelBoard({
   triageFrom: string | null;
   ignoredSenders: string[];
   allowedSenders: string[];
+  knownSenders: string[];
+  forgottenSenders: string[];
 }) {
   const { reloadLabels, labelNames, labels, noteLabelUsed } = useMail();
   const { theme: look } = useTheme();
@@ -289,6 +295,12 @@ export function LabelBoard({
   useEffect(() => setAllowedList(initialAllowed), [initialAllowed]);
   const ignored = useMemo(() => new Set(ignoredList), [ignoredList]);
   const allowed = useMemo(() => new Set(allowedList), [allowedList]);
+  // Senders the user has worked on mail from (listed in Settings): their mail in the tray is flagged.
+  const [knownList, setKnownList] = useState(initialKnown);
+  useEffect(() => setKnownList(initialKnown), [initialKnown]);
+  const known = useMemo(() => new Set(knownList), [knownList]);
+  const forgotten = useMemo(() => new Set(forgottenSenders), [forgottenSenders]);
+  const asked = useRef(new Set<string>()); // sent to be remembered this visit, so each is asked once
   // A finished status that just took a card: it says so for a moment.
   const [justDone, setJustDone] = useState<string | null>(null);
   useEffect(() => {
@@ -677,12 +689,38 @@ export function LabelBoard({
     [isInbox, emails, lanes, allowed],
   );
   const inboxMain = useMemo(() => shownInbox.filter((t) => !inTray(t)), [shownInbox, inTray]);
-  // What Gmail marked Important comes first in the tray.
+  // Why mail in the tray may matter: Gmail marked it Important, or it's from a
+  // sender the user has worked on mail from before. Those come first.
+  const trayFlag = useCallback(
+    (t: string) => {
+      const e = emails[t];
+      if (!e) return undefined;
+      if (cardLabelIds(e).includes("IMPORTANT")) return "Important";
+      const k = senderKey(e.from);
+      return k && known.has(k) ? "Known sender" : undefined;
+    },
+    [emails, known],
+  );
   const inboxTray = useMemo(() => {
     const tray = shownInbox.filter(inTray);
-    const important = (t: string) => cardLabelIds(emails[t]).includes("IMPORTANT");
-    return [...tray.filter(important), ...tray.filter((t) => !important(t))];
-  }, [shownInbox, inTray, emails]);
+    return [...tray.filter((t) => trayFlag(t)), ...tray.filter((t) => !trayFlag(t))];
+  }, [shownInbox, inTray, trayFlag]);
+  // Learn senders from what the user does with mail: put it in a status, filed it
+  // or gave it a label (here or in Gmail). The server leaves out their own address.
+  useEffect(() => {
+    const inLane = new Set(lanes.flatMap((l) => l.threadIds));
+    const fresh = new Set<string>();
+    for (const e of Object.values(emails)) {
+      if (e.local || !(inLane.has(e.threadId) || e.done || e.hidden || hasOwnLabel(e))) continue;
+      for (const from of [e.from, ...e.threads.map((t) => t.from)]) {
+        const k = senderKey(from);
+        if (k && !known.has(k) && !forgotten.has(k) && !asked.current.has(k)) fresh.add(k);
+      }
+    }
+    if (!fresh.size) return;
+    fresh.forEach((k) => asked.current.add(k));
+    rememberSenders([...fresh]).then(setKnownList, () => fresh.forEach((k) => asked.current.delete(k)));
+  }, [emails, lanes, known, forgotten]);
   const allowFrom = async (threadId: string) => {
     const e = emails[threadId];
     if (!e) return;
@@ -1782,6 +1820,7 @@ export function LabelBoard({
           <TriageDock
             ids={triageIds}
             trayIds={inboxTray}
+            flagOf={trayFlag}
             emails={emails}
             isInbox={isInbox}
             hideLabelId={isInbox ? undefined : sourceLabelId}

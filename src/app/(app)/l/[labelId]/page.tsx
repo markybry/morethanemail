@@ -41,6 +41,8 @@ export default async function LabelPage({
       triageFrom={user.triageFrom?.toISOString() ?? null}
       ignoredSenders={user.ignoredSenders}
       allowedSenders={user.allowedSenders}
+      knownSenders={user.knownSenders}
+      forgottenSenders={user.forgottenSenders}
     />
   );
 }

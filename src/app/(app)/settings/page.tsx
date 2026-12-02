@@ -15,6 +15,7 @@ export default async function SettingsPage() {
           user={{ name: user.name ?? user.email, email: user.email, isDemo: user.isDemo }}
           ignoredSenders={user.ignoredSenders}
           allowedSenders={user.allowedSenders}
+          knownSenders={user.knownSenders}
         />
       </div>
     </div>

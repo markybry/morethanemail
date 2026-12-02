@@ -9,7 +9,6 @@ import { useBottomOpen, useLeftOpen } from "@/lib/panels";
 import { FoldHeader } from "./PanelToggle";
 import { isPlainEmail, Row, type RowAction } from "./ListView";
 import { heightVar, ResizeHandle, useStoredWidth } from "./Resizable";
-import { cardLabelIds } from "@/lib/cards";
 
 // Droppable id of the dock; the board reads it as "lane:" + the unsorted column.
 export const DOCK_ID = `lane:${UNSORTED}`;
@@ -37,6 +36,7 @@ function triageActions(t: Triage, e: BoardEmail, tag: string | undefined, sideba
 export function TriageDock({
   ids,
   trayIds,
+  flagOf,
   emails,
   isInbox,
   hideLabelId,
@@ -51,6 +51,7 @@ export function TriageDock({
 }: {
   ids: string[]; // not in a status, Done or filed
   trayIds: string[]; // the Inbox's Updates/Promotions/Social/Forums mail, folded away
+  flagOf: (threadId: string) => string | undefined; // why tray mail may matter ("Important", "Known sender"); those come first
   emails: Record<string, BoardEmail>;
   isInbox: boolean;
   hideLabelId?: string;
@@ -70,10 +71,9 @@ export function TriageDock({
   const height = useStoredWidth("mte.h.triage", 0, 96, 4000);
   const { setNodeRef, isOver } = useDroppable({ id: DOCK_ID });
   const trayUnread = trayIds.filter((id) => emails[id]?.unread).length;
-  // Gmail's own Important marker: those come first, and show even with the tray folded.
-  const isImportant = (id: string) => !!emails[id] && cardLabelIds(emails[id]).includes("IMPORTANT");
-  const trayImportant = trayIds.filter(isImportant);
-  const trayShown = trayOpen ? trayIds : trayImportant;
+  // Flagged tray mail shows even with the tray folded.
+  const trayFlagged = trayIds.filter((id) => flagOf(id));
+  const trayShown = trayOpen ? trayIds : trayFlagged;
   const row = (id: string, i: number, tag: string | undefined, more: RowAction[] = [], flag?: string) => {
     const e = emails[id];
     if (!e) return null;
@@ -148,14 +148,15 @@ export function TriageDock({
               >
                 <span className="text-xs text-muted">
                   {trayIds.length}
-                  {trayImportant.length > 0 && ` · ${trayImportant.length} important`}
+                  {trayFlagged.length > 0 && ` · ${trayFlagged.length} worth a look`}
                   {trayUnread > 0 && ` · ${trayUnread} unread`}
                 </span>
               </FoldHeader>
               {trayOpen && (
                 <p className="px-4 pb-1 text-xs text-muted">
-                  Starred mail and threads you&rsquo;ve replied in already show with your main mail. &ldquo;Always show&rdquo; moves a sender up
-                  too; &ldquo;Ignore&rdquo; drops them from the Inbox. Both are undone in Settings.
+                  Starred mail and threads you&rsquo;ve replied in show with your main mail. Mail Gmail marked Important, or from a sender
+                  you&rsquo;ve filed or worked on before, comes first. &ldquo;Always show&rdquo; moves a sender up; &ldquo;Ignore&rdquo; drops them
+                  from the Inbox. All are undone in Settings.
                 </p>
               )}
               {trayShown.length > 0 && (
@@ -169,7 +170,7 @@ export function TriageDock({
                         { label: "Always show sender", run: () => void onAllowSender(id), tone: "add" },
                         { label: "Ignore sender", run: () => void onIgnoreSender(id), tone: "warn" },
                       ],
-                      isImportant(id) ? "Important" : undefined,
+                      flagOf(id),
                     ),
                   )}
                 </ul>

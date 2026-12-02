@@ -2,18 +2,24 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { unallowSender, unignoreSender } from "@/app/actions";
+import { forgetSender, unallowSender, unignoreSender } from "@/app/actions";
 import { THEME_IDS, THEMES, type ThemeId } from "@/lib/themes";
 import { useMail } from "./MailContext";
 import { useTheme } from "./ThemeContext";
 
-type Props = { user: { name: string; email: string; isDemo: boolean }; ignoredSenders: string[]; allowedSenders: string[] };
+type Props = {
+  user: { name: string; email: string; isDemo: boolean };
+  ignoredSenders: string[];
+  allowedSenders: string[];
+  knownSenders: string[];
+};
 
-export function SettingsForm({ user, ignoredSenders, allowedSenders }: Props) {
+export function SettingsForm({ user, ignoredSenders, allowedSenders, knownSenders }: Props) {
   return (
     <div className="space-y-4">
       <Appearance />
       <Allowed initial={allowedSenders} />
+      <Known initial={knownSenders} />
       <Ignored initial={ignoredSenders} />
       <Pinned />
       <Card title="Account">
@@ -232,6 +238,43 @@ function Allowed({ initial }: { initial: string[] }) {
                 className="btn shrink-0"
               >
                 Back to tray
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
+  );
+}
+
+// Senders learned from mail the user has worked on, with a way to forget one.
+function Known({ initial }: { initial: string[] }) {
+  const [list, setList] = useState(initial);
+  const [busy, setBusy] = useState("");
+  const sorted = [...list].sort();
+  return (
+    <Card title="Known senders">
+      <p className="mb-2 text-xs text-muted">
+        Learned from mail you&rsquo;ve put in a status, filed or labelled. Their mail in the Updates &amp; promotions tray is marked
+        &ldquo;Known sender&rdquo; and comes first. A forgotten one isn&rsquo;t learned again.
+      </p>
+      {sorted.length === 0 ? (
+        <p className="text-sm text-muted">None yet. They&rsquo;re learned as you work through your mail.</p>
+      ) : (
+        <ul className="max-h-80 space-y-1.5 overflow-y-auto">
+          {sorted.map((k) => (
+            <li key={k} className="list-row flex items-center gap-2 px-3 py-1.5 text-sm">
+              <span className="min-w-0 flex-1 truncate text-bark">{k}</span>
+              <button
+                disabled={busy === k}
+                onClick={async () => {
+                  setBusy(k);
+                  setList(await forgetSender(k));
+                  setBusy("");
+                }}
+                className="btn shrink-0"
+              >
+                Forget
               </button>
             </li>
           ))}

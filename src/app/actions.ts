@@ -22,6 +22,7 @@ import {
 } from "@/lib/mail";
 import { requireUser } from "@/lib/session";
 import { isThemeId } from "@/lib/themes";
+import { senderKey } from "@/lib/senders";
 import type { BoardEmail, CalendarEvent, EventDTO, FiledCard, LaneCustom, LaneDTO, LinkUndo, LaneTemplateDTO, LinkDTO, NoteDTO, TaskDTO, TemplateLane, ThreadSnapshot } from "@/lib/types";
 import { parseTemplateLanes } from "@/lib/laneTemplates";
 import { isEmptyCustom, withDescendants } from "@/lib/lanes";
@@ -1267,6 +1268,31 @@ export async function allowSender(address: string): Promise<string[]> {
   const list = [...new Set([...user.allowedSenders, a])].slice(-500);
   await db.user.update({ where: { id: user.id }, data: { allowedSenders: list } });
   revalidateBoards();
+  return list;
+}
+
+// Senders learned from what the user does with their mail (a status, filed, a
+// label): their mail in the tray is flagged as likely to matter. Never the
+// user's own address or domain, nor one they told it to forget. Returns the list.
+export async function rememberSenders(keys: string[]): Promise<string[]> {
+  const user = await requireUser();
+  const own = senderKey(user.email);
+  const add = keys
+    .map(cleanAddress)
+    .filter((k) => k.includes(".") && k !== own && k !== user.email.toLowerCase() && !user.forgottenSenders.includes(k));
+  const list = [...new Set([...user.knownSenders, ...add])].slice(-1000);
+  if (list.length !== user.knownSenders.length) await db.user.update({ where: { id: user.id }, data: { knownSenders: list } });
+  return list;
+}
+
+export async function forgetSender(key: string): Promise<string[]> {
+  const user = await requireUser();
+  const k = cleanAddress(key);
+  const list = user.knownSenders.filter((x) => x !== k);
+  const forgotten = [...new Set([...user.forgottenSenders, k])].slice(-1000);
+  await db.user.update({ where: { id: user.id }, data: { knownSenders: list, forgottenSenders: forgotten } });
+  revalidateBoards();
+  revalidatePath("/settings");
   return list;
 }
 
