@@ -8,6 +8,7 @@ import { useStoredFlag } from "@/lib/stored";
 import { useBottomOpen, useLeftOpen } from "@/lib/panels";
 import { FoldHeader } from "./PanelToggle";
 import { isPlainEmail, Row, type RowAction } from "./ListView";
+import { heightVar, ResizeHandle, useStoredWidth } from "./Resizable";
 
 // Droppable id of the dock; the board reads it as "lane:" + the unsorted column.
 export const DOCK_ID = `lane:${UNSORTED}`;
@@ -64,6 +65,8 @@ export function TriageDock({
   const [open, toggle] = useBottomOpen();
   const [sidebar] = useLeftOpen();
   const [trayOpen, toggleTray] = useStoredFlag(TRAY_KEY, false);
+  // 0: as tall as its mail, up to 42%, until dragged to a height (desktop only).
+  const height = useStoredWidth("mte.h.triage", 0, 96, 4000);
   const { setNodeRef, isOver } = useDroppable({ id: DOCK_ID });
   const trayUnread = trayIds.filter((id) => emails[id]?.unread).length;
   const row = (id: string, i: number, tag: string | undefined, more: RowAction[] = []) => {
@@ -86,10 +89,19 @@ export function TriageDock({
       ref={setNodeRef}
       id="col-inbox"
       aria-label="To triage"
-      className={`paper z-10 flex max-h-[42%] shrink-0 flex-col border-t-2 shadow-[0_-6px_16px_-10px_rgb(0_0_0/0.35)] transition-colors ${
-        isOver ? "border-terracotta" : "border-line-strong"
-      }`}
+      style={height.width ? heightVar(height.width) : undefined}
+      className={`paper relative z-10 flex shrink-0 flex-col border-t-2 shadow-[0_-6px_16px_-10px_rgb(0_0_0/0.35)] transition-colors ${
+        height.width ? "max-h-[42%] md:h-[var(--h)] md:max-h-[calc(100%-6rem)]" : "max-h-[42%]"
+      } ${isOver ? "border-terracotta" : "border-line-strong"}`}
     >
+      <ResizeHandle
+        edge="top"
+        width={height.width}
+        onResize={height.setWidth}
+        onDone={height.save}
+        onReset={height.reset}
+        label="Resize triage"
+      />
       {ids.length > 0 && (
         <div className="flex shrink-0 flex-wrap items-center gap-2 px-4 py-1.5">
           <FoldHeader title={isInbox ? "Inbox to triage" : "To triage"} open={open} onToggle={toggle} className="md:hidden" />

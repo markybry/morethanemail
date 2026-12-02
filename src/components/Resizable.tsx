@@ -28,7 +28,8 @@ export function useStoredWidth(key: string, initial: number, min: number, max: n
 }
 
 // A thin drag handle on the edge of a panel. `edge` is the side it sits on:
-// a handle on the left edge grows the panel when dragged left.
+// a handle on the left edge grows the panel when dragged left, one on the top
+// edge grows it when dragged up (then `width` is the panel's height).
 export function ResizeHandle({
   width,
   onResize,
@@ -41,15 +42,17 @@ export function ResizeHandle({
   onResize: (w: number) => void;
   onDone: (w: number) => void;
   onReset: () => void;
-  edge?: "left" | "right";
+  edge?: "left" | "right" | "top";
   label: string;
 }) {
   const drag = useRef<{ startX: number; startWidth: number; last: number } | null>(null);
+  const tall = edge === "top";
+  const at = (e: React.PointerEvent) => (tall ? e.clientY : e.clientX);
 
   const onPointerMove = (e: React.PointerEvent) => {
     const d = drag.current;
     if (!d) return;
-    const delta = e.clientX - d.startX;
+    const delta = at(e) - d.startX;
     d.last = d.startWidth + (edge === "right" ? delta : -delta);
     onResize(d.last);
   };
@@ -67,7 +70,7 @@ export function ResizeHandle({
   return (
     <div
       role="separator"
-      aria-orientation="vertical"
+      aria-orientation={tall ? "horizontal" : "vertical"}
       aria-label={label}
       title={`${label} · drag to resize, double-click to reset`}
       onPointerDown={(e) => {
@@ -75,18 +78,24 @@ export function ResizeHandle({
         e.stopPropagation(); // don't start a card drag
         e.currentTarget.setPointerCapture(e.pointerId);
         // No width of its own (0: fitted to the space): start from what it is now.
-        const now = width || e.currentTarget.parentElement?.offsetWidth || 0;
-        drag.current = { startX: e.clientX, startWidth: now, last: now };
+        const box = e.currentTarget.parentElement;
+        // A height can be capped by the screen, so start from what's showing.
+        const now = (tall ? box?.offsetHeight : width || box?.offsetWidth) || 0;
+        drag.current = { startX: at(e), startWidth: now, last: now };
         document.body.style.userSelect = "none";
-        document.body.style.cursor = "col-resize";
+        document.body.style.cursor = tall ? "row-resize" : "col-resize";
       }}
       onPointerMove={onPointerMove}
       onPointerUp={end}
       onPointerCancel={end}
       onDoubleClick={onReset}
-      className={`group absolute top-0 z-20 h-full w-2 cursor-col-resize max-md:hidden ${edge === "right" ? "-right-1" : "-left-1"}`}
+      className={`group absolute z-20 max-md:hidden ${
+        tall ? "-top-1 left-0 flex h-2 w-full cursor-row-resize items-center" : `top-0 h-full w-2 cursor-col-resize ${edge === "right" ? "-right-1" : "-left-1"}`
+      }`}
     >
-      <div className="mx-auto h-full w-0.5 bg-transparent transition-colors group-hover:bg-terracotta group-active:bg-accent-soft0" />
+      <div
+        className={`bg-transparent transition-colors group-hover:bg-terracotta group-active:bg-accent-soft0 ${tall ? "h-0.5 w-full" : "mx-auto h-full w-0.5"}`}
+      />
     </div>
   );
 }
@@ -94,3 +103,4 @@ export function ResizeHandle({
 // Pass a stored width to CSS as --w, so a class can use it on larger screens
 // only (md:w-[var(--w)]) while phones get a full-width layout.
 export const widthVar = (px: number) => ({ "--w": `${px}px` }) as React.CSSProperties;
+export const heightVar = (px: number) => ({ "--h": `${px}px` }) as React.CSSProperties;
