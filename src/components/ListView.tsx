@@ -250,7 +250,7 @@ function AllMail({
                 i={i}
                 card={e}
                 hideLabelId={hideLabelId}
-                tag={statusOf(e.threadId) ?? (e.done ? (e.doneLaneId && doneStatus.get(e.doneLaneId)) || "Done" : undefined)}
+                tag={statusOf(e.threadId) ?? (e.done ? (e.doneLaneId && doneStatus.get(e.doneLaneId)) || "Done" : e.hidden ? "Filed" : undefined)}
                 plain={isPlainEmail(e)}
                 when={e.date}
                 onOpen={onOpen}
