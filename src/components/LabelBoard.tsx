@@ -309,8 +309,6 @@ export function LabelBoard({
   // New emails you sent (conversations you started, not in the inbox): the Inbox
   // column shows them too, so they can go on the board like incoming mail.
   const [sentIds, setSentIds] = useState<string[]>([]);
-  // Triage's date filter: only mail from this day on (yyyy-mm-dd). Not set to start with.
-  const [triageSince, setTriageSince] = useState("");
   const [prefsReady, setPrefsReady] = useState(false);
   const [view, setView] = useState<BoardView>("lanes");
   // Senders ignored earlier (listed in Settings) stay out of the Inbox column.
@@ -824,9 +822,6 @@ export function LabelBoard({
     () => (triageInbox ? inboxMain : shownUnsorted).filter((t) => !placed.has(t) && !emails[t]?.done),
     [triageInbox, inboxMain, shownUnsorted, placed, emails],
   );
-  // What the date filter lets through: mail whose newest message is from that day on.
-  const sinceIso = triageSince ? new Date(`${triageSince}T00:00:00`).toISOString() : "";
-  const fromSince = (t: string) => !sinceIso || (!!emails[t] && cardDate(emails[t]) >= sinceIso);
   // ----- cards moving by themselves -----
   // The user replied last: the card waits for the other side, in Waiting (from
   // triage, or a status of their own like To do). Not if they put it where it is
@@ -1772,8 +1767,8 @@ export function LabelBoard({
   // Triage, first in the side panel on the lanes.
   const triageList = showDock ? (
     <TriageDock
-      ids={triageIds.filter(fromSince)}
-      trayIds={inboxTray.filter(fromSince)}
+      ids={triageIds}
+      trayIds={inboxTray}
       flagOf={trayFlag}
       emails={emails}
       isInbox={isInbox}
@@ -1785,8 +1780,6 @@ export function LabelBoard({
         trash: (id) => void trash(id),
       }}
       tagOf={tagOf}
-      since={triageSince}
-      onSince={setTriageSince}
       onOpen={openAny}
       onGmail={openGmail}
       onAllowSender={allowFrom}

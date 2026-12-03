@@ -47,8 +47,6 @@ export function TriageDock({
   source,
   triage,
   tagOf,
-  since,
-  onSince,
   onOpen,
   onGmail,
   onAllowSender,
@@ -65,8 +63,6 @@ export function TriageDock({
   source?: { label: string; inbox: boolean; onToggle: () => void };
   triage: Triage;
   tagOf: (threadId: string) => string | undefined;
-  since: string; // the date filter: yyyy-mm-dd, "" for none
-  onSince: (day: string) => void;
   onOpen: (threadId: string) => void;
   onGmail: (threadId: string) => void; // a double-click on a row
   onAllowSender: (threadId: string) => Promise<void>; // that sender skips the tray from now on
@@ -105,7 +101,7 @@ export function TriageDock({
       aria-label="To triage"
       className={`border-2 transition-colors ${isOver ? "border-terracotta bg-accent-soft/40" : "border-transparent"}`}
     >
-      {(ids.length > 0 || trayIds.length > 0 || source || since) && (
+      {(ids.length > 0 || trayIds.length > 0 || source) && (
         <div
           className="flex flex-wrap items-center gap-2 px-3 py-1.5"
           title={`Drag mail into a status, hold it over a card to link them${sidebar ? ", or drop it on a label in the sidebar to file it" : ""}`}
@@ -117,13 +113,12 @@ export function TriageDock({
             </span>
           </FoldHeader>
           {source && <SourceSwitch {...source} />}
-          {open && <SinceFilter since={since} onSince={onSince} />}
         </div>
       )}
       {/* The last one being dragged out: the dock waits for the drop before it goes. */}
       {(open || !source) && ids.length === 0 && trayIds.length === 0 && (
         <p className="px-3 py-1.5 text-sm text-muted">
-          {holding || !source ? "Drop here to leave it in triage." : since ? "Nothing to triage from that day on." : source.inbox ? "Nothing in the Inbox to triage." : `Nothing in ${source.label} to triage.`}
+          {holding || !source ? "Drop here to leave it in triage." : source.inbox ? "Nothing in the Inbox to triage." : `Nothing in ${source.label} to triage.`}
         </p>
       )}
       <SortableContext items={[...ids, ...trayIds].map((t) => `t:${t}`)} strategy={noShift}>
@@ -199,30 +194,6 @@ function SourceSwitch({ label, inbox, onToggle }: { label: string; inbox: boolea
         </button>
       ))}
     </div>
-  );
-}
-
-// Triage's date filter: only mail from a day on. Not set to start with; ✕ clears it.
-function SinceFilter({ since, onSince }: { since: string; onSince: (day: string) => void }) {
-  return (
-    <span className={`inline-flex shrink-0 items-center gap-1 rounded-lg border px-1.5 text-xs font-semibold ${since ? "border-terracotta bg-accent-soft text-accent-ink" : "border-line-strong bg-oat text-bark"}`}>
-      <label className="flex items-center gap-1">
-        From
-        <input
-          type="date"
-          value={since}
-          max={new Date().toLocaleDateString("en-CA")}
-          onChange={(e) => onSince(e.target.value)}
-          className="bg-transparent py-0.5 text-xs outline-none"
-          aria-label="Only mail from this day on"
-        />
-      </label>
-      {since && (
-        <button onClick={() => onSince("")} className="px-0.5 text-sm leading-none hover:text-terracotta" aria-label="Clear the date filter" title="Show all dates">
-          ✕
-        </button>
-      )}
-    </span>
   );
 }
 
