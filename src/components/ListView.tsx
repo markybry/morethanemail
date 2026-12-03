@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useDraggable } from "@dnd-kit/core";
 import { fetchFiled, fetchLabelEmails } from "@/app/actions";
 import type { BoardEmail, FiledCard } from "@/lib/types";
 import { cardLabelIds, gmailLinkOf, hasOwnLabel, latestThread, openInGmail } from "@/lib/cards";
@@ -243,8 +244,9 @@ function AllMail({
           .sort(SORTS[sort].compare)
           .map((e, i) => {
             return (
-              <Row
+              <DragRow
                 key={e.threadId}
+                canDrag={!statusOf(e.threadId) && !e.partOf}
                 i={i}
                 card={e}
                 hideLabelId={hideLabelId}
@@ -270,6 +272,13 @@ function AllMail({
       )}
     </div>
   );
+}
+
+// Not in a status (filed, or Done and archived): it can be dragged onto the
+// Lanes tab, which opens the lanes under it to drop it into a status.
+function DragRow({ canDrag, ...p }: React.ComponentProps<typeof Row> & { canDrag: boolean }) {
+  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: `t:${p.card.threadId}`, disabled: !canDrag });
+  return <Row {...p} dragProps={canDrag ? { ref: setNodeRef, ...attributes, ...listeners } : undefined} dragging={isDragging} />;
 }
 
 function List({ loading, empty, children }: { loading: boolean; empty: string; children: React.ReactNode[] }) {
@@ -333,10 +342,12 @@ export function Row({
       // Laid out by its own width, not the screen's: in the side panel it's narrow even on a desktop.
       className={`list-row group animate-rise @container cursor-pointer px-3 py-2 ${dragProps ? "touch-manipulation select-none" : ""} ${dragging ? "opacity-30" : ""}`}
       style={{ animationDelay: `${Math.min(i, 15) * 25}ms` }}
-      onClick={() => onOpen(card.threadId)}
+      // A quick read: a click anywhere on it (its title too) unfolds the email
+      // under it, and folds it again. A ticket with no email opens as a card.
+      onClick={() => (canRead ? setReading((v) => !v) : onOpen(card.threadId))}
       // Most of the work is done in Gmail: a double-click goes straight there.
       onDoubleClick={gmail ? toGmail : undefined}
-      title={gmail ? "Click to open, double-click to open in Gmail" : undefined}
+      title={canRead ? `Click to ${reading ? "fold" : "read"} it here${gmail ? ", double-click to open in Gmail" : ""}` : undefined}
     >
       {/* Wide (the Inbox view): what it is, then the first lines beside it. Narrow (triage): one under the other. */}
       <div className="relative flex flex-col gap-1 @xl:flex-row @xl:items-center @xl:gap-4">
@@ -373,15 +384,14 @@ export function Row({
         {/* Middle: the first lines of the email (or the card's summary). Clicking them opens the email here. */}
         <div
           className="min-w-0 flex-1 md:pr-16 @xl:border-l @xl:border-line @xl:pl-4"
-          title={canRead ? (reading ? "Close the email" : "Read the whole email here") : undefined}
-          onClick={(e) => {
-            if (!canRead) return;
-            e.stopPropagation();
-            setReading((v) => !v);
-          }}
         >
           {card.summary.trim() && <p className="line-clamp-1 text-xs font-semibold text-ink">{card.summary.trim()}</p>}
-          {!reading && (
+          {reading ? (
+            // Open below: this line folds it again.
+            <p className="text-sm leading-snug text-muted">
+              <Chevron open down /> Reading below. Click to fold it.
+            </p>
+          ) : (
             <p className={`${card.summary.trim() ? "line-clamp-1" : "line-clamp-2"} text-sm leading-snug text-bark`}>{preview || "No preview."}</p>
           )}
         </div>

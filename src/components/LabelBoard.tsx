@@ -114,6 +114,8 @@ const fitWidth = (count: number) => {
 };
 const T = "t:"; // draggable email ids
 const LANE = "lane:"; // droppable column ids; "lane:<id>#<row>" for one row of a column
+const VIEW_DROP = "view:lanes"; // the Lanes tab, as somewhere to drag a row from the Inbox view
+const LANES_TAB_HOLD_MS = 350; // held over it this long, the lanes open under the card
 const SEC = "sec:"; // droppable section ids (a status sitting in a column); "sec:<id>#<row>" within a row
 const fromId = (id: string) => id.slice(T.length);
 const FILE = "file:"; // what the pointer is over on the sidebar, while filing by drag
@@ -603,6 +605,14 @@ export function LabelBoard({
   const [activeId, setActiveId] = useState<string | null>(null);
   const [overLane, setOverLane] = useState<string | null>(null);
   const [fromDock, setFromDock] = useState(false); // dragging a card out of triage
+  const [listDrag, setListDrag] = useState(false); // dragging a row out of the Inbox view
+  const tabTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const holdTab = (on: boolean) => {
+    if (!on) {
+      if (tabTimer.current) clearTimeout(tabTimer.current);
+      tabTimer.current = null;
+    } else if (!tabTimer.current) tabTimer.current = setTimeout(() => changeView("lanes"), LANES_TAB_HOLD_MS);
+  };
   const [linkOver, setLinkOver] = useState<string | null>(null); // let go now and it's linked into this card
   const [dropLine, setDropLine] = useState<DropLine>(null); // let go now and it's placed here
   const armed = useRef<string | null>(null); // the same, for the drop
@@ -849,6 +859,9 @@ export function LabelBoard({
     const side = p && document.querySelector("[data-side-panel]")?.getBoundingClientRect();
     if (p && side && p.x >= side.left && p.x <= side.right && p.y >= side.top && p.y <= side.bottom)
       return hits.filter((h) => h.id === DOCK_ID);
+    // Over the Lanes tab: held there, the lanes open.
+    const tab = hits.filter((h) => String(h.id).startsWith(VIEW_DROP));
+    if (tab.length) return listDrag ? tab : [];
     // Over the dock: never a card scrolled out of sight behind it.
     const dock = hits.filter((h) => h.id === DOCK_ID);
     if (dock.length) return dock;
@@ -955,6 +968,7 @@ export function LabelBoard({
     setActiveId(id);
     const from = lanes.find((l) => l.threadIds.includes(id))?.id ?? UNSORTED;
     setFromDock(from === UNSORTED);
+    setListDrag(view === "emails");
     setFileDrop({ dragging: true });
     snapshot.current = { lanes, unsorted, from };
   }
@@ -986,6 +1000,7 @@ export function LabelBoard({
 
   // Nothing moves until it's let go: this only shows where it would go.
   function onDragOver({ over, collisions }: DragOverEvent) {
+    holdTab(listDrag && String(over?.id ?? "").startsWith(VIEW_DROP) && view !== "lanes");
     const spot = spotOf(collisions);
     armLink(spot?.kind === LINK ? spot.id : null);
     setDropLine(spot && spot.kind !== LINK ? { id: spot.id, after: spot.kind === AFTER } : null);
@@ -1003,9 +1018,20 @@ export function LabelBoard({
     setActiveId(null);
     setOverLane(null);
     setFromDock(false);
+    setListDrag(false);
+    holdTab(false);
     setFileDrop({ dragging: false, over: null });
     setOverSide(false);
     const id = fromId(String(active.id));
+    // Let go on the Lanes tab itself: into the first status, and the lanes open.
+    if (listDrag && String(over?.id ?? "").startsWith(VIEW_DROP)) {
+      if (snap) apply(snap);
+      changeView("lanes");
+      armLink(null);
+      setDropLine(null);
+      if (shownLanes[0] && snap?.from !== shownLanes[0].id) await place(id, shownLanes[0].id);
+      return;
+    }
     const spot = spotOf(collisions);
     const linking = spot?.kind === LINK && armed.current === spot.id;
     armLink(null);
@@ -1712,6 +1738,8 @@ export function LabelBoard({
         setActiveId(null);
         setOverLane(null);
         setFromDock(false);
+        setListDrag(false);
+        holdTab(false);
         setFileDrop({ dragging: false, over: null });
         setOverSide(false);
       }}
@@ -1737,10 +1765,12 @@ export function LabelBoard({
         <div className="flex items-center gap-2 px-4 pt-3 max-md:hidden">
           <ViewSwitch view={view} onView={changeView} />
         </div>
-        {view === "emails" ? (
+        {/* Kept (out of sight) while a row dragged from it is carried over to the lanes. */}
+        {(view === "emails" || listDrag) && (
           <section
             id="col-emails"
-            className="animate-fade-in board-bg flex min-h-0 min-w-0 flex-1 p-4 md:bg-transparent! md:bg-none! md:shadow-none! max-md:w-[calc(100vw-1.5rem)] max-md:flex-none max-md:shrink-0 max-md:snap-start max-md:p-3"
+            aria-hidden={view !== "emails" || undefined}
+            className={view === "emails" ? "animate-fade-in board-bg flex min-h-0 min-w-0 flex-1 p-4 md:bg-transparent! md:bg-none! md:shadow-none! max-md:w-[calc(100vw-1.5rem)] max-md:flex-none max-md:shrink-0 max-md:snap-start max-md:p-3" : "pointer-events-none fixed top-0 left-0 h-px w-px overflow-hidden opacity-0"}
           >
             <ListView
               labelId={sourceLabelId}
@@ -1763,7 +1793,8 @@ export function LabelBoard({
               }}
             />
           </section>
-        ) : view === "calendar" ? (
+        )}
+        {view === "emails" ? null : view === "calendar" ? (
           <section
             id="col-calendar"
             className="animate-fade-in board-bg flex min-h-0 min-w-0 flex-1 p-4 md:bg-transparent! md:bg-none! md:shadow-none! max-md:w-[calc(100vw-1.5rem)] max-md:flex-none max-md:shrink-0 max-md:snap-start max-md:overflow-y-auto max-md:p-3"
@@ -2515,15 +2546,23 @@ function LaneTemplates({
 // Lanes (statuses side by side, mail to triage under them), Calendar (cards on the
 // day their next action is due) or Inbox (everything under the label).
 function ViewSwitch({ view, onView, small }: { view: BoardView; onView: (v: BoardView) => void; small?: boolean }) {
+  // Mail dragged from the Inbox view onto Lanes: held there the lanes open, to drop it in a status.
+  const { setNodeRef, isOver } = useDroppable({ id: `${VIEW_DROP}${small ? ":small" : ""}` });
   return (
     <div role="group" aria-label="Board view" className="inline-flex shrink-0 gap-0.5 rounded-full border border-line-strong bg-oat p-0.5">
       {VIEWS.map((v) => (
         <button
           key={v.id}
+          ref={v.id === "lanes" ? setNodeRef : undefined}
           onClick={() => onView(v.id)}
           aria-pressed={view === v.id}
+          title={v.id === "lanes" && view !== "lanes" ? "Drag mail here: hold to open the lanes and drop it in a status, or let go for the first one" : undefined}
           className={`rounded-full font-semibold whitespace-nowrap transition ${small ? "px-2.5 py-0.5 text-xs" : "px-3 py-0.5 text-sm"} ${
-            view === v.id ? "bg-cream text-walnut shadow-sm ring-1 ring-line-strong" : "bg-row text-bark hover:text-terracotta"
+            v.id === "lanes" && isOver
+              ? "bg-accent-soft text-accent-ink ring-2 ring-terracotta"
+              : view === v.id
+                ? "bg-cream text-walnut shadow-sm ring-1 ring-line-strong"
+                : "bg-row text-bark hover:text-terracotta"
           }`}
         >
           {v.name}
