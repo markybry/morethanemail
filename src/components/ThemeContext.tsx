@@ -23,9 +23,9 @@ const isMotion = (v: unknown): v is Motion => v === "on" || v === "system" || v 
 
 // UI size: Auto (bigger on wide high-res screens), or a fixed size. A cookie,
 // so the server renders <html data-scale=...> and the first paint is right.
-export type Scale = "auto" | "default" | "large" | "xl";
+export type Scale = "auto" | "small" | "default" | "large" | "xl";
 const SCALE_COOKIE = "mte.scale";
-export const isScale = (v: unknown): v is Scale => v === "auto" || v === "default" || v === "large" || v === "xl";
+export const isScale = (v: unknown): v is Scale => v === "auto" || v === "small" || v === "default" || v === "large" || v === "xl";
 
 type ThemeContextValue = {
   scale: Scale;

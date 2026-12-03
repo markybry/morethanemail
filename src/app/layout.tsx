@@ -43,7 +43,7 @@ export default async function RootLayout({
   const motion = motionCookie === "system" || motionCookie === "off" ? motionCookie : "on";
   // UI size (Settings > Appearance); Auto grows on wide high-res screens.
   const scaleCookie = (await cookies()).get("mte.scale")?.value;
-  const scale = scaleCookie === "default" || scaleCookie === "large" || scaleCookie === "xl" ? scaleCookie : "auto";
+  const scale = scaleCookie === "small" || scaleCookie === "default" || scaleCookie === "large" || scaleCookie === "xl" ? scaleCookie : "auto";
   const fonts = [nunito, fraunces, garamond, cormorant, vt323, pressStart, inter, jetbrains].map((f) => f.variable).join(" ");
   return (
     // Font variables sit on <html> too, so each theme's --theme-sans/--theme-display can use them.

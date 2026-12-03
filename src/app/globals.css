@@ -227,6 +227,12 @@
 html {
   font-size: calc(16px * var(--ui-scale));
 }
+/* Small: more on screen. Phones keep the normal size, so things stay easy to tap. */
+@media (min-width: 768px) {
+  html[data-scale="small"] {
+    --ui-scale: 0.9;
+  }
+}
 html[data-scale="large"] {
   --ui-scale: 1.15;
 }

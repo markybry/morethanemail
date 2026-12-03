@@ -75,6 +75,7 @@ function Appearance() {
   ] as const;
   const scales = [
     ["auto", "Auto"],
+    ["small", "Small"],
     ["default", "Default"],
     ["large", "Large"],
     ["xl", "Extra large"],
@@ -96,8 +97,8 @@ function Appearance() {
           ))}
         </div>
         <p className="mt-1 text-xs text-muted">
-          Text, buttons and icons all grow together. Auto makes everything larger on wide high-resolution screens (QHD and up). Saved on this
-          device.
+          Text, buttons and icons all grow or shrink together. Auto makes everything larger on wide high-resolution screens (QHD and up). Small
+          fits more on screen (phones keep the normal size, for tapping). Saved on this device.
         </p>
       </div>
       <div className="mb-4">
