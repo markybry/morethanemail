@@ -555,6 +555,9 @@ export function LabelBoard({
     );
     if (!ok) return false;
     if (to === UNSORTED && from !== UNSORTED) void backToInbox(threadId);
+    // A filed card put in a status isn't filed any more.
+    if (to !== UNSORTED && emails[threadId]?.hidden)
+      setEmails((prev) => (prev[threadId] ? { ...prev, [threadId]: { ...prev[threadId], hidden: false } } : prev));
     if (!finished && emails[threadId]?.done)
       setEmails((prev) => (prev[threadId] ? { ...prev, [threadId]: { ...prev[threadId], done: false, doneLaneId: null } } : prev));
     if (finished)
