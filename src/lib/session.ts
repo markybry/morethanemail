@@ -72,12 +72,24 @@ export async function requireUser() {
 export const isDemoAvailable = () =>
   !process.env.GOOGLE_CLIENT_ID || process.env.ENABLE_DEMO === "true";
 
+// One address however it's written: case, invisible characters pasted along with
+// it, and for Gmail the dots and any +tag (Gmail ignores them, so Google may give
+// "terhibryant@gmail.com" for "terhi.bryant@gmail.com").
+export function sameAddress(email: string): string {
+  const clean = email.replace(/[​-‍⁠﻿]/g, "").trim().toLowerCase();
+  const [user, domain] = clean.split("@");
+  if (!domain) return clean;
+  return domain === "gmail.com" || domain === "googlemail.com" ? `${user.split("+")[0].replace(/\./g, "")}@gmail.com` : clean;
+}
+
 // ALLOWED_EMAILS: addresses split by commas, semicolons, spaces or new lines,
 // with any quotes pasted in along with them (as in .env.example) ignored.
 export function isEmailAllowed(email: string) {
   const list = (process.env.ALLOWED_EMAILS ?? "")
+    .replace(/[​-‍⁠﻿]/g, "")
     .split(/[\s,;]+/)
-    .map((e) => e.replace(/^["'<]+|["'>]+$/g, "").trim().toLowerCase())
-    .filter(Boolean);
-  return list.length === 0 || list.includes(email.trim().toLowerCase());
+    .map((e) => e.replace(/^["'<]+|["'>]+$/g, ""))
+    .filter(Boolean)
+    .map(sameAddress);
+  return list.length === 0 || list.includes(sameAddress(email));
 }
