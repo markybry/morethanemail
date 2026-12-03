@@ -271,17 +271,22 @@ export function ChatPanel({
 const when = (iso: string) => new Date(iso).toLocaleString([], { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 const time = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
-// In the side panel, after triage: the chats, those with messages to sort first.
+// In the side panel, after triage: the chats with messages to sort, newest
+// first. Sorted ones are out of the way behind "N sorted", to open one again.
 // Folded, it's just its header.
 export function ChatList({ chats, onOpen, onImport }: { chats: ChatDTO[]; onOpen: (chat: ChatDTO) => void; onImport: () => void }) {
   const [open, toggle] = useStoredFlag("mte.side.chats", true);
+  const [showSorted, setShowSorted] = useState(false);
   const toSort = chats.reduce((n, c) => n + c.toSort, 0);
-  const shown = [...chats].sort((a, b) => Number(b.toSort > 0) - Number(a.toSort > 0) || (b.last?.sentAt ?? "").localeCompare(a.last?.sentAt ?? ""));
+  const newest = (a: ChatDTO, b: ChatDTO) => (b.last?.sentAt ?? "").localeCompare(a.last?.sentAt ?? "");
+  const pending = chats.filter((c) => c.toSort > 0).sort(newest);
+  const sorted = chats.filter((c) => c.toSort === 0).sort(newest);
+  const shown = showSorted ? [...pending, ...sorted] : pending;
   return (
     <section aria-label="WhatsApp chats" className={`px-3 ${open ? "py-2.5" : "py-1.5"}`}>
       <div className="flex items-center gap-2">
         <FoldHeader title="WhatsApp" open={open} onToggle={toggle} hint="Chats imported from WhatsApp: split their messages out onto cards">
-          <span className="text-xs font-semibold text-muted">{toSort ? `${toSort} to sort` : chats.length || ""}</span>
+          <span className="text-xs font-semibold text-muted">{toSort ? `${toSort} to sort` : ""}</span>
         </FoldHeader>
         <button onClick={onImport} className="btn btn-add ml-auto" title="Paste messages copied in WhatsApp, or load an exported chat">
           + Import
@@ -289,7 +294,7 @@ export function ChatList({ chats, onOpen, onImport }: { chats: ChatDTO[]; onOpen
       </div>
       {open && (
         <ul className="mt-2 space-y-1.5">
-          {shown.length === 0 && <li className="text-sm text-muted">Import a chat to sort its messages onto cards, like email.</li>}
+          {chats.length === 0 && <li className="text-sm text-muted">Import a chat to sort its messages onto cards, like email.</li>}
           {shown.map((c) => (
             <li key={c.id} className="list-row">
               <button onClick={() => onOpen(c)} className="flex w-full items-baseline gap-2 px-3 py-2 text-left">
@@ -306,6 +311,13 @@ export function ChatList({ chats, onOpen, onImport }: { chats: ChatDTO[]; onOpen
               </button>
             </li>
           ))}
+          {sorted.length > 0 && (
+            <li>
+              <button onClick={() => setShowSorted((v) => !v)} className="btn text-xs" aria-expanded={showSorted}>
+                {showSorted ? "Hide sorted chats" : `${sorted.length} sorted chat${sorted.length === 1 ? "" : "s"}`}
+              </button>
+            </li>
+          )}
         </ul>
       )}
     </section>
