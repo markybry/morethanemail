@@ -72,10 +72,12 @@ export async function requireUser() {
 export const isDemoAvailable = () =>
   !process.env.GOOGLE_CLIENT_ID || process.env.ENABLE_DEMO === "true";
 
+// ALLOWED_EMAILS: addresses split by commas, semicolons, spaces or new lines,
+// with any quotes pasted in along with them (as in .env.example) ignored.
 export function isEmailAllowed(email: string) {
   const list = (process.env.ALLOWED_EMAILS ?? "")
-    .split(",")
-    .map((e) => e.trim().toLowerCase())
+    .split(/[\s,;]+/)
+    .map((e) => e.replace(/^["'<]+|["'>]+$/g, "").trim().toLowerCase())
     .filter(Boolean);
-  return list.length === 0 || list.includes(email.toLowerCase());
+  return list.length === 0 || list.includes(email.trim().toLowerCase());
 }
