@@ -69,6 +69,7 @@ import { burstAtCard, Bursts, Visitor } from "./Celebrate";
 import { ALWAYS_SHOWN, DOCK_ID, INTERESTING, TriageDock } from "./TriageDock";
 import { setTriageCount, unfoldTriage, useRightOpen } from "@/lib/panels";
 import { SidePanel } from "./SidePanel";
+import { Chevron } from "./PanelToggle";
 import { useMedia, useStoredFlag } from "@/lib/stored";
 import { FileUnder } from "./FileUnder";
 import type { Due } from "./DuePicker";
@@ -2036,9 +2037,13 @@ export function LabelBoard({
           key={selectedEmail.threadId}
           email={selectedEmail}
           workspaceLabelId={sourceLabelId}
-          onLabelsChange={(labelIds) => {
+          onLabelsChange={(byThread) => {
             const t = selectedEmail.threadId;
-            mergeEmails([{ ...selectedEmail, labelIds }]);
+            // Every changed thread, so the board sees the card's labels as they are now
+            // (a label taken off leaves this label's board straight away).
+            setCardLabels(t, new Map(Object.entries(byThread)));
+            const labelIds = byThread[t];
+            if (!labelIds) return;
             // Labels never move a card out of its status. An unsorted email that
             // loses this column's label (archived, for the Inbox) leaves the column;
             // one that gains it joins.
@@ -2421,21 +2426,61 @@ function Cell({ threadIds, rowKey, showEmpty, ...p }: CellProps & { threadIds: s
   );
 }
 
-// One kind of a status (Waiting › Needs assessment). Dropping a card here puts it in that kind.
+// One kind of a status (Waiting › Needs assessment). Dropping a card here puts it
+// in that kind, folded or not. Clicking its heading folds it (remembered).
 function SectionGroup({ section, ids, rowKey, cell, children }: { section: BoardLane; ids: string[]; rowKey?: string; cell: CellProps; children: React.ReactNode }) {
   const { setNodeRef, isOver } = useDroppable({ id: `${SEC}${section.id}${rowKey ? `#${rowKey}` : ""}` });
   const own = cell.isOwnSection(section);
+  const [open, toggle] = useStoredFlag(`mte.sec.${section.id}`, true);
+  const [renaming, setRenaming] = useState(false);
+  const [draft, setDraft] = useState(section.name);
+  const commit = () => {
+    setRenaming(false);
+    if (draft.trim() && draft.trim() !== section.name) void cell.onRenameSection(section, draft.trim());
+    else setDraft(section.name);
+  };
   return (
     <div ref={setNodeRef} className={`space-y-2 rounded-xl border border-dashed p-1.5 transition-colors ${isOver ? "border-terracotta bg-cream/70" : "border-line-strong"}`}>
-      <h5 className="group/sec flex items-center gap-1.5 px-1 text-xs font-bold text-bark">
-        <InlineEdit value={section.name} onSave={(name) => cell.onRenameSection(section, name)} className="min-w-0 truncate" />
+      <h5
+        className="group/sec flex cursor-pointer items-center gap-1.5 px-1 text-xs font-bold text-bark"
+        onClick={() => !renaming && toggle()}
+        title={open ? "Fold this section" : "Show this section"}
+      >
+        <span className="text-muted" aria-hidden>
+          <Chevron open={open} />
+        </span>
+        {renaming ? (
+          <input
+            autoFocus
+            value={draft}
+            onClick={(e) => e.stopPropagation()}
+            onChange={(e) => setDraft(e.target.value)}
+            onBlur={commit}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") commit();
+              if (e.key === "Escape") {
+                setDraft(section.name);
+                setRenaming(false);
+              }
+            }}
+            className="field min-w-0 flex-1 rounded-md px-1.5 py-0.5 text-xs"
+          />
+        ) : (
+          <button aria-expanded={open} className="min-w-0 truncate text-left hover:text-terracotta">
+            {section.name}
+          </button>
+        )}
         <span className="rounded-full bg-cream px-1.5 text-[0.6875rem] text-muted">{ids.length}</span>
-        <span className="ml-auto opacity-0 transition group-focus-within/sec:opacity-100 group-hover/sec:opacity-100">
+        <span className="ml-auto flex items-center gap-0.5 opacity-0 transition group-focus-within/sec:opacity-100 group-hover/sec:opacity-100" onClick={(e) => e.stopPropagation()}>
+          <button onClick={() => setRenaming(true)} className="btn btn-icon" title="Rename" aria-label={`Rename ${section.name}`}>
+            <span className="glyph">✎</span>
+          </button>
           <ConfirmButton label="✕" confirmLabel={own ? "Remove section?" : "Hide here?"} tone={own ? "danger" : "warn"} onConfirm={() => cell.onDeleteSection(section)} small />
         </span>
       </h5>
-      {children}
+      {open && children}
       {ids.length === 0 && cell.dragging && <div className="h-8 rounded-lg border border-dashed border-line" />}
+      {!open && cell.dragging && ids.length > 0 && <div className="h-6 rounded-lg border border-dashed border-line" />}
     </div>
   );
 }

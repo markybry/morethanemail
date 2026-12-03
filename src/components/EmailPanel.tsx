@@ -33,7 +33,7 @@ export type CardChoice = { threadId: string; title: string; status: string; labe
 type Props = {
   email: BoardEmail;
   workspaceLabelId: string;
-  onLabelsChange: (labelIds: string[]) => void;
+  onLabelsChange: (byThread: Record<string, string[]>) => void; // each changed thread's labels after
   onChange: (email: BoardEmail) => void;
   onSeenThread: (threadId: string) => void;
   cardChoices: CardChoice[];
@@ -465,7 +465,7 @@ function Labels({
 }: {
   email: BoardEmail;
   here: string;
-  onLabelsChange: (labelIds: string[]) => void;
+  onLabelsChange: (byThread: Record<string, string[]>) => void;
 }) {
   const { labels, labelNames, reloadLabels, recentLabels, noteLabelUsed, colorOf } = useMail();
   const router = useRouter();
@@ -477,15 +477,17 @@ function Labels({
   const [error, setError] = useState("");
 
   const nameOf = (id: string) => (id === "INBOX" ? "Inbox" : labelNames.get(id));
-  const current = email.labelIds.filter((id) => nameOf(id));
+  // The card's labels, from all its emails.
+  const onCard = cardLabelIds(email);
+  const current = onCard.filter((id) => nameOf(id));
   const q = query.replace(/\\/g, "/").trim().toLowerCase(); // a backslash nests too
   const options = [{ id: "INBOX", name: "Inbox" }, ...labels]
-    .filter((l) => !email.labelIds.includes(l.id))
+    .filter((l) => !onCard.includes(l.id))
     .filter((l) => !q || l.name.toLowerCase().includes(q))
     .slice(0, 8);
   const exact = [{ name: "Inbox" }, ...labels].some((l) => l.name.toLowerCase() === q);
 
-  const recent = recentLabels.filter((id) => !email.labelIds.includes(id)).slice(0, 6);
+  const recent = recentLabels.filter((id) => !onCard.includes(id)).slice(0, 6);
 
   async function run(fn: () => Promise<{ labelIds?: string[]; error?: string; label?: { id: string } }>, used?: string) {
     setBusy(true);
@@ -494,8 +496,30 @@ function Labels({
     setBusy(false);
     if (res.error) return setError(res.error);
     if (used ?? res.label?.id) noteLabelUsed((used ?? res.label?.id)!);
-    if (res.labelIds) onLabelsChange(res.labelIds);
+    if (res.labelIds) onLabelsChange({ [email.threadId]: res.labelIds });
     setQuery("");
+    reloadLabels();
+  }
+
+  // Taken off the card: off every email on it that has it, or the card would
+  // still carry it (and stay on that label's board).
+  async function removeLabel(id: string) {
+    setBusy(true);
+    setError("");
+    const carrying = [{ threadId: email.threadId, labelIds: email.labelIds }, ...email.threads.filter((t) => t.threadId !== email.threadId)].filter((t) =>
+      t.labelIds.includes(id),
+    );
+    const after: Record<string, string[]> = {};
+    for (const t of carrying) {
+      const res = await setEmailLabels(t.threadId, [], [id]);
+      if (res.error || !res.labelIds) {
+        setError(res.error ?? "Couldn't take the label off.");
+        break;
+      }
+      after[t.threadId] = res.labelIds;
+    }
+    setBusy(false);
+    if (Object.keys(after).length) onLabelsChange(after);
     reloadLabels();
   }
 
@@ -514,7 +538,7 @@ function Labels({
             </Link>
             <button
               disabled={busy}
-              onClick={() => run(() => setEmailLabels(email.threadId, [], [id]))}
+              onClick={() => void removeLabel(id)}
               className={`btn btn-icon ${id === "INBOX" ? "btn-file" : "btn-danger"}`}
               title={id === "INBOX" ? "Archive (remove from Inbox)" : "Remove this label in Gmail"}
             >
@@ -597,7 +621,7 @@ function Labels({
             const res = await createLabelForEmail(email.threadId, name);
             setBusy(false);
             if (res.error || !res.label) return setError(res.error ?? "Couldn't create the label.");
-            if (res.labelIds) onLabelsChange(res.labelIds);
+            if (res.labelIds) onLabelsChange({ [email.threadId]: res.labelIds });
             reloadLabels();
             router.push(`/l/${encodeURIComponent(res.label.id)}?thread=${email.threadId}`);
           }}
