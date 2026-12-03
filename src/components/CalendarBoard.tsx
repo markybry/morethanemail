@@ -24,6 +24,7 @@ import { NewCardForm } from "./NewCard";
 
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const NO_DATE = "none";
+const MAIL_DRAG = "mail:"; // mail shown on the day it arrived, dragged to give it a date of its own
 const SHOWN_PER_DAY = 3; // month cells: tasks, then emails, before "+n more"
 const MAIL_FRESH_MS = 5 * 60_000; // a range fetched this recently isn't asked for again
 const PAGES: Record<CalView, number> = { day: 1, week: 2, month: 4 }; // 30 threads a page
@@ -64,6 +65,7 @@ export function CalendarBoard({
   mergeEmails,
   onOpen,
   onReschedule,
+  onDate,
   onNew,
 }: {
   labelId: string; // whose mail to show: a label (with sub-labels) or INBOX for everything received
@@ -73,6 +75,7 @@ export function CalendarBoard({
   mergeEmails: (list: BoardEmail[]) => void;
   onOpen: (threadId: string) => void;
   onReschedule: (threadId: string, taskId: string, due: Due) => void;
+  onDate: (email: BoardEmail, due: Due) => Promise<string | null>; // mail dragged to a day: a task due then; the card's id
   onNew: (title: string, due: Due) => Promise<void>; // a new card with no email, its next action due then
 }) {
   const today = new Date();
@@ -101,6 +104,9 @@ export function CalendarBoard({
   };
 
   const [dragging, setDragging] = useState<Item | null>(null);
+  const [draggingMail, setDraggingMail] = useState<BoardEmail | null>(null);
+  // Cards given a date here from their mail, though not on the board: they show too.
+  const [dated, setDated] = useState<string[]>([]);
   // The "+" on a day (or "+ New") opens a box for a card due then.
   const [newDue, setNewDue] = useState<Due | null>(null);
   const startNew = (day: Date) => setNewDue({ dueDate: new Date(day.getFullYear(), day.getMonth(), day.getDate(), 12).toISOString(), dueTime: false });
@@ -137,7 +143,7 @@ export function CalendarBoard({
     const byDay = new Map<string, Item[]>();
     const undated: Item[] = [];
     const items = new Map<string, Item>();
-    for (const id of cardIds) {
+    for (const id of new Set([...cardIds, ...dated])) {
       const email = emails[id];
       const task = email && nextAction(email.tasks);
       if (!email || !task) continue;
@@ -151,7 +157,7 @@ export function CalendarBoard({
     }
     for (const list of byDay.values()) list.sort((a, b) => a.task.dueDate!.localeCompare(b.task.dueDate!));
     return { byDay, undated, items };
-  }, [cardIds, emails, statusOf]);
+  }, [cardIds, dated, emails, statusOf]);
 
   // Mail that arrived in the range, fetched for what's on screen (and kept a few minutes).
   const mailKey = `cal:${labelId}:${rangeStart.getTime()}:${rangeEnd.getTime()}`;
@@ -215,8 +221,26 @@ export function CalendarBoard({
 
   const openMail = (e: BoardEmail) => onOpen(e.partOf ?? e.threadId);
 
-  const onDragEnd = ({ active, over }: DragEndEvent) => {
+  const onDragEnd = async ({ active, over }: DragEndEvent) => {
     setDragging(null);
+    setDraggingMail(null);
+    // Mail moved off the day it arrived: the day it's for. Its card's next action
+    // moves there, or it gets one ("Follow up") due then.
+    if (String(active.id).startsWith(MAIL_DRAG)) {
+      const e = mail?.emails.find((m) => m.threadId === String(active.id).slice(MAIL_DRAG.length));
+      const day = over && days.find((d) => dayKey(d) === String(over.id));
+      if (!e || !day) return;
+      const cardId = e.partOf ?? e.threadId;
+      const next = emails[cardId] && nextAction(emails[cardId].tasks);
+      if (next) {
+        onReschedule(cardId, next.id, onDay(next, day));
+        setDated((prev) => [...new Set([...prev, cardId])]);
+        return;
+      }
+      const id = await onDate(e, { dueDate: new Date(day.getFullYear(), day.getMonth(), day.getDate(), 12).toISOString(), dueTime: false });
+      if (id) setDated((prev) => [...new Set([...prev, id])]);
+      return;
+    }
     const item = items.get(String(active.id));
     if (!item || !over) return;
     const target = String(over.id);
@@ -244,9 +268,16 @@ export function CalendarBoard({
       id="calendar-board"
       sensors={sensors}
       collisionDetection={pointerWithin}
-      onDragStart={({ active }) => setDragging(items.get(String(active.id)) ?? null)}
-      onDragEnd={onDragEnd}
-      onDragCancel={() => setDragging(null)}
+      onDragStart={({ active }) => {
+        const id = String(active.id);
+        if (id.startsWith(MAIL_DRAG)) setDraggingMail(mail?.emails.find((m) => m.threadId === id.slice(MAIL_DRAG.length)) ?? null);
+        else setDragging(items.get(id) ?? null);
+      }}
+      onDragEnd={(e) => void onDragEnd(e)}
+      onDragCancel={() => {
+        setDragging(null);
+        setDraggingMail(null);
+      }}
     >
       <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 md:flex-row">
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -365,7 +396,9 @@ export function CalendarBoard({
         <Undated items={undated} onOpen={onOpen} />
       </div>
 
-      <DragOverlay dropAnimation={null}>{dragging ? <CardChip item={dragging} lifted /> : null}</DragOverlay>
+      <DragOverlay dropAnimation={null}>
+        {dragging ? <CardChip item={dragging} lifted /> : draggingMail ? <div className="w-56 rotate-2 shadow-lg"><MailFace email={draggingMail} /></div> : null}
+      </DragOverlay>
     </DndContext>
   );
 }
@@ -653,15 +686,30 @@ function CardChip({ item, roomy, lifted }: { item: Item; roomy?: boolean; lifted
 }
 
 // An email that arrived: lighter than a card, an envelope and the sender.
+// Mail on the day it arrived. Dragged to another day, it's given that date.
 function MailChip({ email, onOpen, roomy }: { email: BoardEmail; onOpen: (e: BoardEmail) => void; roomy?: boolean }) {
-  const latest = latestThread(email);
+  const { setNodeRef, attributes, listeners, isDragging } = useDraggable({ id: `${MAIL_DRAG}${email.threadId}` });
   return (
     <button
+      ref={setNodeRef}
+      {...attributes}
+      {...listeners}
       onClick={() => onOpen(email)}
-      className={`block w-full rounded-lg border border-dashed border-info-ink/30 bg-info-bg/50 text-left transition hover:border-solid hover:border-info-ink/40 hover:bg-info-bg ${
+      className={`block w-full text-left ${isDragging ? "opacity-30" : ""}`}
+      title={`${senderName(latestThread(email).from)}: ${email.subject}. Drag it to another day to give it that date.`}
+    >
+      <MailFace email={email} roomy={roomy} />
+    </button>
+  );
+}
+
+function MailFace({ email, roomy }: { email: BoardEmail; roomy?: boolean }) {
+  const latest = latestThread(email);
+  return (
+    <div
+      className={`rounded-lg border border-dashed border-info-ink/30 bg-info-bg/50 transition hover:border-solid hover:border-info-ink/40 hover:bg-info-bg ${
         roomy ? "px-3 py-2" : "px-1.5 py-0.5"
       } ${email.unread ? "font-semibold" : ""}`}
-      title={`${senderName(latest.from)}: ${email.subject}`}
     >
       <div className={`flex items-baseline gap-1 ${roomy ? "text-sm" : "text-[0.6875rem]"} leading-tight`}>
         <span className="shrink-0 text-info-ink" aria-hidden>
@@ -675,7 +723,7 @@ function MailChip({ email, onOpen, roomy }: { email: BoardEmail; onOpen: (e: Boa
         {senderName(latest.from)}
         {roomy && latest.snippet && <span className="text-faint"> · {latest.snippet}</span>}
       </div>
-    </button>
+    </div>
   );
 }
 
