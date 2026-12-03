@@ -51,7 +51,9 @@ const LABEL_DRAG = "application/x-mte-label";
 // A label is a lens: opening it shows the workflow filtered to that label.
 export function MailNav() {
   const { theme } = useTheme();
-  const { labels, reloadLabels, pinned, togglePin, openCount, reloadPins, colorOf } = useMail();
+  const { labels, reloadLabels, pinned, togglePin, openCount, reloadPins, colorOf, recentLabels } = useMail();
+  // Labels applied lately (on this device), below the pinned ones.
+  const recent = recentLabels.filter((id) => !pinned.includes(id)).slice(0, 5);
   const pathname = usePathname();
   // Counts change as cards move; refresh them when moving between pages.
   useEffect(() => reloadPins(), [pathname, reloadPins]);
@@ -123,6 +125,28 @@ export function MailNav() {
                     </span>
                   )}
                   <PinButton pinned onToggle={() => togglePin(id)} />
+                </span>
+              </NavRow>
+            );
+          })}
+        </>
+      )}
+
+      {recent.length > 0 && (
+        <>
+          <p className="mt-3 px-5 pb-1 text-xs font-bold tracking-widest text-side-muted uppercase">Recent</p>
+          {recent.map((id) => {
+            const label = labels.find((l) => l.id === id);
+            if (!label) return null;
+            const color = colorOf(id);
+            return (
+              <NavRow key={id} labelId={id} href={hrefFor(id)} active={activeId === id} activeColor={color}>
+                <LabelDot color={color} />
+                <span className="truncate text-side-strong" title={label.name}>
+                  {label.name.split("/").join(" › ")}
+                </span>
+                <span className="ml-auto flex items-center gap-1 pl-2">
+                  <PinButton pinned={false} onToggle={() => togglePin(id)} />
                 </span>
               </NavRow>
             );
