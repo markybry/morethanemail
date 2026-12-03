@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { createWorkspace } from "@/app/actions";
+import { createWorkspace, moveLabel } from "@/app/actions";
 import type { MailLabel } from "@/lib/mail";
 import { useMail } from "./MailContext";
 import { ThemeIcon, useTheme } from "./ThemeContext";
@@ -43,6 +43,8 @@ function findNode(nodes: Node[], path: string): Node | undefined {
 const parentOf = (path: string) => (path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "");
 const lastOf = (path: string) => path.split("/").pop() ?? path;
 const hrefFor = (labelId: string) => `/l/${encodeURIComponent(labelId)}`;
+// A label being dragged in the sidebar, to reorganise (a browser drag, apart from the board's).
+const LABEL_DRAG = "application/x-mte-label";
 
 // The workflow first, then the user's labels one level at a time: a label with
 // sub-labels has a › that steps into them, and the heading steps back out.
@@ -56,6 +58,14 @@ export function MailNav() {
   const router = useRouter();
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState("");
+  // Drag a label onto another to put it inside, or onto All for the top. Gmail renames it.
+  const move = async (labelId: string, parentPath: string) => {
+    setCreateError("");
+    const res = await moveLabel(labelId, parentPath);
+    if (res.error) return setCreateError(res.error);
+    reloadLabels();
+    router.refresh();
+  };
   const [filter, setFilter] = useState("");
   const tree = useMemo(() => buildTree(labels), [labels]);
   // The level being shown: "" for the top, else the parent label's path.
@@ -141,7 +151,7 @@ export function MailNav() {
       )}
 
       {/* All: every card, whatever its label (the whole workflow). */}
-      <NavRow href={hrefFor("INBOX")} active={activeId === "INBOX"}>
+      <NavRow href={hrefFor("INBOX")} active={activeId === "INBOX"} onLabelDrop={(id) => move(id, "")} dropHint="Drop a label here to move it to the top level">
         <ThemeIcon icon={theme.icons.workspace} size={16} className="mx-0.5 shrink-0" />
         <span className="font-semibold text-side-strong">All</span>
       </NavRow>
@@ -169,15 +179,16 @@ export function MailNav() {
               activeId={activeId}
               onOpenLevel={setLevel}
               onNavigate={() => setFilter("")}
+              onMove={move}
             />
           ))}
           {matches.length === 0 && <p className="px-5 py-1 text-sm text-side-muted">No labels match.</p>}
         </div>
       ) : (
         <div key={shown} className="animate-fade-in">
-          {levelNode && <LabelRow node={{ ...levelNode, children: [] }} heading activeId={activeId} onOpenLevel={setLevel} />}
+          {levelNode && <LabelRow node={{ ...levelNode, children: [] }} heading activeId={activeId} onOpenLevel={setLevel} onMove={move} />}
           {rows.map((n) => (
-            <LabelRow key={n.path} node={n} activeId={activeId} onOpenLevel={setLevel} />
+            <LabelRow key={n.path} node={n} activeId={activeId} onOpenLevel={setLevel} onMove={move} />
           ))}
         </div>
       )}
@@ -207,11 +218,13 @@ function LabelRow({
   onNavigate,
   heading,
   fullPath,
+  onMove,
 }: {
   node: Node;
   activeId: string | null;
   onOpenLevel: (path: string) => void;
   onNavigate?: () => void;
+  onMove: (labelId: string, parentPath: string) => void; // a label dropped on this one goes inside it
   heading?: boolean;
   fullPath?: boolean;
 }) {
@@ -264,12 +277,21 @@ function LabelRow({
     </>
   );
   const row = node.label ? (
-    <NavRow labelId={node.label.id} href={hrefFor(node.label.id)} onClick={onNavigate} active={active} activeColor={color}>
+    <NavRow
+      labelId={node.label.id}
+      href={hrefFor(node.label.id)}
+      onClick={onNavigate}
+      active={active}
+      activeColor={color}
+      dragLabel={node.label.id}
+      onLabelDrop={(id) => onMove(id, node.path)}
+      dropHint="Drag onto another label to put it inside, or onto All for the top level"
+    >
       {content}
     </NavRow>
   ) : (
     // A parent that isn't itself a label just opens its level.
-    <NavRow onClick={() => (hasChildren ? onOpenLevel(node.path) : undefined)} active={false}>
+    <NavRow onClick={() => (hasChildren ? onOpenLevel(node.path) : undefined)} active={false} onLabelDrop={(id) => onMove(id, node.path)}>
       {content}
     </NavRow>
   );
@@ -282,9 +304,15 @@ function NavRow({
   onClick,
   active,
   activeColor,
+  dragLabel,
+  onLabelDrop,
+  dropHint,
   children,
 }: {
   labelId?: string; // a label: mail dropped on it is filed under it
+  dragLabel?: string; // a label that can be picked up and dropped on another, to move it
+  onLabelDrop?: (labelId: string) => void; // a label dropped here
+  dropHint?: string;
   href?: string;
   onClick?: () => void;
   active: boolean;
@@ -292,17 +320,48 @@ function NavRow({
   children: React.ReactNode;
 }) {
   const drop = labelId?.startsWith("Label_") ? labelId : undefined;
-  const over = useFileOver(drop);
+  const fileOver = useFileOver(drop);
+  const [labelOver, setLabelOver] = useState(false);
+  const over = fileOver || labelOver;
+  const dnd = {
+    ...(dragLabel
+      ? {
+          draggable: true,
+          onDragStart: (e: React.DragEvent) => {
+            e.dataTransfer.setData(LABEL_DRAG, dragLabel);
+            e.dataTransfer.effectAllowed = "move";
+          },
+        }
+      : {}),
+    ...(onLabelDrop
+      ? {
+          onDragOver: (e: React.DragEvent) => {
+            if (!e.dataTransfer.types.includes(LABEL_DRAG)) return;
+            e.preventDefault();
+            e.dataTransfer.dropEffect = "move";
+            setLabelOver(true);
+          },
+          onDragLeave: () => setLabelOver(false),
+          onDrop: (e: React.DragEvent) => {
+            setLabelOver(false);
+            const id = e.dataTransfer.getData(LABEL_DRAG);
+            if (!id) return;
+            e.preventDefault();
+            if (id !== dragLabel) onLabelDrop(id);
+          },
+        }
+      : {}),
+  };
   const className = `group mx-2 flex w-[calc(100%-1rem)] items-center gap-1.5 rounded-xl py-1 pr-3 pl-3 text-left text-sm transition hover:translate-x-0.5 hover:bg-white/10 ${
     active || over ? "text-side-strong" : ""
   } ${over ? "bg-side-accent/25 ring-2 ring-side-accent" : ""}`;
   const style = active && activeColor ? { background: `${activeColor}33`, boxShadow: `inset 3px 0 0 ${activeColor}` } : undefined;
   return href ? (
-    <Link href={href} onClick={onClick} className={className} style={style} data-file-drop={drop}>
+    <Link href={href} onClick={onClick} className={className} style={style} data-file-drop={drop} title={dropHint} {...dnd}>
       {children}
     </Link>
   ) : (
-    <button onClick={onClick} className={className} style={style}>
+    <button onClick={onClick} className={className} style={style} {...dnd}>
       {children}
     </button>
   );

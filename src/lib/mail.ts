@@ -3,7 +3,7 @@ import type { User } from "@prisma/client";
 import type { gmail_v1 } from "googleapis";
 import { gmailFor } from "./google";
 import { parseMessageParts, type Attachment } from "./mime";
-import { demoCreateLabel, demoLabels, demoModifyLabels, demoThreadDetail, demoThreads } from "./demo-mail";
+import { demoCreateLabel, demoLabels, demoModifyLabels, demoRenameLabel, demoThreadDetail, demoThreads } from "./demo-mail";
 
 export type ThreadSummary = {
   threadId: string;
@@ -331,6 +331,32 @@ export async function createLabel(user: User, name: string): Promise<MailLabel> 
   }
   forgetLabels(user.id); // the new label shows everywhere straight away
   return { id: label!.id, name: label!.name, unread: 0 };
+}
+
+// Move a label (and everything under it) inside another, or to the top with "".
+// Gmail nests by name, so it's a rename: "JR" into "Clients" becomes "Clients/JR"
+// and "JR/Lease" becomes "Clients/JR/Lease". Ids stay, so nothing in the app that
+// refers to the label changes. Returns what's wrong, if it can't be done.
+export async function moveLabelTo(user: User, labelId: string, parentPath: string): Promise<string | null> {
+  forgetLabels(user.id);
+  const all = user.isDemo ? demoLabels() : (await gmailLabels(user)).filter((l) => l.type === "user");
+  const me = all.find((l) => l.id === labelId);
+  if (!me) return "That label no longer exists.";
+  const inside = (name: string, path: string) => name === path || name.startsWith(`${path}/`);
+  if (parentPath && !all.some((l) => inside(l.name, parentPath))) return "That label no longer exists.";
+  if (parentPath && inside(parentPath, me.name)) return "A label can't go inside itself.";
+  const to = parentPath ? `${parentPath}/${me.name.split("/").pop()}` : me.name.split("/").pop()!;
+  if (to === me.name) return null;
+  if (all.some((l) => l.name.toLowerCase() === to.toLowerCase())) return `There's already a label called ${to.split("/").join(" › ")}.`;
+  // The label first, then the ones under it, so each lands under its new parent.
+  const moving = all.filter((l) => inside(l.name, me.name)).sort((a, b) => a.name.length - b.name.length);
+  for (const l of moving) {
+    const name = to + l.name.slice(me.name.length);
+    if (user.isDemo) demoRenameLabel(l.id, name);
+    else await withBackoff(() => gmailFor(user).users.labels.patch({ userId: "me", id: l.id, requestBody: { name } }));
+  }
+  forgetLabels(user.id);
+  return null;
 }
 
 export async function getThread(user: User, threadId: string): Promise<ThreadDetail | null> {

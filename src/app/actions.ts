@@ -11,6 +11,7 @@ import {
   trashThread,
   listLabels,
   modifyThreadLabels,
+  moveLabelTo,
   listThreads,
   mailErrorMessage,
   summarizeThreads,
@@ -335,6 +336,21 @@ const cleanLabelName = (name: string) =>
     .map((p) => p.trim())
     .filter(Boolean)
     .join("/");
+
+// Reorganise labels: one dragged inside another (or to the top, "") in the sidebar.
+export async function moveLabel(labelId: string, parentPath: string): Promise<{ error?: string }> {
+  const user = await requireUser();
+  try {
+    const problem = await moveLabelTo(user, labelId, parentPath);
+    if (problem) return { error: problem };
+    revalidateBoards();
+    revalidatePath("/", "layout");
+    return {};
+  } catch (e) {
+    console.error("moveLabel failed", e);
+    return { error: mailErrorMessage(e) };
+  }
+}
 
 // A new Gmail label. "Clients/JR" nests it under Clients.
 export async function createWorkspace(name: string): Promise<{ label?: MailLabel; error?: string }> {

@@ -106,6 +106,12 @@ export function demoCreateLabel(name: string): MailLabel {
   return label;
 }
 
+export function demoRenameLabel(id: string, name: string) {
+  const label = LABELS.find((l) => l.id === id);
+  if (label) label.name = name;
+  LABELS.sort((a, b) => a.name.localeCompare(b.name));
+}
+
 export function demoThreadDetail(threadId: string): ThreadDetail | null {
   const d = DEMO.find((x) => x.id === threadId);
   if (!d) return null;
