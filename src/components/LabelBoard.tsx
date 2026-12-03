@@ -591,8 +591,9 @@ export function LabelBoard({
     if (sectionOf(from) === target) return;
     const next = moveInto(cols, threadId, target);
     apply(next);
-    // Its label goes on alongside, so it stays in sight here meanwhile.
-    await Promise.all([persist(threadId, from, target, next, cols), target !== UNSORTED && labelForRow(threadId, undefined)]);
+    // Shown with its label straight away; the label is saved once its status is.
+    const placed = persist(threadId, from, target, next, cols);
+    await Promise.all([placed, target !== UNSORTED && labelForRow(threadId, undefined, placed)]);
   };
 
   // ----- drag and drop -----
@@ -920,7 +921,10 @@ export function LabelBoard({
   // no label yet, from the Inbox) gets it, or the sub-label of the row it was
   // dropped in, so it stays on this board. One moved to another row swaps its
   // sub-label. In Gmail, on every thread; labelling also archives, as ever.
-  async function labelForRow(threadId: string, rowKey: string | undefined) {
+  // `placed`: the save of its status. Gmail's labels are written after it, or that
+  // save (which carries the card's labels as they were) could land last and put
+  // the old ones back, so the card dropped off this board until the next check.
+  async function labelForRow(threadId: string, rowKey: string | undefined, placed: Promise<boolean>) {
     const e = emails[threadId];
     if (!e || !lens) return;
     const fresh = !inLens(e);
@@ -936,6 +940,10 @@ export function LabelBoard({
     was.set(e.threadId, e.labelIds);
     // New here: shown with the label straight away, or it would drop out of sight until Gmail answers.
     if (fresh) setCardLabels(threadId, new Map([...was].map(([t, ids]) => [t, [...ids.filter((x) => x !== "INBOX"), add]])));
+    if (!(await placed)) {
+      if (fresh) setCardLabels(threadId, was);
+      return;
+    }
     const updated = new Map<string, string[]>();
     for (const [t, ids] of was) {
       const remove = from?.labelId ? ids.filter((id) => inside(id, from.path)) : [];
@@ -1083,7 +1091,8 @@ export function LabelBoard({
     apply(next);
     // Which row it was dropped in: the row itself, or the row of the card it landed on.
     const row = rows && target !== UNSORTED ? (overId.startsWith(LANE) || overId.startsWith(SEC) ? overId.split("#")[1] : rowOf(emails[fromId(overId)])) : undefined;
-    await Promise.all([persist(id, snap.from, containerOf(id, next) ?? target, next, snap), target !== UNSORTED && labelForRow(id, row)]);
+    const placed = persist(id, snap.from, containerOf(id, next) ?? target, next, snap);
+    await Promise.all([placed, target !== UNSORTED && labelForRow(id, row, placed)]);
   }
 
   // ----- lanes -----
