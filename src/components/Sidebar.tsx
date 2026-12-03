@@ -86,7 +86,7 @@ function FileArea() {
       }`}
     >
       <div className="font-bold">File</div>
-      <div className="text-xs">{over ? "Let go to file it" : "Drop a card or mail here, or on a label"}</div>
+      <div className="text-xs">{over ? "Let go to file it" : "Drop a card or mail here, on a label, or on All for triage"}</div>
     </div>
   );
 }

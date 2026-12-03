@@ -837,9 +837,10 @@ export function LabelBoard({
     setTriageCount(view === "lanes" && hasDock ? triageIds.length : null);
     return () => setTriageCount(null);
   }, [view, hasDock, triageIds.length]);
-  // The sidebar shows its File area beside the lanes: mail and cards are dragged onto it.
+  // The sidebar shows its File area beside the lanes and the Inbox view: mail and
+  // cards are dragged from either onto it, or onto a label.
   useEffect(() => {
-    setFileDrop({ ready: view === "lanes" });
+    setFileDrop({ ready: view === "lanes" || view === "emails" });
     return () => setFileDrop({ ready: false });
   }, [view]);
   // Triage just emptied, by hand: someone comes by to say so.
@@ -1063,6 +1064,7 @@ export function LabelBoard({
     if (filing !== null) {
       if (snap) apply(snap);
       if (filing === FILE_AREA) void file(id, true);
+      else if (filing === "INBOX") await toTriage(id);
       else if (filing) await fileInto(id, filing);
       return;
     }
@@ -1539,6 +1541,18 @@ export function LabelBoard({
   // Quick label: add a label to an email without filing it.
   const [labelAsk, setLabelAsk] = useState<string[] | null>(null);
   const file = (threadId: string, filed: boolean) => fileMany([threadId], filed);
+  // Dropped on All in the sidebar: back to triage (in Gmail's inbox, not filed),
+  // out of its status if it's in one.
+  const toTriage = async (threadId: string) => {
+    const e = emails[threadId];
+    if (!e) return;
+    acted.current = Date.now();
+    if (lanes.some((l) => l.threadIds.includes(threadId))) return place(threadId, UNSORTED);
+    setRecentIds((prev) => (prev.includes(threadId) ? prev : [threadId, ...prev]));
+    setUnsorted((prev) => (prev.includes(threadId) ? prev : byDate([...prev, threadId])));
+    if (e.hidden) file(threadId, false); // unfiling puts it back in the inbox
+    else await backToInbox(threadId);
+  };
   const fileMany = (ids: string[], filed = true) => {
     const known = ids.filter((id) => emails[id]);
     if (!filed) return void known.forEach((id) => void fileNow(id, false));

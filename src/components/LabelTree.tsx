@@ -151,7 +151,13 @@ export function MailNav() {
       )}
 
       {/* All: every card, whatever its label (the whole workflow). */}
-      <NavRow href={hrefFor("INBOX")} active={activeId === "INBOX"} onLabelDrop={(id) => move(id, "")} dropHint="Drop a label here to move it to the top level">
+      <NavRow
+        labelId="INBOX"
+        href={hrefFor("INBOX")}
+        active={activeId === "INBOX"}
+        onLabelDrop={(id) => move(id, "")}
+        dropHint="Drop mail or a card here to put it back in triage, or a label to move it to the top level"
+      >
         <ThemeIcon icon={theme.icons.workspace} size={16} className="mx-0.5 shrink-0" />
         <span className="font-semibold text-side-strong">All</span>
       </NavRow>
@@ -319,7 +325,8 @@ function NavRow({
   activeColor?: string;
   children: React.ReactNode;
 }) {
-  const drop = labelId?.startsWith("Label_") ? labelId : undefined;
+  // A label files what's dropped on it; All takes it back to triage.
+  const drop = labelId?.startsWith("Label_") || labelId === "INBOX" ? labelId : undefined;
   const fileOver = useFileOver(drop);
   const [labelOver, setLabelOver] = useState(false);
   const over = fileOver || labelOver;
