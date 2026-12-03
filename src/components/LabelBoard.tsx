@@ -1657,7 +1657,7 @@ export function LabelBoard({
       const made = await createWorkspace(label.name);
       if (made.error || !made.label) return made.error ?? "Couldn't create the label.";
       labelId = made.label.id;
-      reloadLabels();
+      reloadLabels(made.label);
     }
     for (const id of ids) {
       const res = await setEmailLabels(id, [labelId], []);

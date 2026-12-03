@@ -80,7 +80,8 @@ const searchName = (name: string) => name.toLowerCase().replace(/[^\p{L}\p{N}]+/
 // big share of the calls that got the app throttled. The list of labels is kept
 // for an hour, unread counts for a couple of minutes. Labels made through the
 // app clear it straight away; one renamed or deleted in Gmail shows within the
-// hour, and one made in Gmail as soon as it's opened.
+// hour, and one made in Gmail as soon as it's opened. Each server has its own
+// copy, so a label the browser knows but a copy lacks makes that copy refetch.
 type GmailLabel = { id: string; name: string; type: string; color?: string };
 const LABELS_TTL = 60 * 60_000;
 const UNREAD_TTL = 2 * 60_000;
@@ -99,6 +100,17 @@ async function gmailLabels(user: User): Promise<GmailLabel[]> {
   return labels;
 }
 
+// The cached list, fetched again first if it's missing any of `ids`. The app
+// runs on several servers, each with its own copy: a label made through one
+// isn't in the others' copies until they ask Gmail again.
+async function gmailLabelsWith(user: User, ids: string[]): Promise<GmailLabel[]> {
+  const labels = await gmailLabels(user);
+  const have = new Set(labels.map((l) => l.id));
+  if (ids.every((id) => id === INBOX || have.has(id))) return labels;
+  forgetLabels(user.id);
+  return gmailLabels(user);
+}
+
 // After a label is made (or anything else that changes the list) in the app.
 export function forgetLabels(userId: string) {
   labelCache.delete(userId);
@@ -108,7 +120,7 @@ export function forgetLabels(userId: string) {
 // A label and every label under it ("Clients/JR" and "Clients/JR/Lease").
 export async function labelWithSubLabels(user: User, labelId: string): Promise<{ id: string; name: string }[]> {
   if (labelId === INBOX) return [{ id: INBOX, name: "Inbox" }];
-  const all = user.isDemo ? demoLabels() : await gmailLabels(user);
+  const all = user.isDemo ? demoLabels() : await gmailLabelsWith(user, [labelId]);
   const self = all.find((l) => l.id === labelId);
   if (!self) return [{ id: labelId, name: "" }];
   return all.filter((l) => l.id === labelId || l.name.startsWith(`${self.name}/`)).map((l) => ({ id: l.id, name: l.name }));
@@ -238,17 +250,14 @@ export async function changedThreadsSince(user: User, startHistoryId: string): P
 export async function getLabelName(user: User, labelId: string): Promise<string | null> {
   if (labelId === INBOX) return "Inbox";
   if (user.isDemo) return demoLabels().find((l) => l.id === labelId)?.name ?? null;
-  const known = (await gmailLabels(user)).find((l) => l.id === labelId);
-  if (known) return known.name;
-  forgetLabels(user.id);
-  return (await gmailLabels(user)).find((l) => l.id === labelId)?.name ?? null;
+  return (await gmailLabelsWith(user, [labelId])).find((l) => l.id === labelId)?.name ?? null;
 }
 
 // A label's parents from the top, then itself ("Clients", "Clients/Acme").
 // Parents that aren't labels themselves are skipped.
 export async function labelChain(user: User, labelId: string): Promise<{ labelId: string; name: string }[]> {
   if (labelId === INBOX) return [];
-  const all = user.isDemo ? demoLabels() : await gmailLabels(user);
+  const all = user.isDemo ? demoLabels() : await gmailLabelsWith(user, [labelId]);
   const self = all.find((l) => l.id === labelId);
   if (!self) return [];
   return all
@@ -260,9 +269,11 @@ export async function labelChain(user: User, labelId: string): Promise<{ labelId
 // The user's own Gmail labels (not system ones like INBOX or CATEGORY_*),
 // with unread thread counts. labels.list has no counts, so each label is
 // fetched: that's one call per label, so the counts are kept for UNREAD_TTL.
-export async function listLabels(user: User): Promise<MailLabel[]> {
+// `known`: label ids the browser already has. If this server's copy lacks any
+// (one made through another server), it asks Gmail again.
+export async function listLabels(user: User, known: string[] = []): Promise<MailLabel[]> {
   if (user.isDemo) return demoLabels();
-  const own = (await gmailLabels(user)).filter((l) => l.type === "user");
+  const own = (await gmailLabelsWith(user, known)).filter((l) => l.type === "user");
   const hit = unreadCache.get(user.id);
   let counts = hit && Date.now() - hit.at < UNREAD_TTL ? hit.counts : null;
   if (!counts || own.some((l) => !counts!.has(l.id))) {

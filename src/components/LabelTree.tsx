@@ -98,7 +98,7 @@ export function MailNav() {
     if (!name.trim()) return;
     const res = await createWorkspace(shown ? `${shown}/${name}` : name);
     if (res.error || !res.label) return setCreateError(res.error ?? "Couldn't create the label.");
-    reloadLabels();
+    reloadLabels(res.label);
     router.push(hrefFor(res.label.id));
   };
 

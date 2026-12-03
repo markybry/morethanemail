@@ -494,7 +494,7 @@ function Labels({
 
   const recent = recentLabels.filter((id) => !onCard.includes(id)).slice(0, 6);
 
-  async function run(fn: () => Promise<{ labelIds?: string[]; error?: string; label?: { id: string } }>, used?: string) {
+  async function run(fn: () => Promise<{ labelIds?: string[]; error?: string; label?: MailLabel }>, used?: string) {
     setBusy(true);
     setError("");
     const res = await fn();
@@ -503,7 +503,7 @@ function Labels({
     if (used ?? res.label?.id) noteLabelUsed((used ?? res.label?.id)!);
     if (res.labelIds) onLabelsChange({ [email.threadId]: res.labelIds });
     setQuery("");
-    reloadLabels();
+    reloadLabels(res.label);
   }
 
   // Taken off the card: off every email on it that has it, or the card would
@@ -632,7 +632,7 @@ function Labels({
             setBusy(false);
             if (res.error || !res.label) return setError(res.error ?? "Couldn't create the label.");
             if (res.labelIds) onLabelsChange({ [email.threadId]: res.labelIds });
-            reloadLabels();
+            reloadLabels(res.label);
             router.push(`/l/${encodeURIComponent(res.label.id)}?thread=${email.threadId}`);
           }}
         >

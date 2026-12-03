@@ -258,10 +258,12 @@ export async function resyncMail() {
   forgetLabels(user.id);
 }
 
-export async function fetchLabels(): Promise<{ labels: MailLabel[]; error?: string }> {
+// `known`: the label ids the browser already has, so a server whose copy of the
+// list is older (a label just made through another one) fetches it again.
+export async function fetchLabels(known: string[] = []): Promise<{ labels: MailLabel[]; error?: string }> {
   const user = await requireUser();
   try {
-    return { labels: await listLabels(user) };
+    return { labels: await listLabels(user, known.filter((id) => typeof id === "string" && id.startsWith("Label_")).slice(0, 2000)) };
   } catch (e) {
     console.error("fetchLabels failed", e);
     return { labels: [], error: mailErrorMessage(e) };
