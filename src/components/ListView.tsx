@@ -343,16 +343,18 @@ export function Row({
   return (
     <li
       {...dragProps}
-      className={`list-row group animate-rise cursor-pointer px-3 py-2 ${dragProps ? "touch-manipulation select-none" : ""} ${dragging ? "opacity-30" : ""}`}
+      // Laid out by its own width, not the screen's: in the side panel it's narrow even on a desktop.
+      className={`list-row group animate-rise @container cursor-pointer px-3 py-2 ${dragProps ? "touch-manipulation select-none" : ""} ${dragging ? "opacity-30" : ""}`}
       style={{ animationDelay: `${Math.min(i, 15) * 25}ms` }}
       onClick={() => onOpen(card.threadId)}
       // Most of the work is done in Gmail: a double-click goes straight there.
       onDoubleClick={gmail ? toGmail : undefined}
       title={gmail ? "Click to open, double-click to open in Gmail" : undefined}
     >
-      <div className="relative flex flex-col gap-1 md:flex-row md:items-center md:gap-4">
+      {/* Wide (the Inbox view): what it is, then the first lines beside it. Narrow (triage): one under the other. */}
+      <div className="relative flex flex-col gap-1 @xl:flex-row @xl:items-center @xl:gap-4">
         {/* Left: what it is. */}
-        <div className="min-w-0 md:w-1/3 md:shrink-0">
+        <div className="min-w-0 @xl:w-1/3 @xl:shrink-0">
           <div className="flex items-baseline gap-1.5">
             {plain && (
               <span className="shrink-0 text-xs text-muted" title="Just an email: no tasks, notes or summary on it">
@@ -368,7 +370,7 @@ export function Row({
               {card.threads.length > 1 && ` · ✉ ${card.threads.length}`}
             </span>
             {(tag || flag || labels.length > 0) && (
-              <span className="ml-auto flex min-w-0 shrink-0 items-center gap-1">
+              <span className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1">
                 {flag && <span className="rounded-full bg-accent-soft px-2 text-[0.6875rem] font-semibold text-accent-ink">{flag}</span>}
                 {tag && <span className="rounded-full bg-info-bg px-2 text-[0.6875rem] font-semibold text-info-ink">{tag}</span>}
                 {labels.map((l) => (
@@ -383,7 +385,7 @@ export function Row({
         </div>
         {/* Middle: the first lines of the email (or the card's summary). Clicking them opens the email here. */}
         <div
-          className="min-w-0 flex-1 md:border-l md:border-line md:pr-8 md:pl-4"
+          className="min-w-0 flex-1 md:pr-16 @xl:border-l @xl:border-line @xl:pl-4"
           title={canRead ? (reading ? "Close the email" : "Read the whole email here") : undefined}
           onClick={(e) => {
             if (!canRead) return;
@@ -396,8 +398,9 @@ export function Row({
             <p className={`${card.summary.trim() ? "line-clamp-1" : "line-clamp-2"} text-sm leading-snug text-bark`}>{preview || "No preview."}</p>
           )}
         </div>
-        {/* What can be done with it: over the end of the row when pointed at, so it takes no room of its own. */}
-        <div className="flex items-center justify-end gap-1 md:absolute md:inset-y-0 md:right-0 md:pl-3 md:group-focus-within:bg-row md:group-hover:bg-row">
+        {/* What can be done with it: over the end of the row when pointed at, so it takes no room of its own
+            (on a phone, under it). Narrow, it sits over the last line and wraps rather than spill out. */}
+        <div className="flex max-w-full flex-wrap items-center justify-end gap-1 md:absolute md:right-0 md:bottom-0 md:pl-3 md:group-focus-within:bg-row md:group-hover:bg-row @xl:md:top-0">
           {actions.map((a) => (
             <button
               key={a.label}
