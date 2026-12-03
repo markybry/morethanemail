@@ -57,7 +57,7 @@ import {
 import type { BoardEmail, LaneCustom, LaneDTO, LaneTemplateDTO, ThreadSnapshot, WorkspaceDTO } from "@/lib/types";
 import { CardFace, CardBoardContext, type CardAge, type DropLine } from "./CardFace";
 import { EmailPanel, UNSORTED, type CardChoice } from "./EmailPanel";
-import { byCardDate, cardLabelIds, hasOwnLabel, senderAddress } from "@/lib/cards";
+import { byCardDate, cardLabelIds, hasOwnLabel, openInGmail, senderAddress } from "@/lib/cards";
 import { senderKey } from "@/lib/senders";
 import { useMail } from "./MailContext";
 import { ConfirmButton, InlineEdit } from "./ui";
@@ -828,11 +828,13 @@ export function LabelBoard({
     const at = args.pointerCoordinates;
     const target = at ? fileTargetAt(at.x, at.y) : null;
     if (target !== null) return [{ id: `${FILE}${target}` }];
-    // Lanes carry on out of sight behind the side panel: letting go there puts it back.
+    // Over the side panel: onto triage, at its top, or else nowhere (the lanes
+    // carry on out of sight behind it), so letting go puts it back.
     const p = args.pointerCoordinates;
-    const side = p && document.querySelector("[data-side-panel]")?.getBoundingClientRect();
-    if (p && side && p.x >= side.left && p.x <= side.right && p.y >= side.top && p.y <= side.bottom) return [];
     const hits = pointerWithin(args);
+    const side = p && document.querySelector("[data-side-panel]")?.getBoundingClientRect();
+    if (p && side && p.x >= side.left && p.x <= side.right && p.y >= side.top && p.y <= side.bottom)
+      return hits.filter((h) => h.id === DOCK_ID);
     // Over the dock: never a card scrolled out of sight behind it.
     const dock = hits.filter((h) => h.id === DOCK_ID);
     if (dock.length) return dock;
@@ -1270,6 +1272,13 @@ export function LabelBoard({
     },
     [lanes, nameOf],
   );
+  // A double-click: straight to the email in Gmail, where most of the work is
+  // done. The first click opened the card here; that closes again.
+  const openGmail = (threadId: string) => {
+    const e = emails[threadId];
+    if (e && openInGmail(e)) setSelected((cur) => (cur === threadId ? null : cur));
+  };
+
   const cardBoard = {
     toggleTask,
     ageOf,
@@ -1287,6 +1296,7 @@ export function LabelBoard({
     file: (threadId: string) => void file(threadId, true),
     label: (threadId: string) => setLabelAsk([threadId]),
     remove: (threadId: string) => void trash(threadId),
+    gmail: (threadId: string) => openGmail(threadId),
   };
 
   // ----- triage: keys to file the open email -----
@@ -1585,11 +1595,49 @@ export function LabelBoard({
   const newInId = parents.find((l) => l.id === newIn)?.id ?? (parents.find((l) => !l.finished) ?? parents[0])?.id ?? "";
   // The side panel: beside the board on a desktop, the last column on a phone.
   const [sideOpen] = useRightOpen();
-  const sideWidth = useStoredWidth("mte.w.summary", 360, 260, 640);
+  // Wide to start with: triage is read here. (A new key, so the old narrow width doesn't stick.)
+  const sideWidth = useStoredWidth("mte.w.right", 520, 300, 960);
   const onBoard = useMemo(
     () => shownLanes.filter((l) => !l.finished).flatMap((l) => l.threadIds.filter((t) => emails[t]).map((t) => ({ card: emails[t], status: l.name }))),
     [shownLanes, emails],
   );
+  // Triage, first in the side panel on the lanes.
+  const triageList = showDock ? (
+    <TriageDock
+      ids={triageIds}
+      trayIds={inboxTray}
+      flagOf={trayFlag}
+      emails={emails}
+      isInbox={isInbox}
+      hideLabelId={triageInbox ? undefined : sourceLabelId}
+      holding={fromDock}
+      source={lens ? { label: title.split("/").pop() ?? title, inbox: dockInbox, onToggle: toggleDockInbox } : undefined}
+      triage={{
+        file: (id) => file(id, true),
+        trash: (id) => void trash(id),
+      }}
+      tagOf={tagOf}
+      cutoff={{ from: triageFrom, applies: cutoffApplies }}
+      onOpen={openAny}
+      onGmail={openGmail}
+      onAllowSender={allowFrom}
+      onIgnoreSender={ignoreFrom}
+      onShowOlder={setShowOlder}
+      onClearQueue={async () => {
+        const before = triageFrom;
+        const at = await setTriageFrom("now");
+        setTriageFromState(at);
+        setShowOlder(false);
+        setUndo({
+          text: "Queue cleared: only new mail shows",
+          run: async () => {
+            setUndo(null);
+            setTriageFromState(await setTriageFrom(before));
+          },
+        });
+      }}
+    />
+  ) : undefined;
   const sidePanel = (
     <SidePanel
       onBoard={onBoard}
@@ -1602,6 +1650,7 @@ export function LabelBoard({
       openId={selected}
       labelName={lens?.name ?? null}
       onCreateTask={(t, due) => newCard(t, { filed: true, task: true, ...due })}
+      triageList={triageList}
       triage={
         showDock
           ? null
@@ -1652,7 +1701,7 @@ export function LabelBoard({
           view={view}
           onView={changeView}
           columns={[
-            { id: "side", name: "Tasks", count: null },
+            { id: "side", name: showDock ? "Triage" : "Tasks", count: showDock ? triageIds.length : null },
             ...(view !== "lanes"
               ? [{ id: view, name: view === "emails" ? "Inbox" : "Calendar", count: null }]
               : [...shownLanes.map((l) => ({ id: l.id, name: l.name, count: l.threadIds.length })), { id: "add", name: "+ Status", count: null }]),
@@ -1859,7 +1908,7 @@ export function LabelBoard({
         {!wide && (
           <section
             id="col-side"
-            aria-label="Tasks and summary"
+            aria-label="Triage, tasks and summary"
             className="paper w-[calc(100vw-1.5rem)] shrink-0 snap-start overflow-y-auto border-l border-line-strong md:hidden"
           >
             {sidePanel}
@@ -1868,52 +1917,17 @@ export function LabelBoard({
         </div>
 
         {view === "lanes" && visit && <Visitor lift={!!undo || !!saveError} onDone={() => setVisit(false)} />}
-        {showDock && (
-          <TriageDock
-            ids={triageIds}
-            trayIds={inboxTray}
-            flagOf={trayFlag}
-            emails={emails}
-            isInbox={isInbox}
-            hideLabelId={triageInbox ? undefined : sourceLabelId}
-            holding={fromDock}
-            source={lens ? { label: title.split("/").pop() ?? title, inbox: dockInbox, onToggle: toggleDockInbox } : undefined}
-            triage={{
-              file: (id) => file(id, true),
-              trash: (id) => void trash(id),
-            }}
-            tagOf={tagOf}
-            cutoff={{ from: triageFrom, applies: cutoffApplies }}
-            onOpen={openAny}
-            onAllowSender={allowFrom}
-            onIgnoreSender={ignoreFrom}
-            onShowOlder={setShowOlder}
-            onClearQueue={async () => {
-              const before = triageFrom;
-              const at = await setTriageFrom("now");
-              setTriageFromState(at);
-              setShowOlder(false);
-              setUndo({
-                text: "Queue cleared: only new mail shows",
-                run: async () => {
-                  setUndo(null);
-                  setTriageFromState(await setTriageFrom(before));
-                },
-              });
-            }}
-          />
-        )}
       </div>
       {wide && sideOpen && (
         <aside
           data-side-panel
-          aria-label="Tasks and summary"
-          className="paper relative flex min-h-0 shrink-0 flex-col border-l border-line-strong max-md:hidden md:w-[var(--w)] md:max-w-[45%]"
+          aria-label="Triage, tasks and summary"
+          className="paper relative flex min-h-0 shrink-0 flex-col border-l border-line-strong max-md:hidden md:w-[var(--w)] md:max-w-[50%]"
           style={widthVar(sideWidth.width)}
         >
           <ResizeHandle edge="left" width={sideWidth.width} onResize={sideWidth.setWidth} onDone={sideWidth.save} onReset={sideWidth.reset} label="Resize side panel" />
           <div className="flex shrink-0 items-center border-b border-line px-3 py-2">
-            <h2 className="font-display text-base font-semibold text-walnut">{lens ? title.split("/").pop() : "Tasks & summary"}</h2>
+            <h2 className="font-display text-base font-semibold text-walnut">{lens ? title.split("/").pop() : "Triage & tasks"}</h2>
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto">{sidePanel}</div>
         </aside>
@@ -2275,6 +2289,7 @@ function SortableEmail({ email, labelId, onOpen }: { email: BoardEmail; labelId:
       {...attributes}
       {...listeners}
       onClick={onOpen}
+      onDoubleClick={() => board?.gmail(email.threadId)}
       className={`relative touch-manipulation ${isDragging ? "opacity-30" : ""}`}
     >
       <div className={board?.justLinked === email.threadId ? "animate-pop" : ""}>

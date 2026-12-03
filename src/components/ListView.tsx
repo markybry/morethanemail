@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { fetchFiled, fetchLabelEmails } from "@/app/actions";
 import type { BoardEmail, FiledCard } from "@/lib/types";
-import { cardLabelIds, hasOwnLabel, latestThread } from "@/lib/cards";
+import { cardLabelIds, gmailLinkOf, hasOwnLabel, latestThread, openInGmail } from "@/lib/cards";
 import { senderName, shortDate } from "@/lib/format";
 import { useMail } from "./MailContext";
 import { NewCardForm } from "./NewCard";
@@ -303,6 +303,7 @@ export function Row({
   plain,
   when,
   onOpen,
+  onGmail,
   action,
   actions = action ? [action] : [],
   dragProps,
@@ -316,6 +317,7 @@ export function Row({
   plain?: boolean; // just an email, nothing added
   when: string;
   onOpen: (threadId: string) => void;
+  onGmail?: (threadId: string) => void; // a double-click (else straight to Gmail)
   action?: RowAction;
   actions?: RowAction[];
   dragProps?: React.ComponentProps<"li">; // a row that can be dragged up to the board
@@ -336,12 +338,17 @@ export function Row({
   const readId = "threadId" in latest ? latest.threadId : card.threadId;
   const canRead = !readId.startsWith("local:");
   const [reading, setReading] = useState(false);
+  const gmail = gmailLinkOf(card);
+  const toGmail = () => (onGmail ? onGmail(card.threadId) : openInGmail(card));
   return (
     <li
       {...dragProps}
       className={`list-row group animate-rise cursor-pointer px-3 py-2 ${dragProps ? "touch-manipulation select-none" : ""} ${dragging ? "opacity-30" : ""}`}
       style={{ animationDelay: `${Math.min(i, 15) * 25}ms` }}
       onClick={() => onOpen(card.threadId)}
+      // Most of the work is done in Gmail: a double-click goes straight there.
+      onDoubleClick={gmail ? toGmail : undefined}
+      title={gmail ? "Click to open, double-click to open in Gmail" : undefined}
     >
       <div className="relative flex flex-col gap-1 md:flex-row md:items-center md:gap-4">
         {/* Left: what it is. */}
@@ -403,6 +410,22 @@ export function Row({
               {a.label}
             </button>
           ))}
+          {gmail && (
+            <a
+              href={gmail}
+              target="_blank"
+              rel="noreferrer"
+              onClick={(e) => e.stopPropagation()}
+              onMouseDown={(e) => e.stopPropagation()}
+              onPointerDown={(e) => e.stopPropagation()}
+              onDoubleClick={(e) => e.stopPropagation()}
+              title="Open in Gmail"
+              aria-label="Open in Gmail"
+              className="btn btn-icon"
+            >
+              ↗
+            </a>
+          )}
           {canRead && (
             <button
               aria-expanded={reading}
@@ -428,7 +451,12 @@ export function Row({
           onTouchStart={(e) => e.stopPropagation()}
         >
           <ThreadView threadId={readId} />
-          <div className="mt-2 flex gap-3">
+          <div className="mt-2 flex flex-wrap gap-3">
+            {gmail && (
+              <a href={gmail} target="_blank" rel="noreferrer" className="btn">
+                Open in Gmail ↗
+              </a>
+            )}
             <button onClick={() => onOpen(card.threadId)} className="btn">
               Open card (reply, tasks, labels)
             </button>

@@ -1,11 +1,10 @@
 "use client";
 
-import { useBottomOpen, useLeftOpen, useRightOpen, useTriageCount } from "@/lib/panels";
+import { useLeftOpen, useRightOpen, useTriageCount } from "@/lib/panels";
 
-type Side = "left" | "bottom" | "right";
+type Side = "left" | "right";
 const BARS: Record<Side, React.SVGProps<SVGRectElement>> = {
   left: { x: 3, y: 4, width: 6, height: 16 },
-  bottom: { x: 3, y: 14, width: 18, height: 6 },
   right: { x: 15, y: 4, width: 6, height: 16 },
 };
 
@@ -75,20 +74,8 @@ export function LeftToggle() {
 
 // On the board only: they belong to it.
 export function BoardToggles() {
-  const [bottom, toggleBottom] = useBottomOpen();
   const [right, toggleRight] = useRightOpen();
   const count = useTriageCount();
-  return (
-    <>
-      <Toggle
-        side="bottom"
-        open={bottom}
-        onToggle={toggleBottom}
-        name="triage"
-        disabled={count === null ? "Nothing to triage here" : undefined}
-        badge={!bottom && count ? count : undefined}
-      />
-      <Toggle side="right" open={right} onToggle={toggleRight} name="tasks and summary" />
-    </>
-  );
+  // Triage is in the right panel: hidden, the toggle says how much is waiting there.
+  return <Toggle side="right" open={right} onToggle={toggleRight} name="triage and tasks" badge={!right && count ? count : undefined} />;
 }

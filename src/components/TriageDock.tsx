@@ -5,11 +5,10 @@ import { SortableContext, useSortable } from "@dnd-kit/sortable";
 import type { BoardEmail } from "@/lib/types";
 import { UNSORTED } from "./EmailPanel";
 import { useStoredFlag } from "@/lib/stored";
-import { useBottomOpen, useLeftOpen } from "@/lib/panels";
+import { useLeftOpen, useTriageOpen } from "@/lib/panels";
 import { useEffect, useRef, useState } from "react";
 import { Chevron, FoldHeader } from "./PanelToggle";
 import { isPlainEmail, Row, type RowAction } from "./ListView";
-import { heightVar, ResizeHandle, useStoredWidth } from "./Resizable";
 
 // Droppable id of the dock; the board reads it as "lane:" + the unsorted column.
 export const DOCK_ID = `lane:${UNSORTED}`;
@@ -35,9 +34,9 @@ function triageActions(t: Triage, e: BoardEmail, tag: string | undefined, sideba
   return out;
 }
 
-// Under the lanes: the mail still to triage, dragged straight up into a status.
-// The board only shows it when there is something in it. Folded (its chevron, or
-// the top bar's toggle), it's just its header bar.
+// First in the side panel, where most of the reading happens: the mail still to
+// triage, dragged across into a status. Folded (its chevron), it's just its
+// header (mail can still be dropped on it).
 export function TriageDock({
   ids,
   trayIds,
@@ -51,6 +50,7 @@ export function TriageDock({
   tagOf,
   cutoff,
   onOpen,
+  onGmail,
   onAllowSender,
   onIgnoreSender,
   onClearQueue,
@@ -69,16 +69,15 @@ export function TriageDock({
   tagOf: (threadId: string) => string | undefined;
   cutoff: { from: string | null; applies: boolean };
   onOpen: (threadId: string) => void;
+  onGmail: (threadId: string) => void; // a double-click on a row
   onAllowSender: (threadId: string) => Promise<void>; // that sender skips the tray from now on
   onIgnoreSender: (threadId: string) => Promise<void>;
   onClearQueue: () => Promise<void>;
   onShowOlder: (on: boolean) => void;
 }) {
-  const [open, toggle] = useBottomOpen();
+  const [open, toggle] = useTriageOpen();
   const [sidebar] = useLeftOpen();
   const [trayOpen, toggleTray] = useStoredFlag(TRAY_KEY, false);
-  // 0: as tall as its mail, up to 42%, until dragged to a height (desktop only).
-  const height = useStoredWidth("mte.h.triage", 0, 96, 4000);
   const { setNodeRef, isOver } = useDroppable({ id: DOCK_ID });
   const trayUnread = trayIds.filter((id) => emails[id]?.unread).length;
   const senderActions = (id: string): RowAction[] => [
@@ -97,6 +96,7 @@ export function TriageDock({
         tag={tag}
         flag={flag}
         onOpen={onOpen}
+        onGmail={onGmail}
         actions={[...triageActions(triage, e, tag, sidebar), ...more]}
       />
     );
@@ -106,24 +106,10 @@ export function TriageDock({
       ref={setNodeRef}
       id="col-inbox"
       aria-label="To triage"
-      style={open && height.width ? heightVar(height.width) : undefined}
-      className={`paper relative z-10 flex shrink-0 flex-col border-t-2 shadow-[0_-6px_16px_-10px_rgb(0_0_0/0.35)] transition-colors ${
-        !open ? "" : height.width ? "max-h-[42%] md:h-[var(--h)] md:max-h-[calc(100%-6rem)]" : "max-h-[42%]"
-      } ${isOver ? "border-terracotta" : "border-line-strong"}`}
+      className={`border-2 transition-colors ${isOver ? "border-terracotta bg-accent-soft/40" : "border-transparent"}`}
     >
-      {open && (
-        <ResizeHandle
-          edge="top"
-          width={height.width}
-          onResize={height.setWidth}
-          onDone={height.save}
-          onReset={height.reset}
-          label="Resize triage"
-        />
-      )}
-      {/* Folded, the dock is just this bar (mail can still be dropped on it). */}
       {(ids.length > 0 || trayIds.length > 0 || source) && (
-        <div className="flex shrink-0 flex-wrap items-center gap-2 px-4 py-1.5">
+        <div className="flex flex-wrap items-center gap-2 px-3 py-1.5">
           <FoldHeader title={isInbox ? "Inbox to triage" : "To triage"} open={open} onToggle={toggle} hint={open ? "Fold triage down" : "Show triage"}>
             <span className="text-xs text-muted">
               {ids.length}
@@ -133,22 +119,22 @@ export function TriageDock({
           {source && <SourceSwitch {...source} />}
           {open && <TriageFilter cutoff={cutoff} canClear={ids.length > 0} onShowOlder={onShowOlder} onClearQueue={onClearQueue} />}
           {open && (
-            <span className="min-w-0 truncate text-xs text-muted max-md:hidden">
-              Drag up into a status, hold over a card to link them{sidebar && ", or onto the sidebar to file"}
+            <span className="w-full text-xs text-muted max-md:hidden">
+              Drag into a status, hold over a card to link them{sidebar && ", or onto the sidebar to file"}
             </span>
           )}
         </div>
       )}
       {/* The last one being dragged out: the dock waits for the drop before it goes. */}
       {(open || !source) && ids.length === 0 && trayIds.length === 0 && (
-        <p className="px-4 py-1.5 text-sm text-muted">
+        <p className="px-3 py-1.5 text-sm text-muted">
           {holding || !source ? "Drop here to leave it in triage." : source.inbox ? "Nothing in the Inbox to triage." : `Nothing in ${source.label} to triage.`}
         </p>
       )}
       <SortableContext items={[...ids, ...trayIds].map((t) => `t:${t}`)} strategy={noShift}>
-        <div className="min-h-0 flex-1 overflow-y-auto">
+        <div>
           {open && ids.length > 0 && (
-            <ul className="space-y-1.5 px-4 pb-2 max-md:px-3">
+            <ul className="space-y-1.5 px-3 pb-2">
               {/* Moved up from the tray only because Gmail marked it Important: the tray's sender buttons come with it,
                   until the sender is chosen (always shown: starred, buttons gone; ignored: gone). */}
               {ids.map((id, i) => row(id, i, tagOf(id), flagOf(id) === INTERESTING ? senderActions(id) : [], flagOf(id)))}
@@ -162,7 +148,7 @@ export function TriageDock({
                 open={trayOpen}
                 onToggle={toggleTray}
                 hint="Mail Gmail sorted into Updates, Promotions, Social or Forums"
-                className="px-4 py-1.5"
+                className="px-3 py-1.5"
               >
                 <span className="text-xs text-muted">
                   {trayIds.length}
@@ -170,12 +156,12 @@ export function TriageDock({
                 </span>
               </FoldHeader>
               {trayOpen && (
-                <p className="px-4 pb-1 text-xs text-muted">
+                <p className="px-3 pb-1 text-xs text-muted">
                   Mail Gmail marks Important, mail from senders you know, starred mail and replies are already up with your main mail.
                 </p>
               )}
               {trayOpen && (
-                <ul className="space-y-1.5 px-4 pb-2 max-md:px-3">
+                <ul className="space-y-1.5 px-3 pb-2">
                   {trayIds.map((id, i) =>
                     row(
                       id,
@@ -222,7 +208,7 @@ function SourceSwitch({ label, inbox, onToggle }: { label: string; inbox: boolea
 }
 
 // What triage shows: all mail, or only what came after the queue was last
-// cleared, and clearing it now. Next to the title, opening upward over the lanes.
+// cleared, and clearing it now. Next to the title, opening down over the list.
 function TriageFilter({
   cutoff,
   canClear,
@@ -269,7 +255,7 @@ function TriageFilter({
         <div
           role="dialog"
           aria-label="Triage filter"
-          className="animate-drop-in absolute bottom-full left-0 z-30 mb-1 w-72 max-w-[calc(100vw-2rem)] origin-bottom-left space-y-3 rounded-xl border border-line bg-cream p-3 text-sm text-ink shadow-lg"
+          className="animate-drop-in absolute top-full left-0 z-30 mt-1 w-72 max-w-[calc(100vw-2rem)] origin-top-left space-y-3 rounded-xl border border-line bg-cream p-3 text-sm text-ink shadow-lg"
         >
           {since && (
             <div className="space-y-1.5">
@@ -310,6 +296,7 @@ function DraggableRow({
   tag,
   flag,
   onOpen,
+  onGmail,
   actions,
 }: {
   i: number;
@@ -318,6 +305,7 @@ function DraggableRow({
   tag?: string;
   flag?: string;
   onOpen: (threadId: string) => void;
+  onGmail: (threadId: string) => void;
   actions: RowAction[];
 }) {
   // Dragged out, never dropped on: anything let go over the dock lands on the dock itself.
@@ -336,6 +324,7 @@ function DraggableRow({
       plain={isPlainEmail(card)}
       when={card.date}
       onOpen={onOpen}
+      onGmail={onGmail}
       actions={actions}
       dragProps={{
         // The row is its own handle, so Enter on a button inside it still presses the button.

@@ -5,7 +5,7 @@ import type { BoardEmail } from "@/lib/types";
 import { dueLabel, isOverdue, senderName, shortDate, timeAgo } from "@/lib/format";
 import { useMail } from "./MailContext";
 import { useTheme } from "./ThemeContext";
-import { cardLabelIds, latestThread, nextAction, senderAddress } from "@/lib/cards";
+import { cardLabelIds, gmailLinkOf, latestThread, nextAction, senderAddress } from "@/lib/cards";
 
 // What the board offers its cards: ticking off next actions without opening
 // the card, and how long the card has sat in its status.
@@ -42,6 +42,7 @@ export const CardBoardContext = createContext<{
   file: (threadId: string) => void; // filed in Inbox: just information
   label: (threadId: string) => void; // add a label, without filing
   remove: (threadId: string) => void; // to Gmail's Trash
+  gmail: (threadId: string) => void; // a double-click: straight to the email in Gmail
 } | null>(null);
 
 const LATEST_SHOWN = 3;
@@ -101,6 +102,7 @@ export function CardFace({
   const open = email.tasks.filter((t) => !t.done).length;
   const done = email.tasks.length - open;
   const summary = email.summary.trim();
+  const gmail = gmailLinkOf(email);
 
   // Other labels on the email, most specific only ("Clients/Acme" implies "Clients").
   // The workspace's own label and its parents go without saying.
@@ -133,6 +135,22 @@ export function CardFace({
         <span className="shrink-0 text-muted" title={`Last change ${new Date(lastChange).toLocaleString()}`}>
           {timeAgo(lastChange)}
         </span>
+        {gmail && !dragging && (
+          // Pointed at: one click to the email in Gmail (or double-click the card).
+          <a
+            href={gmail}
+            target="_blank"
+            rel="noreferrer"
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => e.stopPropagation()}
+            onDoubleClick={(e) => e.stopPropagation()}
+            title="Open in Gmail (or double-click the card)"
+            aria-label="Open in Gmail"
+            className="btn btn-icon -my-1 shrink-0 px-1.5 py-0 text-xs md:opacity-0 md:group-focus-within/card:opacity-100 md:group-hover/card:opacity-100"
+          >
+            ↗
+          </a>
+        )}
       </div>
       <div
         className={`mt-0.5 text-sm leading-snug ${compact ? "line-clamp-2" : ""} ${email.unread ? "font-extrabold text-walnut" : "font-semibold text-ink"}`}

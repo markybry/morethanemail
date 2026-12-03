@@ -1,17 +1,22 @@
 import { useSyncExternalStore } from "react";
-import { setStoredFlag, useMedia, useStoredFlag } from "./stored";
+import { setStoredFlag, useStoredFlag } from "./stored";
 
-// The panels around the board: the left sidebar, triage along the bottom, and
-// tasks and summary on the right. Their toggles sit in the top bar.
-const BOTTOM = "mte.triageOpen";
+// The panels around the board: the left sidebar, and on the right triage, tasks
+// and summary. Their toggles sit in the top bar.
+const TRIAGE = "mte.triageOpen";
+const RIGHT = "mte.sideOpen";
 
 export const useLeftOpen = () => useStoredFlag("mte.leftOpen", true);
-export const useBottomOpen = () => useStoredFlag(BOTTOM, true);
-// Starts hidden where it would squeeze the board.
-export const useRightOpen = () => useStoredFlag("mte.sideOpen", useMedia("(min-width: 1600px)", true));
+// Triage, folded or not, at the top of the right panel.
+export const useTriageOpen = () => useStoredFlag(TRIAGE, true);
+// Open to start with: triage is there.
+export const useRightOpen = () => useStoredFlag(RIGHT, true);
 
 // So a link to triage shows its mail even if it was hidden last time.
-export const unfoldTriage = () => setStoredFlag(BOTTOM, true);
+export const unfoldTriage = () => {
+  setStoredFlag(RIGHT, true);
+  setStoredFlag(TRIAGE, true);
+};
 
 // How much mail there is to triage on the board being looked at; null when
 // there's no triage panel to show (an empty one, another view, another page).

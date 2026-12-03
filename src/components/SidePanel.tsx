@@ -14,7 +14,8 @@ import { FoldHeader } from "./PanelToggle";
 const RECENT_KEY = "recentlyOpened";
 
 // Beside every view (a column of its own on phones), seen through the open
-// label: tasks first, then new replies, sent mail waiting for an answer, cards
+// label: triage first (on the lanes, where most of the reading happens), then
+// tasks, new replies, sent mail waiting for an answer, cards
 // stuck too long, and what was opened lately. Each part folds, and stays folded.
 export function SidePanel({
   onBoard,
@@ -28,6 +29,7 @@ export function SidePanel({
   labelName,
   onCreateTask,
   triage,
+  triageList,
   onAddToBoard,
   onFileWaiting,
   onTrashWaiting,
@@ -44,6 +46,7 @@ export function SidePanel({
   labelName: string | null; // null on All
   onCreateTask: (title: string, due: Due) => Promise<unknown>;
   triage: { count: number; go: () => void } | null; // mail to triage, when it's out of sight
+  triageList?: React.ReactNode; // the mail to triage itself, on the lanes
   onAddToBoard: (threadId: string) => void | Promise<void>;
   onFileWaiting: (threadId: string) => Promise<boolean>;
   onTrashWaiting: (threadId: string) => Promise<boolean>;
@@ -79,7 +82,8 @@ export function SidePanel({
 
   return (
     <div className="divide-y divide-dashed divide-line-strong">
-      {triage && triage.count > 0 && (
+      {triageList}
+      {!triageList && triage && triage.count > 0 && (
         <div className="px-3 py-2">
           <button onClick={triage.go} className="btn">
             {triage.count} to triage ›

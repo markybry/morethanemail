@@ -95,9 +95,9 @@ export function EmailPanel(p: Props) {
             <>
               <span>{senderName(latest.from)}</span>
               {emailCount > 1 && <span>· {emailCount} emails</span>}
-              {emailCount === 1 && !email.local && (
-                <a href={gmailLink(email.threadId)} target="_blank" rel="noreferrer" className="btn">
-                  Open in Gmail ↗
+              {newest && (
+                <a href={gmailLink(newest.threadId)} target="_blank" rel="noreferrer" className="btn" title="Reply and work on it in Gmail">
+                  {emailCount > 1 ? "Open newest in Gmail ↗" : "Open in Gmail ↗"}
                 </a>
               )}
               {fileButton}
