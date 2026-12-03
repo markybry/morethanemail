@@ -497,6 +497,7 @@ async function archiveFor(user: Awaited<ReturnType<typeof requireUser>>, threadI
 // cards, and any lanes in it, to the lane it sits in.
 export async function deleteLane(laneId: string) {
   const { lane } = await ownLane(laneId);
+  if (lane.role) throw new Error("A system status can be renamed, but not deleted.");
   await db.$transaction([
     ...(lane.parentId
       ? [

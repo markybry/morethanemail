@@ -233,7 +233,7 @@ export function CardFace({
               </option>
             ))}
           </select>
-          {!email.local && (
+          {(
             <button onClick={() => board.label(email.threadId)} className="btn px-2.5 text-sm" title="Add a label" aria-label="Add a label">
               🏷️
             </button>

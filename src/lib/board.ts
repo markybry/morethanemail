@@ -110,6 +110,7 @@ export function toBoardEmail(stored: EmailWithMeta | undefined, live?: ThreadSum
     partOf: stored?.parent?.threadId ?? null,
     done: !!stored?.placements?.some((p) => p.lane.finished),
     doneLaneId: stored?.placements?.find((p) => p.lane.finished)?.lane.id ?? null,
+    seenAt: stored?.lastSeenAt?.toISOString() ?? null,
     hidden: !!stored?.hiddenAt && new Date(threads[0].date).getTime() <= stored.hiddenAt.getTime(),
     activity: stored?.activity?.map((a) => ({ kind: a.kind, detail: a.detail, at: a.createdAt.toISOString() })) ?? [],
   };
@@ -161,9 +162,9 @@ export function upsertEmail(userId: string, t: ThreadSnapshot) {
 const DEFAULT_STATUSES = [
   { name: "To do", reopenOnReply: false },
   { name: "WIP", reopenOnReply: false },
-  { name: "Waiting", reopenOnReply: true },
-  { name: "Blocked", reopenOnReply: false },
-  { name: "Done", reopenOnReply: true, finished: true },
+  { name: "Waiting", reopenOnReply: true, role: "waiting" },
+  { name: "Blocked", reopenOnReply: false, role: "blocked" },
+  { name: "Done", reopenOnReply: true, finished: true, role: "done" },
 ];
 
 // The main workflow (stored as the Inbox workspace), with default statuses the
@@ -177,6 +178,16 @@ export async function ensureMainWorkflow(user: User) {
   });
   if (ws._count.lanes === 0) {
     await db.lane.createMany({ data: DEFAULT_STATUSES.map((s, position) => ({ workspaceId: ws.id, position, ...s })) });
+  } else {
+    // The system statuses are always there: any missing one is added at the end.
+    const have = new Set(
+      (await db.lane.findMany({ where: { workspaceId: ws.id, role: { not: null } }, select: { role: true } })).map((l) => l.role),
+    );
+    const missing = DEFAULT_STATUSES.filter((s) => s.role && !have.has(s.role));
+    if (missing.length) {
+      const end = (await db.lane.aggregate({ where: { workspaceId: ws.id }, _max: { position: true } }))._max.position ?? 0;
+      await db.lane.createMany({ data: missing.map((s, i) => ({ workspaceId: ws.id, position: end + 1 + i, ...s })) });
+    }
   }
   return ws;
 }
@@ -203,7 +214,7 @@ export async function loadLaneTemplates(userId: string): Promise<LaneTemplateDTO
 }
 
 export const laneDTO = (
-  l: { id: string; name: string; reopenOnReply: boolean; finished: boolean; labelId: string | null; parentId: string | null },
+  l: { id: string; name: string; reopenOnReply: boolean; finished: boolean; labelId: string | null; parentId: string | null; role?: string | null },
   threadIds: string[] = [],
   since: Record<string, string> = {},
 ): LaneDTO => ({
@@ -213,6 +224,7 @@ export const laneDTO = (
   finished: l.finished,
   labelId: l.labelId,
   parentId: l.parentId,
+  role: l.role === "waiting" || l.role === "blocked" || l.role === "done" ? l.role : null,
   threadIds,
   since,
 });

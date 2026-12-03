@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { fetchRecentlyOpened, type RecentOpen } from "@/app/actions";
 import type { BoardEmail } from "@/lib/types";
 import { senderName, timeAgo } from "@/lib/format";
@@ -8,7 +8,6 @@ import { useStoredFlag } from "@/lib/stored";
 import { cached, remember } from "@/lib/clientCache";
 import type { Due } from "./DuePicker";
 import { lateCount, SIDE_DELAY_MS, TaskList, useTaskRows, type OnBoard } from "./TaskList";
-import { WaitingForReplies } from "./WaitingForReplies";
 import { FoldHeader } from "./PanelToggle";
 
 const RECENT_KEY = "recentlyOpened";
@@ -22,7 +21,6 @@ export function SidePanel({
   live,
   gone,
   inLensIds,
-  ageOf,
   toggleTask,
   onOpen,
   openId,
@@ -31,16 +29,11 @@ export function SidePanel({
   triage,
   triageList,
   chats,
-  onAddToBoard,
-  onFileWaiting,
-  onTrashWaiting,
-  firstLaneName,
 }: {
   onBoard: OnBoard[]; // cards in a status, already filtered to the label
   live: Record<string, BoardEmail>; // everything the board has loaded
   gone: Set<string>; // deleted just now
   inLensIds: (labelIds: string[]) => boolean; // under the open label (always true for All)
-  ageOf: (threadId: string) => { text: string; stale: boolean } | null;
   toggleTask: (cardId: string, taskId: string, done: boolean) => void;
   onOpen: (threadId: string) => void;
   openId: string | null; // the card open now, so "recently opened" keeps up
@@ -49,18 +42,11 @@ export function SidePanel({
   triage: { count: number; go: () => void } | null; // mail to triage, when it's out of sight
   triageList?: React.ReactNode; // the mail to triage itself, on the lanes
   chats?: React.ReactNode; // instant-message chats (WhatsApp), after triage
-  onAddToBoard: (threadId: string) => void | Promise<void>;
-  onFileWaiting: (threadId: string) => Promise<boolean>;
-  onTrashWaiting: (threadId: string) => Promise<boolean>;
-  firstLaneName: string;
 }) {
   const tasks = useTaskRows(onBoard, live, gone, inLensIds);
   const late = lateCount(tasks.rows);
   const replies = onBoard.filter((x) => x.card.newReply);
-  const stuck = onBoard.filter((x) => ageOf(x.card.threadId)?.stale);
 
-  const [waiting, setWaiting] = useState<number | null>(null);
-  const keepWaiting = useCallback((w: { labelIds: string[] }) => inLensIds(w.labelIds), [inLensIds]);
 
   // Fetched again each time a card is closed.
   const [recent, setRecent] = useState<RecentOpen[] | null>(() => cached<RecentOpen[]>(RECENT_KEY) ?? null);
@@ -104,22 +90,6 @@ export function SidePanel({
       </Section>
       <Section id="replies" title="New replies" count={replies.length}>
         <CardRows rows={replies.map(({ card, status }) => ({ card, right: status }))} onOpen={onOpen} empty="No new replies on these cards." />
-      </Section>
-      <Section id="waiting" title="Waiting for a reply" count={waiting}>
-        <WaitingForReplies
-          compact
-          className=""
-          onCount={setWaiting}
-          keep={keepWaiting}
-          onOpen={onOpen}
-          onAddToBoard={onAddToBoard}
-          onFile={onFileWaiting}
-          onTrash={onTrashWaiting}
-          firstLaneName={firstLaneName}
-        />
-      </Section>
-      <Section id="stuck" title="Stuck" count={stuck.length} hint="In a status that waits on others for a week or more">
-        <CardRows rows={stuck.map(({ card }) => ({ card, right: ageOf(card.threadId)?.text ?? "" }))} onOpen={onOpen} empty="Nothing stuck." />
       </Section>
       <Section id="recent" title="Recently opened" count={recentShown.length}>
         {!recent && <p className="text-sm text-muted">…</p>}

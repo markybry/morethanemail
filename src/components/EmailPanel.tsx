@@ -11,10 +11,12 @@ import {
   deleteNote,
   searchMail,
   removeMessageFromCard,
+  createWorkspace,
   setEmailLabels,
   updateCard,
   updateTicket,
 } from "@/app/actions";
+import type { MailLabel } from "@/lib/mail";
 import type { BoardEmail, ThreadSnapshot } from "@/lib/types";
 import { gmailLink, isLocalThread, senderName, shortDate } from "@/lib/format";
 import { cardLabelIds, latestThread, senderAddress } from "@/lib/cards";
@@ -140,7 +142,8 @@ export function EmailPanel(p: Props) {
       )}
       {email.messages.length > 0 && <Messages email={email} onChange={onChange} />}
       {/* Labels always come before tasks: what it's about, then what to do. */}
-      {!email.local && <Labels email={email} here={p.workspaceLabelId} onLabelsChange={p.onLabelsChange} />}
+      {/* A ticket has labels too (kept in the app), with its linked emails' as well. */}
+      <Labels email={email} here={p.workspaceLabelId} onLabelsChange={p.onLabelsChange} />
       <TaskList email={email} snapshot={snapshot(email)} onChange={onChange} />
       <Linked
         email={email}
@@ -620,7 +623,12 @@ function Labels({
             const name = parent ? `${parent}/${ownName}` : ownName;
             setBusy(true);
             setError("");
-            const res = await createLabelForEmail(email.threadId, name);
+            // A ticket's labels are kept in the app: the label is made in Gmail, then put on the ticket.
+            const res: { label?: MailLabel; labelIds?: string[]; error?: string } = email.local
+              ? await createWorkspace(name).then(async (made) =>
+                  made.label ? { label: made.label, ...(await setEmailLabels(email.threadId, [made.label.id], [])) } : { error: made.error },
+                )
+              : await createLabelForEmail(email.threadId, name);
             setBusy(false);
             if (res.error || !res.label) return setError(res.error ?? "Couldn't create the label.");
             if (res.labelIds) onLabelsChange({ [email.threadId]: res.labelIds });

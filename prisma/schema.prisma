@@ -62,6 +62,9 @@ model Lane {
   position      Int         @default(0)
   reopenOnReply Boolean     @default(false) // a new reply sends the email back to unsorted
   finished      Boolean     @default(false) // work here is finished (Done); not counted as open
+  // A system status the app moves cards into by itself: "waiting" (you replied
+  // last), "blocked" (waiting too long) or "done". Renamed freely, never deleted.
+  role          String?
   labelId       String?
   parentId      String?
   parent        Lane?       @relation("SubLanes", fields: [parentId], references: [id], onDelete: Cascade)

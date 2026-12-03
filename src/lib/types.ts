@@ -63,6 +63,7 @@ export type BoardEmail = ThreadSnapshot & {
   done: boolean; // in a finished status: off the board, in Inbox
   doneLaneId: string | null; // that finished status
   hidden: boolean; // filed (in Inbox) until a newer message arrives
+  seenAt: string | null; // seen up to then (opened, or put in a status)
   activity: ActivityDTO[]; // the card's latest few changes, newest first
 };
 
@@ -96,7 +97,9 @@ export type LaneDTO = {
   since: Record<string, string>;
   labelId: string | null; // the label whose board added it (null: on All, so everywhere)
   parentId: string | null; // the status it sits in, on the boards above that label
+  role: LaneRole | null; // a system status: cards move into it by themselves; never deleted
 };
+export type LaneRole = "waiting" | "blocked" | "done";
 
 // What one label's board changes about the statuses it inherits (see lib/lanes).
 export type LaneCustom = { names: Record<string, string>; hidden: Record<string, boolean>; order: string[] };
