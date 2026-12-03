@@ -826,6 +826,7 @@ export function LabelBoard({
   // The user replied last: the card waits for the other side, in Waiting (from
   // triage, or a status of their own like To do). Not if they put it where it is
   // after that message, or opened it in triage since: what's placed by hand stays.
+  // New emails the user sent stay in triage until they sort them.
   // In Waiting a week with no answer (and not in one of its sections): Blocked.
   // A reply sends it back to triage, as before. Each move can be undone.
   const autoTried = useRef(new Set<string>());
@@ -857,6 +858,9 @@ export function LabelBoard({
     for (const t of triageIds) {
       const e = emails[t];
       if (!e || e.local || autoTried.current.has(`w:${t}`) || !fromMe(e) || !inLens(e)) continue;
+      // A new email the user sent (no answer yet, not in the inbox) stays in
+      // triage for them to sort: they're the one who just wrote it.
+      if (sentIds.includes(t) && !cardLabelIds(e).includes("INBOX")) continue;
       if (e.seenAt && Date.parse(cardDate(e)) <= Date.parse(e.seenAt) + 1000) continue;
       toWait.push(t);
     }
