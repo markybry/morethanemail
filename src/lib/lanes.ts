@@ -61,7 +61,7 @@ export function resolveLanes(lanes: LaneDTO[], chain: string[], custom: Record<s
   return ids.map((id) => ({
     ...byId.get(id)!,
     name: names.get(id)!,
-    hidden: !byId.get(id)!.role && (hidden.get(id) ?? false), // a system status always shows
+    hidden: hidden.get(id) ?? false,
     inheritedName: above.get(id)!,
   }));
 }

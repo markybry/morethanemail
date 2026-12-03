@@ -52,16 +52,15 @@ import {
   saveLaneTemplate,
   setEmailLabels,
   setLaneFinished,
-  setLaneReopenOnReply,
   updateTask,
 } from "@/app/actions";
 import type { ChatDTO, BoardEmail, LaneCustom, LaneDTO, LaneTemplateDTO, ThreadSnapshot, WorkspaceDTO } from "@/lib/types";
 import { CardFace, CardBoardContext, type CardAge, type DropLine } from "./CardFace";
 import { EmailPanel, UNSORTED, type CardChoice } from "./EmailPanel";
-import { byCardDate, cardDate, cardLabelIds, hasOwnLabel, latestThread, openInGmail, senderAddress } from "@/lib/cards";
+import { byCardDate, cardLabelIds, hasOwnLabel, latestThread, openInGmail, senderAddress } from "@/lib/cards";
 import { senderKey } from "@/lib/senders";
 import { useMail } from "./MailContext";
-import { ConfirmButton, InlineEdit } from "./ui";
+import { ConfirmButton, InlineEdit, KebabMenu } from "./ui";
 import { ResizeHandle, useStoredWidth, widthVar } from "./Resizable";
 import { ThemeIcon, useTheme } from "./ThemeContext";
 import { CalendarBoard } from "./CalendarBoard";
@@ -133,7 +132,7 @@ const LINK_HOLD_MS = 200;
 // would go), so the one being aimed at keeps still.
 const noShift = () => null;
 const GENERAL = "__general"; // the row for cards with no sub-label
-const STALE_DAYS = 7; // a card waiting this long is flagged
+const STALE_DAYS = 7; // a card waiting this long for a reply is flagged
 const REFRESH_MS = 2 * 60_000; // how often cards in a status are checked for new replies
 
 // A row of the board: one sub-label of the label being looked through.
@@ -353,25 +352,10 @@ export function LabelBoard({
       setRecentIds(cardIds);
       const missing = cardIds.filter((id) => !emailsRef.current[id] && !res.emails.some((e) => e.threadId === id));
       if (missing.length && !fromCache) void refreshEmails(missing).then((r) => mergeEmails(r.emails));
-      // Cards already in a status, Done cards, and emails added to a card, aren't unsorted.
-      // A Done card with a new reply comes back to triage (and out of Done).
-      const reopens = new Set(lanesRef.current.filter((l) => l.reopenOnReply).map((l) => l.id));
-      const reopenedDone = fromCache
-        ? []
-        : res.emails
-            .filter((e) => e.done && e.newReply && !fromMe(e) && !e.partOf && !!e.doneLaneId && reopens.has(e.doneLaneId))
-            .map((e) => e.threadId);
-      if (reopenedDone.length) {
-        setEmails((prev) => {
-          const next = { ...prev };
-          for (const id of reopenedDone) if (next[id]) next[id] = { ...next[id], done: false, doneLaneId: null };
-          return next;
-        });
-        void save(() => arrangeEmails(workspace.id, { lanes: [], unsorted: reopenedDone, snapshots: [] }), () => {});
-      }
+      // Cards already in a status, done or archived cards, and emails added to a
+      // card, aren't unsorted. Nothing moves by itself: a reply shows on the card.
       const ids = res.emails
-        .filter((e) => !e.hidden && !placedRef.current.has(e.threadId) && !(e.homeId && e.homeId !== workspace.id) && !e.partOf)
-        .filter((e) => !e.done || reopenedDone.includes(e.threadId))
+        .filter((e) => !e.hidden && !placedRef.current.has(e.threadId) && !(e.homeId && e.homeId !== workspace.id) && !e.partOf && !e.done)
         .map((e) => e.threadId);
       // Tickets with no email aren't in Gmail's list; keep the unsorted ones.
       const tickets = Object.values(emailsRef.current)
@@ -379,7 +363,6 @@ export function LabelBoard({
         .map((e) => e.threadId);
       setUnsorted([...tickets, ...ids]);
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
     [workspace.id, mergeEmails],
   );
   const showSent = useCallback(
@@ -539,7 +522,6 @@ export function LabelBoard({
     setUnsorted(cols.unsorted);
   };
 
-  const reopened = useRef(new Set<string>());
   // When something was last sorted by hand, so only that (not a reload) counts as emptying triage.
   const acted = useRef(0);
 
@@ -547,7 +529,6 @@ export function LabelBoard({
   // `before` is the board as it was, restored if the save fails.
   const persist = async (threadId: string, from: string | undefined, to: string, cols: Columns, before: Columns) => {
     if (from === to && to === UNSORTED) return false;
-    reopened.current.add(threadId);
     acted.current = Date.now();
     // Taken back out of the workflow: it shows in the first column again, Recent included.
     if (to === UNSORTED) setRecentIds((prev) => (prev.includes(threadId) ? prev : [threadId, ...prev]));
@@ -583,17 +564,27 @@ export function LabelBoard({
 
   // Clear a finished status's cards off the board: they're kept in Inbox.
   // Seen through a label, only the cards shown here go.
+  // Archive a list's cards (its ⋮ menu): off the board, done, kept in the Inbox view.
   const archiveDone = async (laneId: string, ids: string[]) => {
-    const lane = lanes.find((l) => l.id === laneId);
-    if (!lane?.finished || !ids.length) return;
+    if (!lanes.some((l) => l.id === laneId) || !ids.length) return;
     // The column also holds the cards of statuses that sit in it.
     const groups = lanes.map((l) => ({ id: l.id, ids: l.threadIds.filter((t) => ids.includes(t)) })).filter((g) => g.ids.length);
     const before = lanes;
+    const markDone = (done: boolean) =>
+      setEmails((prev) => {
+        const next = { ...prev };
+        for (const t of ids) if (next[t]) next[t] = { ...next[t], done };
+        return next;
+      });
     setLanes((prev) => prev.map((l) => ({ ...l, threadIds: l.threadIds.filter((t) => !ids.includes(t)) })));
+    markDone(true); // so it doesn't turn up in triage instead
     if (selected && ids.includes(selected)) setSelected(null);
     const ok = await save(
       () => Promise.all(groups.map((g) => archiveDoneCards(g.id, g.ids))),
-      () => setLanes(before),
+      () => {
+        setLanes(before);
+        markDone(false);
+      },
     );
     if (ok) setJustDone(laneId);
   };
@@ -642,36 +633,6 @@ export function LabelBoard({
   const laneWidth = useStoredWidth("mte.w.lanes", 0, 200, 720); // 0: fitted to the screen, until dragged to a width
   const snapshot = useRef<(Columns & { from?: string }) | null>(null);
 
-  // A new reply on an email in a "reopen on reply" lane (Done, Waiting...)
-  // sends it back to unsorted to be triaged again. Each email is tried once per
-  // visit so a failing save can't loop, and emails the user places themselves
-  // stay where they're put.
-  useEffect(() => {
-    if (activeId) return;
-    const back = lanes
-      .filter((l) => l.reopenOnReply)
-      .flatMap((l) => l.threadIds)
-      .filter((t) => emails[t]?.newReply && !fromMe(emails[t]) && !reopened.current.has(t));
-    if (!back.length) return;
-    back.forEach((t) => reopened.current.add(t));
-    const before = { lanes, unsorted };
-    const next = {
-      lanes: lanes.map((l) => ({ ...l, threadIds: l.threadIds.filter((t) => !back.includes(t)) })),
-      unsorted: byDate([...unsorted.filter((t) => !back.includes(t)), ...back]),
-    };
-    const changed = next.lanes.filter((l, i) => l.threadIds.length !== lanes[i].threadIds.length);
-    apply(next);
-    void save(
-      () =>
-        arrangeEmails(workspace.id, {
-          lanes: changed.map((l) => ({ laneId: l.id, threadIds: l.threadIds })),
-          unsorted: back,
-          snapshots: [],
-        }),
-      () => apply(before),
-    );
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs when emails or lanes change
-  }, [emails, lanes, activeId]);
 
   // What this view shows: only cards in the lens. Moves still work on the full lanes.
   // A column holds its own cards, then those of statuses that sit in it. One hidden
@@ -822,95 +783,6 @@ export function LabelBoard({
     () => (triageInbox ? inboxMain : shownUnsorted).filter((t) => !placed.has(t) && !emails[t]?.done),
     [triageInbox, inboxMain, shownUnsorted, placed, emails],
   );
-  // ----- cards moving by themselves -----
-  // The user replied last: the card waits for the other side, in Waiting (from
-  // triage, or a status of their own like To do). Not if they put it where it is
-  // after that message, or opened it in triage since: what's placed by hand stays.
-  // New emails the user sent stay in triage until they sort them.
-  // In Waiting a week with no answer (and not in one of its sections): Blocked.
-  // A reply sends it back to triage, as before. Each move can be undone.
-  const autoTried = useRef(new Set<string>());
-  useEffect(() => {
-    if (activeId) return;
-    const waiting = lanes.find((l) => l.role === "waiting");
-    const blocked = lanes.find((l) => l.role === "blocked");
-    if (!waiting) return;
-    const toWait: string[] = [];
-    const toBlock: string[] = [];
-    for (const l of lanes) {
-      const col = lanes.find((x) => x.id === columnOf(l.id));
-      if (col?.role || col?.finished) {
-        if (blocked && l.id === waiting.id)
-          for (const t of l.threadIds) {
-            const since = l.since[t];
-            if (since && Date.now() - Date.parse(since) >= STALE_DAYS * 86_400_000 && !autoTried.current.has(`b:${t}`)) toBlock.push(t);
-          }
-        continue;
-      }
-      for (const t of l.threadIds) {
-        const e = emails[t];
-        if (!e || e.local || autoTried.current.has(`w:${t}`) || !fromMe(e)) continue;
-        const since = l.since[t];
-        if (since && Date.parse(cardDate(e)) <= Date.parse(since)) continue;
-        toWait.push(t);
-      }
-    }
-    for (const t of triageIds) {
-      const e = emails[t];
-      if (!e || e.local || autoTried.current.has(`w:${t}`) || !fromMe(e) || !inLens(e)) continue;
-      // A new email the user sent (no answer yet, not in the inbox) stays in
-      // triage for them to sort: they're the one who just wrote it.
-      if (sentIds.includes(t) && !cardLabelIds(e).includes("INBOX")) continue;
-      if (e.seenAt && Date.parse(cardDate(e)) <= Date.parse(e.seenAt) + 1000) continue;
-      toWait.push(t);
-    }
-    if (!toWait.length && !toBlock.length) return;
-    toWait.forEach((t) => autoTried.current.add(`w:${t}`));
-    toBlock.forEach((t) => autoTried.current.add(`b:${t}`));
-    const before = { lanes, unsorted };
-    let cols: Columns = { lanes, unsorted };
-    for (const t of toWait) cols = moveInto(cols, t, waiting.id);
-    for (const t of toBlock) cols = moveInto(cols, t, blocked!.id);
-    const now = new Date().toISOString();
-    const moved = new Set([...toWait, ...toBlock]);
-    cols = {
-      ...cols,
-      lanes: cols.lanes.map((l) => ({ ...l, since: { ...l.since, ...Object.fromEntries(l.threadIds.filter((t) => moved.has(t)).map((t) => [t, now])) } })),
-    };
-    const changed = cols.lanes.filter((l, i) => l.threadIds.join() !== lanes[i]?.threadIds.join());
-    const fromTriage = toWait.filter((t) => !lanes.some((l) => l.threadIds.includes(t)));
-    apply(cols);
-    void save(
-      () =>
-        arrangeEmails(workspace.id, {
-          lanes: changed.map((l) => ({ laneId: l.id, threadIds: l.threadIds })),
-          unsorted: [],
-          snapshots: toWait.map((t) => emails[t]).filter((e): e is BoardEmail => !!e).map(snapshotOf),
-        }),
-      () => apply(before),
-    );
-    const parts = [
-      toWait.length ? `${toWait.length} to ${nameOf(waiting)} (you replied last)` : "",
-      toBlock.length && blocked ? `${toBlock.length} to ${nameOf(blocked)} (waiting a week)` : "",
-    ].filter(Boolean);
-    setUndo({
-      text: `Moved ${parts.join(", ")}`,
-      run: async () => {
-        setUndo(null);
-        apply(before);
-        await save(
-          () =>
-            arrangeEmails(workspace.id, {
-              lanes: before.lanes.filter((l) => changed.some((c) => c.id === l.id)).map((l) => ({ laneId: l.id, threadIds: l.threadIds })),
-              unsorted: fromTriage,
-              snapshots: [],
-            }),
-          () => {},
-        );
-      },
-    });
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs as cards and statuses change
-  }, [lanes, emails, triageIds, activeId]);
 
   // Primary first, then the tray, so triage keys step on into the tray.
   const firstList = [...triageIds, ...inboxTray];
@@ -1264,7 +1136,6 @@ export function LabelBoard({
   }
 
   async function removeLane(lane: LaneDTO) {
-    if (lane.role) return; // a system status stays, on every board
     if (!isOwn(lane)) return setHiddenHere(lane.id, true);
     const before = { lanes, unsorted };
     const own = lanes.find((l) => l.id === lane.id)?.threadIds ?? [];
@@ -1400,9 +1271,8 @@ export function LabelBoard({
     [save],
   );
 
-  // A new card with no email, from the "+" in each view: in a status (Lanes), due
-  // on a day (Calendar) or filed as information (File). One made in a finished
-  // status goes straight to Inbox.
+  // A new card with no email, from the "+" in each view: in a list (Lanes; from
+  // the Calendar, the first list on the left) or filed as information (File).
   const newCard = async (
     title: string,
     opts: { laneId?: string; dueDate?: string | null; dueTime?: boolean; filed?: boolean; task?: boolean } = {},
@@ -1445,7 +1315,7 @@ export function LabelBoard({
     void save(() => updateTask(taskId, { title }), () => set(before.title));
   };
 
-  // How long a card has been in its status; a long wait in a waiting status is flagged.
+  // How long a card has been in its status; a week waiting for a reply is flagged.
   const ageOf = useCallback(
     (threadId: string): CardAge | null => {
       const lane = lanes.find((l) => l.threadIds.includes(threadId));
@@ -1453,9 +1323,9 @@ export function LabelBoard({
       if (!lane || lane.finished || !since) return null;
       const days = Math.floor((Date.now() - Date.parse(since)) / 86_400_000);
       if (days < 1) return null;
-      return { text: `${days} day${days === 1 ? "" : "s"} in ${nameOf(lane)}`, stale: lane.reopenOnReply && days >= STALE_DAYS, since };
+      return { text: `${days} day${days === 1 ? "" : "s"} in ${nameOf(lane)}`, stale: days >= STALE_DAYS && fromMe(emails[threadId]), since };
     },
-    [lanes, nameOf],
+    [lanes, nameOf, emails, fromMe],
   );
   // A double-click: straight to the email in Gmail, where most of the work is
   // done. The first click opened the card here; that closes again.
@@ -1917,7 +1787,8 @@ export function LabelBoard({
               onOpen={openAny}
               onReschedule={reschedule}
               onRenameTask={renameTask}
-              onNew={async (t, due) => void (await newCard(t, due))}
+              // A new card starts in the first list on the left, like one added there.
+              onNew={async (t, due) => void (await newCard(t, { ...due, laneId: shownLanes[0]?.id }))}
             />
           </section>
         ) : (
@@ -1937,11 +1808,6 @@ export function LabelBoard({
               onMove={(dir) => moveLane(lane.id, dir)}
               onRename={(name) => renameHere(lane, name)}
               onDelete={() => removeLane(lane)}
-              onReopenChange={async (on) => {
-                const set = (v: boolean) => setLanes((prev) => prev.map((l) => (l.id === lane.id ? { ...l, reopenOnReply: v } : l)));
-                set(on);
-                await save(() => setLaneReopenOnReply(lane.id, on), () => set(!on));
-              }}
               onFinishedChange={async (on) => {
                 const all = withDescendants(lanes, lane.id);
                 const set = (v: boolean) => setLanes((prev) => prev.map((l) => (all.has(l.id) ? { ...l, finished: v } : l)));
@@ -2269,7 +2135,6 @@ function Lane({
   onMove,
   onRename,
   onDelete,
-  onReopenChange,
   onFinishedChange,
   onOpen,
   rows,
@@ -2303,7 +2168,6 @@ function Lane({
   onMove: (dir: -1 | 1) => void;
   onRename: (name: string) => Promise<void>;
   onDelete: () => Promise<void>; // hides it, if inherited
-  onReopenChange: (on: boolean) => Promise<void>;
   onFinishedChange: (on: boolean) => Promise<void>;
   onOpen: (threadId: string) => void;
   rows: Row[] | null;
@@ -2318,7 +2182,7 @@ function Lane({
   onDeleteSection: (section: BoardLane) => Promise<void>; // hides it, if inherited
   isOwnSection: (section: BoardLane) => boolean;
   cheer: boolean; // its cards were just archived
-  onArchive: () => void; // a finished status: clear its cards off the board
+  onArchive: () => void; // its ⋮ menu: archive all its cards (off the board, done)
   onNew: (title: string) => Promise<void>; // a new card with no email, in this status
   width: ReturnType<typeof useStoredWidth>;
   laneCount: number; // how many share the board's width
@@ -2366,45 +2230,48 @@ function Lane({
             <span className="glyph">✎</span>
           </button>
         )}
-        {/* On desktop these float over the header when it's hovered, so the name keeps its room. */}
-        <div className="ml-auto flex items-center gap-0.5 transition focus-within:opacity-100 md:pointer-events-none md:absolute md:top-1.5 md:right-2 md:z-10 md:rounded-xl md:bg-cream md:p-0.5 md:opacity-0 md:shadow-md md:group-focus-within:pointer-events-auto md:group-focus-within:opacity-100 md:group-hover:pointer-events-auto md:group-hover:opacity-100">
-          {!inherited && <button
-            onClick={() => onReopenChange(!lane.reopenOnReply)}
-            className="btn btn-icon"
-            title={
-              lane.reopenOnReply
-                ? "New replies send cards back to triage. Click to stop."
-                : "Send cards back to triage when a new reply arrives"
-            }
-            aria-pressed={lane.reopenOnReply}
-          >
-            <span className="glyph">↩</span>
-          </button>}
-          {!inherited && !lane.parentId && !lane.role && <button
-            onClick={() => onFinishedChange(!lane.finished)}
-            className="btn btn-icon"
-            title={
-              lane.finished
-                ? "Finished: cards here are done (Archive keeps them in Inbox). Click to stop."
-                : "Mark as finished: cards here count as done, and can be archived to Inbox"
-            }
-            aria-pressed={lane.finished}
-          >
-            <span className="glyph">✓</span>
-          </button>}
-          <button disabled={isFirst} onClick={() => onMove(-1)} className="btn btn-icon" title="Move left">
-            <span className="glyph">‹</span>
-          </button>
-          <button disabled={isLast} onClick={() => onMove(1)} className="btn btn-icon" title="Move right">
-            <span className="glyph">›</span>
-          </button>
-          {/* A system status (Waiting, Blocked, Done) is renamed, never deleted or hidden: cards move into it by themselves. */}
-          {!lane.hidden && !lane.role && (
-            <ConfirmButton label="✕" confirmLabel={inherited ? "Hide here?" : "Delete status?"} tone={inherited ? "warn" : "danger"} onConfirm={onDelete} small />
-          )}
+        {/* What can be done with the list, out of the way in its ⋮ menu (as on a Trello list). */}
+        <div className="ml-auto">
+          <KebabMenu
+            label={`${lane.name}: list actions`}
+            items={[
+              { label: "Move left", run: () => onMove(-1), disabled: isFirst },
+              { label: "Move right", run: () => onMove(1), disabled: isLast },
+              ...(!inherited && !lane.parentId
+                ? [
+                    {
+                      label: "Cards here are done",
+                      checked: lane.finished,
+                      run: () => onFinishedChange(!lane.finished),
+                      hint: "Cards in this list count as done (on the calendar and in the Inbox view)",
+                    },
+                  ]
+                : []),
+              {
+                label: lane.threadIds.length ? `Archive all cards (${lane.threadIds.length})` : "Archive all cards",
+                run: onArchive,
+                tone: "file" as const,
+                disabled: lane.threadIds.length === 0,
+                confirm: `Archive ${lane.threadIds.length} card${lane.threadIds.length === 1 ? "" : "s"}?`,
+                hint: "Off the board and counted as done. They're kept in the Inbox view; Gmail is left alone.",
+              },
+              ...(lane.hidden
+                ? []
+                : [
+                    inherited
+                      ? { label: "Hide on this board", run: onDelete, tone: "warn" as const, confirm: "Hide it here?" }
+                      : {
+                          label: "Delete list",
+                          run: onDelete,
+                          tone: "danger" as const,
+                          confirm: "Delete it? Cards go back to triage",
+                        },
+                  ]),
+            ]}
+          />
         </div>
       </div>
-      {(insideName || lane.hidden || (lane.finished && lane.threadIds.length > 0)) && (
+      {(insideName || lane.hidden) && (
         <div className="flex flex-wrap items-center gap-1.5 px-3 pb-1.5">
           {insideName && (
             <span className="truncate text-xs text-muted" title={`Only on this label and its sub-labels. On ${aboveName} its cards show in ${insideName}.`}>
@@ -2416,28 +2283,14 @@ function Lane({
               Hidden: keep
             </button>
           )}
-          {lane.finished && lane.threadIds.length > 0 && (
-            <button
-              onClick={onArchive}
-              className="btn btn-file"
-              title="Clear these done cards off the board. They're kept in Inbox (Gmail is left alone)."
-            >
-              Archive
-            </button>
-          )}
         </div>
       )}
       <div ref={setNodeRef} className={`flex min-h-24 flex-1 flex-col gap-2.5 overflow-y-auto px-2.5 pb-2.5 ${over && !rows ? "rounded-2xl bg-cream/50" : ""}`}>
-        {lane.finished && lane.threadIds.length === 0 &&
-          (cheer ? (
-            <p key="cheer" className="animate-pop rounded-2xl border-2 border-moss/50 bg-ok-bg px-3 py-4 text-center text-xs font-bold text-ok-ink">
-              <span className="animate-wiggle mr-1 inline-block">✓</span> Archived to Inbox
-            </p>
-          ) : (
-            <p className="rounded-2xl border-2 border-dashed border-line px-3 py-4 text-center text-xs text-muted">
-              Drop a card here when it&apos;s done. Archive clears done cards off the board; they&apos;re kept in Inbox.
-            </p>
-          ))}
+        {cheer && lane.threadIds.length === 0 && (
+          <p key="cheer" className="animate-pop rounded-2xl border-2 border-moss/50 bg-ok-bg px-3 py-4 text-center text-xs font-bold text-ok-ink">
+            <span className="animate-wiggle mr-1 inline-block">✓</span> Archived: they&apos;re in the Inbox view
+          </p>
+        )}
         {rows ? (
           // Empty ones go last, so showing them doesn't push the cards down.
           [...rows].sort((a, b) => Number(!lane.threadIds.some((t) => rowOf(emails[t]) === a.key)) - Number(!lane.threadIds.some((t) => rowOf(emails[t]) === b.key))).map((r) => {
@@ -2722,7 +2575,7 @@ function LaneTemplates({
               <button disabled={busy} onClick={() => run(() => onUse(t))} className="min-w-0 flex-1 text-left disabled:opacity-50">
                 <span className="block font-semibold text-walnut">{t.name}</span>
                 <span className="block truncate text-muted">
-                  {t.lanes.map((l) => l.name + (l.reopenOnReply ? " ↩" : "")).join(" · ")}
+                  {t.lanes.map((l) => l.name).join(" · ")}
                 </span>
               </button>
               {!t.builtIn && <ConfirmButton label="✕" confirmLabel="Delete?" onConfirm={() => onDelete(t)} small />}

@@ -418,13 +418,10 @@ export async function createLane(workspaceId: string, name: string, under?: { la
 // puts it back to following the board above.
 export async function saveLaneCustom(workspaceId: string, labelId: string, custom: LaneCustom) {
   await ownWorkspace(workspaceId);
-  const lanes = await db.lane.findMany({ where: { workspaceId }, select: { id: true, role: true } });
-  const ids = new Set(lanes.map((l) => l.id));
-  const system = new Set(lanes.filter((l) => l.role).map((l) => l.id)); // never hidden
+  const ids = new Set((await db.lane.findMany({ where: { workspaceId }, select: { id: true } })).map((l) => l.id));
   const known = (o: Record<string, unknown>) => Object.fromEntries(Object.entries(o).filter(([id]) => ids.has(id)));
   const raw = parseLaneCustom(custom.names, custom.hidden, custom.order);
-  const hidden = Object.fromEntries(Object.entries(known(raw.hidden)).filter(([id]) => !system.has(id)));
-  const clean = parseLaneCustom(known(raw.names), hidden, raw.order.filter((id) => ids.has(id)));
+  const clean = parseLaneCustom(known(raw.names), known(raw.hidden), raw.order.filter((id) => ids.has(id)));
   if (isEmptyCustom(clean)) await db.laneCustom.deleteMany({ where: { workspaceId, labelId } });
   else {
     const data = { names: clean.names, hidden: clean.hidden, laneOrder: clean.order };
@@ -460,11 +457,10 @@ export async function setLaneFinished(laneId: string, finished: boolean) {
   revalidateBoards();
 }
 
-// Clear done cards off the board (they stay in Inbox, still done). Only
-// cards in a finished status; none named means all of that status's.
+// Archive cards: off the board, kept in the Inbox view (Gmail is left alone).
+// Any list's; none named means all of that list's.
 export async function archiveDoneCards(laneId: string, threadIds?: string[]) {
-  const { user, lane } = await ownLane(laneId);
-  if (!lane.finished) return;
+  const { user } = await ownLane(laneId);
   await db.placement.updateMany({
     where: {
       laneId,
@@ -502,7 +498,6 @@ async function archiveFor(user: Awaited<ReturnType<typeof requireUser>>, threadI
 // cards, and any lanes in it, to the lane it sits in.
 export async function deleteLane(laneId: string) {
   const { lane } = await ownLane(laneId);
-  if (lane.role) throw new Error("A system status can be renamed, but not deleted.");
   await db.$transaction([
     ...(lane.parentId
       ? [
@@ -1577,15 +1572,15 @@ export async function unallowSender(address: string): Promise<string[]> {
 
 // ---------- the Inbox view ----------
 
-// Done: cards in a finished status, newest first, including those that have
-// dropped off the board. Filed: emails set aside as information (no status),
+// Done: cards in a finished list or archived from any list, newest first,
+// including those that have dropped off the board. Filed: emails set aside as information (no status),
 // until a newer message brings them back to triage.
 export async function fetchFiled(): Promise<{ done: FiledCard[]; filed: FiledCard[]; error?: string }> {
   const user = await requireUser();
   try {
     const [done, filed] = await Promise.all([
       db.placement.findMany({
-        where: { workspace: { userId: user.id }, lane: { finished: true } },
+        where: { workspace: { userId: user.id }, OR: [{ lane: { finished: true } }, { archivedAt: { not: null } }] },
         orderBy: { movedAt: "desc" },
         take: 300,
         include: { lane: { select: { id: true, name: true } }, email: { include: emailInclude } },
@@ -1637,7 +1632,7 @@ export async function setHidden(thread: ThreadSnapshot, hidden: boolean): Promis
 export async function fetchPins(): Promise<{ pinned: string[]; open: string[][] }> {
   const user = await requireUser();
   const cards = await db.placement.findMany({
-    where: { workspace: { userId: user.id }, lane: { finished: false } },
+    where: { workspace: { userId: user.id }, lane: { finished: false }, archivedAt: null },
     select: { email: { select: { labelIds: true, threads: { select: { labelIds: true } } } } },
   });
   return {

@@ -111,6 +111,9 @@ export function CardFace({
   const happenings = latestHappenings(email, me);
   const lastChange = happenings[0]?.at ?? latest.date;
   const aged = age && !dragging ? agedLook(age.since, lastChange) : null;
+  // Waiting for a reply: the newest message is the user's own. A mark on the
+  // card, not a list: it goes when they answer, and the card never moves.
+  const waiting = !email.local && !email.done && !!me && senderAddress(latest.from) === me.toLowerCase();
   const named = cardLabelIds(email)
     .map((id) => ({ id, name: labelNames.get(id) }))
     .filter((l): l is { id: string; name: string } => !!l.name && l.name !== here && !(here && here.startsWith(`${l.name}/`)));
@@ -250,7 +253,7 @@ export function CardFace({
           )}
         </div>
       )}
-      {(email.newReply || !!sub || !!age?.stale || email.threads.length > 1 || email.messages.length > 0 || email.tasks.length > 0) && (
+      {(email.newReply || waiting || !!sub || !!age?.stale || email.threads.length > 1 || email.messages.length > 0 || email.tasks.length > 0) && (
         <div className={`flex flex-wrap text-xs ${compact ? "mt-1.5 gap-1 [&>span]:py-0 [&>span]:text-[0.6875rem]" : "mt-2 gap-1.5"}`}>
           {email.newReply && (
             <Badge tone="blue">
@@ -261,9 +264,10 @@ export function CardFace({
               New reply
             </Badge>
           )}
+          {/* Waiting for a reply; once it's waited a week, how long, in red. */}
+          {waiting && !age?.stale && <Badge tone="amber">⏳ Waiting for reply</Badge>}
+          {age?.stale && <Badge tone="red">⏳ Waiting: {age.text}</Badge>}
           {sub && <Badge>▥ {sub}</Badge>}
-          {/* How long it's waited shows only once it's too long (the card yellows with age anyway). */}
-          {age?.stale && <Badge tone="red">⏳ {age.text}</Badge>}
           {email.threads.length > 1 && <Badge>✉ {email.threads.length}</Badge>}
           {email.messages.length > 0 && <Badge>💬 {email.messages.length}</Badge>}
           {email.tasks.length > 0 && (

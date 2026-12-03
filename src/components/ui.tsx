@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { FoldHeader } from "./PanelToggle";
 
 // Text that becomes an input on click; saves on Enter or blur.
@@ -67,6 +67,74 @@ export function ConfirmButton({
     >
       {armed ? confirmLabel : [...label].length === 1 ? <span className="glyph">{label}</span> : label}
     </button>
+  );
+}
+
+// A ⋮ button that opens a short menu of actions (like a Trello list's).
+// An item with `confirm` asks for a second click instead of a browser dialog.
+export type MenuItem = {
+  label: string;
+  run: () => unknown;
+  tone?: "danger" | "warn" | "file" | "add";
+  confirm?: string;
+  disabled?: boolean;
+  checked?: boolean; // an on/off setting: shows a tick when on
+  hint?: string;
+};
+export function KebabMenu({ label, items }: { label: string; items: MenuItem[] }) {
+  const [open, setOpen] = useState(false);
+  const [armed, setArmed] = useState<string | null>(null);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: PointerEvent) => !box.current?.contains(e.target as Node) && setOpen(false);
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    document.addEventListener("pointerdown", away);
+    document.addEventListener("keydown", esc);
+    return () => {
+      document.removeEventListener("pointerdown", away);
+      document.removeEventListener("keydown", esc);
+    };
+  }, [open]);
+  useEffect(() => {
+    if (!open) setArmed(null);
+  }, [open]);
+  return (
+    <div ref={box} className="relative">
+      <button
+        onClick={() => setOpen((v) => !v)}
+        className="btn btn-icon"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label={label}
+        title={label}
+      >
+        <span className="glyph">⋮</span>
+      </button>
+      {open && (
+        <div role="menu" className="absolute top-full right-0 z-30 mt-1 flex w-56 flex-col gap-1 rounded-xl border border-line-strong bg-cream p-1.5 shadow-lg">
+          {items.map((it) => (
+            <button
+              key={it.label}
+              role="menuitem"
+              disabled={it.disabled}
+              title={it.hint}
+              onClick={() => {
+                if (it.confirm && armed !== it.label) return setArmed(it.label);
+                setOpen(false);
+                void it.run();
+              }}
+              className={`btn w-full justify-start text-left text-sm disabled:opacity-40 ${it.tone ? `btn-${it.tone}` : ""} ${
+                armed === it.label ? "border-(--act)! bg-(--act)! text-cream!" : ""
+              }`}
+            >
+              {it.checked !== undefined && <span className="glyph mr-1 inline-block w-3">{it.checked ? "✓" : ""}</span>}
+              {armed === it.label ? it.confirm : it.label}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }
 

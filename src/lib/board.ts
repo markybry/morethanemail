@@ -13,7 +13,7 @@ export const emailInclude = {
   tasks: { orderBy: { position: "asc" } },
   links: { orderBy: { createdAt: "asc" } },
   events: { orderBy: { start: "asc" } },
-  placements: { select: { workspaceId: true, lane: { select: { id: true, finished: true } } } },
+  placements: { select: { workspaceId: true, archivedAt: true, lane: { select: { id: true, finished: true } } } },
   threads: { select: threadFields },
   parent: { select: { threadId: true } },
   // Notes are shown from notes themselves, so they're left out here.
@@ -27,7 +27,7 @@ type EmailWithMeta = Email & {
   tasks: Task[];
   links: TicketLink[];
   events?: CardEvent[];
-  placements?: { workspaceId: string; lane: { id: string; finished: boolean } }[];
+  placements?: { workspaceId: string; archivedAt?: Date | null; lane: { id: string; finished: boolean } }[];
   threads?: StoredThread[];
   parent?: { threadId: string } | null;
   activity?: { kind: string; detail: string; createdAt: Date }[];
@@ -108,8 +108,9 @@ export function toBoardEmail(stored: EmailWithMeta | undefined, live?: ThreadSum
       .filter((t) => isLocalThread(t.threadId))
       .map((t) => ({ threadId: t.threadId, title: t.title || t.subject, text: t.snippet || t.summary })),
     partOf: stored?.parent?.threadId ?? null,
-    done: !!stored?.placements?.some((p) => p.lane.finished),
-    doneLaneId: stored?.placements?.find((p) => p.lane.finished)?.lane.id ?? null,
+    // Done: in a list marked finished, or archived off the board from any list.
+    done: !!stored?.placements?.some((p) => p.lane.finished || !!p.archivedAt),
+    doneLaneId: stored?.placements?.find((p) => p.lane.finished || !!p.archivedAt)?.lane.id ?? null,
     seenAt: stored?.lastSeenAt?.toISOString() ?? null,
     hidden: !!stored?.hiddenAt && new Date(threads[0].date).getTime() <= stored.hiddenAt.getTime(),
     activity: stored?.activity?.map((a) => ({ kind: a.kind, detail: a.detail, at: a.createdAt.toISOString() })) ?? [],
@@ -157,14 +158,12 @@ export function upsertEmail(userId: string, t: ThreadSnapshot) {
   });
 }
 
-// The statuses a new main workflow starts with. Waiting and Done send a card
-// back to the Inbox column when a reply arrives.
+// The lists a new main workflow starts with. None is special: each can be
+// renamed, archived or deleted, and nothing moves cards between them by itself.
 const DEFAULT_STATUSES = [
   { name: "To do", reopenOnReply: false },
-  { name: "WIP", reopenOnReply: false },
-  { name: "Waiting", reopenOnReply: true, role: "waiting" },
-  { name: "Blocked", reopenOnReply: false, role: "blocked" },
-  { name: "Done", reopenOnReply: true, finished: true, role: "done" },
+  { name: "Doing", reopenOnReply: false },
+  { name: "Done", reopenOnReply: false, finished: true },
 ];
 
 // The main workflow (stored as the Inbox workspace), with default statuses the
@@ -178,16 +177,6 @@ export async function ensureMainWorkflow(user: User) {
   });
   if (ws._count.lanes === 0) {
     await db.lane.createMany({ data: DEFAULT_STATUSES.map((s, position) => ({ workspaceId: ws.id, position, ...s })) });
-  } else {
-    // The system statuses are always there: any missing one is added at the end.
-    const have = new Set(
-      (await db.lane.findMany({ where: { workspaceId: ws.id, role: { not: null } }, select: { role: true } })).map((l) => l.role),
-    );
-    const missing = DEFAULT_STATUSES.filter((s) => s.role && !have.has(s.role));
-    if (missing.length) {
-      const end = (await db.lane.aggregate({ where: { workspaceId: ws.id }, _max: { position: true } }))._max.position ?? 0;
-      await db.lane.createMany({ data: missing.map((s, i) => ({ workspaceId: ws.id, position: end + 1 + i, ...s })) });
-    }
   }
   return ws;
 }
@@ -224,7 +213,7 @@ export const laneDTO = (
   finished: l.finished,
   labelId: l.labelId,
   parentId: l.parentId,
-  role: l.role === "waiting" || l.role === "blocked" || l.role === "done" ? l.role : null,
+  role: null, // no list is special any more (the stored role is left over from when some were)
   threadIds,
   since,
 });
@@ -258,8 +247,8 @@ export async function loadWorkspace(
       },
     },
   });
-  // Finished cards stay on show until archived; then they're only in Inbox.
-  const lanes = ws.lanes.map((l) => ({ ...l, shown: l.finished ? l.placements.filter((p) => !p.archivedAt) : l.placements }));
+  // Cards stay on show until archived (from the list's menu); then they're only in the Inbox view.
+  const lanes = ws.lanes.map((l) => ({ ...l, shown: l.placements.filter((p) => !p.archivedAt) }));
   const placedIds = new Set(ws.lanes.flatMap((l) => l.placements.map((p) => p.email.threadId)));
   const emails: Record<string, BoardEmail> = {};
   for (const l of lanes) for (const p of l.shown) emails[p.email.threadId] = toBoardEmail(p.email);
