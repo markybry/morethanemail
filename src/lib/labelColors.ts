@@ -46,7 +46,8 @@ export function makeLabelColorer(labels: MailLabel[]) {
     const n = hash(path);
     let t;
     if (parts.length === 1) {
-      t = { h: n % 360, s: 42 + (n >> 9) % 18, l: 56 + (n >> 17) % 8 };
+      // Every top-level label at the same strength, so none stands out or fades: only the hue differs.
+      t = { h: n % 360, s: 50, l: 58 };
     } else {
       const parent = tone(parts.slice(0, -1).join("/"));
       t = { h: (parent.h + ((n % 61) - 30) + 360) % 360, s: parent.s, l: Math.max(46, Math.min(70, parent.l + ((n >> 8) % 17) - 8)) };

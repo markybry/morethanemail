@@ -102,7 +102,7 @@ export function MailNav() {
             const color = colorOf(id);
             return (
               <NavRow key={id} labelId={id} href={hrefFor(id)} active={activeId === id} activeColor={color}>
-                <span className="mx-1.5 h-2 w-2 shrink-0 rounded-full" style={{ background: color }} />
+                <LabelDot color={color} />
                 <span className="truncate font-semibold text-side-strong" title={label.name}>
                   {label.name.split("/").join(" › ")}
                 </span>
@@ -226,13 +226,12 @@ function LabelRow({
 
   const content = (
     <>
-      {topLevel ? (
+      {topLevel && (
         <span className="w-5 shrink-0 text-center text-base leading-none group-hover:animate-wiggle" aria-hidden>
           <ThemeIcon icon={iconOf(node.path)} size={16} />
         </span>
-      ) : (
-        <span className="mx-1.5 h-2 w-2 shrink-0 rounded-full ring-2 ring-black/20" style={{ background: color }} />
       )}
+      <LabelDot color={color} />
       <span
         className={`truncate ${node.label?.unread || topLevel || heading ? "font-bold text-side-strong" : ""}`}
         title={node.path.split("/").join(" › ")}
@@ -350,4 +349,9 @@ function NewLabelInput({ placeholder, onSubmit }: { placeholder: string; onSubmi
       />
     </form>
   );
+}
+
+// A label's colour, the same dot wherever a label is listed.
+function LabelDot({ color }: { color: string | undefined }) {
+  return <span className="mx-1.5 h-2 w-2 shrink-0 rounded-full ring-2 ring-black/20" style={{ background: color }} aria-hidden />;
 }

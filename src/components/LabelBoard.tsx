@@ -525,7 +525,7 @@ export function LabelBoard({
   // Save a move from one column to another (or a reorder within a lane).
   // `before` is the board as it was, restored if the save fails.
   const persist = async (threadId: string, from: string | undefined, to: string, cols: Columns, before: Columns) => {
-    if (from === to && to === UNSORTED) return;
+    if (from === to && to === UNSORTED) return false;
     reopened.current.add(threadId);
     acted.current = Date.now();
     // Taken back out of the workflow: it shows in the first column again, Recent included.
@@ -539,7 +539,7 @@ export function LabelBoard({
     if (finished) burstAtCard(threadId);
     const affected = new Set([from, to].filter((x): x is string => !!x && x !== UNSORTED));
     const email = emailsRef.current[threadId] ?? emails[threadId];
-    await save(
+    const ok = await save(
       () =>
         arrangeEmails(workspace.id, {
           lanes: cols.lanes.filter((l) => affected.has(l.id)).map((l) => ({ laneId: l.id, threadIds: l.threadIds })),
@@ -548,10 +548,13 @@ export function LabelBoard({
         }),
       () => apply(before),
     );
+    if (!ok) return false;
+    if (to === UNSORTED && from !== UNSORTED) void backToInbox(threadId);
     if (!finished && emails[threadId]?.done)
       setEmails((prev) => (prev[threadId] ? { ...prev, [threadId]: { ...prev[threadId], done: false, doneLaneId: null } } : prev));
     if (finished)
       setEmails((prev) => (prev[threadId] ? { ...prev, [threadId]: { ...prev[threadId], done: true, doneLaneId: to } } : prev));
+    return true;
   };
 
   // Clear a finished status's cards off the board: they're kept in Inbox.
@@ -578,7 +581,8 @@ export function LabelBoard({
     if (columnOf(from) === target) return;
     const next = moveInto(cols, threadId, target);
     apply(next);
-    await persist(threadId, from, target, next, cols);
+    // Its label goes on alongside, so it stays in sight here meanwhile.
+    await Promise.all([persist(threadId, from, target, next, cols), target !== UNSORTED && labelForRow(threadId, undefined)]);
   };
 
   // ----- drag and drop -----
@@ -809,11 +813,6 @@ export function LabelBoard({
       if (Date.now() - acted.current < 4000) setVisit(true);
     }
   }, [triageIds.length, fromDock]);
-  // Would a card taken off the board show in triage? Mail archived in Gmail isn't in the Inbox's.
-  const canTriage = (t: string) => {
-    const e = emails[t];
-    return !!e && (!triageInbox || !!e.local || cardLabelIds(e).includes("INBOX") || sentIds.includes(t));
-  };
   // A triage row is as wide as the board: while dragged it's a card under the pointer.
   const dockCardWidth = Math.min(laneWidth.width || 300, 300);
   const cardUnderPointer: Modifier = ({ activatorEvent, draggingNodeRect, transform }) => {
@@ -869,27 +868,8 @@ export function LabelBoard({
     return last ? [{ id: `${AFTER}${last.id}` }] : [spot];
   };
 
-  // Moving a card to another row swaps its sub-label in Gmail, on every thread.
-  async function moveToRow(threadId: string, rowKey: string) {
-    const e = emails[threadId];
-    const to = rows?.find((r) => r.key === rowKey);
-    const from = rows?.find((r) => r.key === rowOf(e));
-    if (!e || !to || !from || !lens || to === from) return;
-    const inside = (id: string, path: string) => {
-      const n = labelNames.get(id);
-      return !!n && (n === path || n.startsWith(`${path}/`));
-    };
-    const add = to.labelId ?? lens.labelId;
-    const updated = new Map<string, string[]>();
-    for (const t of e.threads) {
-      const remove = from.labelId ? t.labelIds.filter((id) => inside(id, from.path)) : [];
-      const res = await setEmailLabels(t.threadId, [add], remove);
-      if (res.error || !res.labelIds) {
-        setSaveError(res.error ?? "Couldn't change the label.");
-        break;
-      }
-      updated.set(t.threadId, res.labelIds);
-    }
+  // Each of a card's threads' labels, from a map by thread (those not in it stay as they are).
+  const setCardLabels = (threadId: string, labels: Map<string, string[]>) =>
     setEmails((prev) => {
       const cur = prev[threadId];
       if (!cur) return prev;
@@ -897,11 +877,57 @@ export function LabelBoard({
         ...prev,
         [threadId]: {
           ...cur,
-          labelIds: updated.get(cur.threadId) ?? cur.labelIds,
-          threads: cur.threads.map((t) => ({ ...t, labelIds: updated.get(t.threadId) ?? t.labelIds })),
+          labelIds: labels.get(cur.threadId) ?? cur.labelIds,
+          threads: cur.threads.map((t) => ({ ...t, labelIds: labels.get(t.threadId) ?? t.labelIds })),
         },
       };
     });
+
+  // Put in a status on a label's board: a card from outside the label (mail with
+  // no label yet, from the Inbox) gets it, or the sub-label of the row it was
+  // dropped in, so it stays on this board. One moved to another row swaps its
+  // sub-label. In Gmail, on every thread; labelling also archives, as ever.
+  async function labelForRow(threadId: string, rowKey: string | undefined) {
+    const e = emails[threadId];
+    if (!e || !lens) return;
+    const fresh = !inLens(e);
+    const to = rows?.find((r) => r.key === rowKey);
+    const from = fresh ? undefined : rows?.find((r) => r.key === rowOf(e));
+    if (!fresh && (!to || !from || to === from)) return;
+    const inside = (id: string, path: string) => {
+      const n = labelNames.get(id);
+      return !!n && (n === path || n.startsWith(`${path}/`));
+    };
+    const add = to?.labelId ?? lens.labelId;
+    const was = new Map(e.threads.map((t) => [t.threadId, t.labelIds]));
+    was.set(e.threadId, e.labelIds);
+    // New here: shown with the label straight away, or it would drop out of sight until Gmail answers.
+    if (fresh) setCardLabels(threadId, new Map([...was].map(([t, ids]) => [t, [...ids.filter((x) => x !== "INBOX"), add]])));
+    const updated = new Map<string, string[]>();
+    for (const [t, ids] of was) {
+      const remove = from?.labelId ? ids.filter((id) => inside(id, from.path)) : [];
+      const res = await setEmailLabels(t, [add], remove);
+      if (res.error || !res.labelIds) {
+        setSaveError(res.error ?? "Couldn't change the label.");
+        break;
+      }
+      updated.set(t, res.labelIds);
+    }
+    setCardLabels(threadId, new Map([...was].map(([t, ids]) => [t, updated.get(t) ?? ids])));
+  }
+
+  // Taken back to triage: it's still to sort, so it goes back in Gmail's inbox
+  // (labelling or filing it took it out). Its own thread, as unfiling does.
+  // Mail the user started stays out: triage shows it from Sent.
+  async function backToInbox(threadId: string) {
+    const e = emailsRef.current[threadId] ?? emails[threadId];
+    if (!e || e.local || e.labelIds.includes("INBOX") || sentIds.includes(threadId)) return;
+    const was = e.labelIds;
+    setCardLabels(threadId, new Map([[threadId, [...was, "INBOX"]]]));
+    const res = await setEmailLabels(threadId, ["INBOX"], []).catch(() => null);
+    if (res?.labelIds) return setCardLabels(threadId, new Map([[threadId, res.labelIds]]));
+    setCardLabels(threadId, new Map([[threadId, was]]));
+    setSaveError(res?.error ?? "It's out of its status, but couldn't go back in Gmail's inbox, so triage may not show it. Check your connection and try again.");
   }
 
   function onDragStart({ active }: DragStartEvent) {
@@ -980,10 +1006,9 @@ export function LabelBoard({
       if (snap) apply(snap);
       return;
     }
-    // Put back in triage where it came from, or it wouldn't show there: as it was.
-    if (target === UNSORTED && (snap.from === UNSORTED || !canTriage(id))) {
+    // Put back in triage where it came from: as it was.
+    if (target === UNSORTED && snap.from === UNSORTED) {
       apply(snap);
-      if (snap.from !== UNSORTED) setSaveError("That email is archived in Gmail, so it can't go back to triage.");
       return;
     }
     let next = cols;
@@ -1010,8 +1035,7 @@ export function LabelBoard({
     apply(next);
     // Which row it was dropped in: the row itself, or the row of the card it landed on.
     const row = rows && target !== UNSORTED ? (overId.startsWith(LANE) ? overId.split("#")[1] : rowOf(emails[fromId(overId)])) : undefined;
-    await persist(id, snap.from, containerOf(id, next) ?? target, next, snap);
-    if (row && row !== rowOf(emails[id])) await moveToRow(id, row);
+    await Promise.all([persist(id, snap.from, containerOf(id, next) ?? target, next, snap), target !== UNSORTED && labelForRow(id, row)]);
   }
 
   // ----- lanes -----
