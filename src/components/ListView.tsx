@@ -104,11 +104,10 @@ export function ListView({
       {error && <p className="mb-2 text-sm text-red-600">{error}</p>}
 
       <div className="min-h-0 flex-1 space-y-5 overflow-y-auto pb-6">
-        <div className="paper rounded-2xl border border-line">
-          <p className="px-3 pt-2 text-xs text-muted">
-            {isInbox ? "Everything under your labels" : `Everything labelled ${labelName}`}, older mail included. Only labelled things are filed. ✉
-            marks a plain email with nothing added.
-          </p>
+        <div
+          className="paper rounded-2xl border border-line"
+          title={`${isInbox ? "Everything under your labels" : `Everything labelled ${labelName}`}, older mail included. Only labelled things are filed. ✉ marks a plain email with nothing added.`}
+        >
           {done && filed && (
             <AllMail
               labelId={isInbox ? "ALL" : labelId}

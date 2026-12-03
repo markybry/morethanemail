@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   DndContext,
   DragOverlay,
@@ -13,7 +14,9 @@ import {
   useSensor,
   useSensors,
   type DragEndEvent,
+  type Modifier,
 } from "@dnd-kit/core";
+import { getEventCoordinates } from "@dnd-kit/utilities";
 import { addCardEntry, deleteCardEntry, fetchCalendarEntries, fetchEmailsBetween, updateCardEntry } from "@/app/actions";
 import type { BoardEmail, CalendarEntryDTO, CalendarMeetingDTO, TaskDTO } from "@/lib/types";
 import { latestThread, nextAction } from "@/lib/cards";
@@ -24,6 +27,12 @@ import { NewCardForm } from "./NewCard";
 
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const NO_DATE = "none";
+// The dragged copy is held near its top-left corner, right under the pointer.
+const underPointer: Modifier = ({ activatorEvent, draggingNodeRect, transform }) => {
+  const at = activatorEvent ? getEventCoordinates(activatorEvent) : null;
+  if (!at || !draggingNodeRect) return transform;
+  return { ...transform, x: transform.x + at.x - draggingNodeRect.left - 12, y: transform.y + at.y - draggingNodeRect.top - 10 };
+};
 const MAIL_DRAG = "mail:"; // mail shown on the day it arrived, dragged to give it a day of its own
 const ENTRY_DRAG = "entry:"; // a card's own entry, dragged to another day
 // The day an input shows (yyyy-mm-dd, local), and noon on such a day.
@@ -478,7 +487,11 @@ export function CalendarBoard({
         <Undated items={undated} onOpen={editTask} />
       </div>
 
-      <DragOverlay dropAnimation={null}>
+      {/* On the page itself, so nothing around the calendar can shift it, and just
+          below the pointer whatever part of the card was picked up. */}
+      {typeof document !== "undefined" &&
+        createPortal(
+      <DragOverlay dropAnimation={null} modifiers={[underPointer]}>
         {dragging ? (
           <CardChip item={dragging} lifted />
         ) : draggingMail ? (
@@ -490,7 +503,9 @@ export function CalendarBoard({
             <EntryFace entry={draggingEntry} />
           </div>
         ) : null}
-      </DragOverlay>
+      </DragOverlay>,
+          document.body,
+        )}
       {editing && (
         <EntryEditor
           key={editing.kind === "entry" ? editing.entry.id : editing.item.task.id}

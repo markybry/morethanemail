@@ -1801,7 +1801,6 @@ export function LabelBoard({
       inLensIds={inLensIds}
       toggleTask={toggleTask}
       onOpen={openAny}
-      openId={selected}
       labelName={lens?.name ?? null}
       onCreateTask={(t, due) => newCard(t, { filed: true, task: true, ...due })}
       triageList={triageList}
@@ -1994,6 +1993,7 @@ export function LabelBoard({
                 value={newLane}
                 onChange={(e) => setNewLane(e.target.value)}
                 placeholder={lens ? `Add status for ${title}` : "Add status"}
+                title={level ? `Statuses flow down from ${aboveName}. What you change here is for ${title.split("/").pop()} and its sub-labels.` : undefined}
                 className="w-full rounded-2xl border-2 border-dashed border-faint bg-cream/85 py-2 pr-3 pl-9 text-sm font-semibold text-bark outline-none transition placeholder:text-muted hover:border-terracotta/60 hover:bg-cream focus:border-terracotta focus:bg-cream"
               />
             </form>
@@ -2034,11 +2034,6 @@ export function LabelBoard({
                   </button>
                 )}
               </div>
-            )}
-            {level && (
-              <p className="card-tactile rounded-2xl px-3 py-2 text-xs text-bark">
-                Statuses flow down from {aboveName}. What you change here is for {title.split("/").pop()} and its sub-labels.
-              </p>
             )}
             {shownLanes.length === 0 && (
               <p className="card-tactile animate-rise rounded-2xl px-3 py-2 text-xs leading-relaxed text-bark">
@@ -2373,16 +2368,6 @@ function Lane({
           >
             <span className="glyph">✎</span>
           </button>
-        )}
-        {lane.reopenOnReply && (
-          <span className="text-xs text-muted" title="A new reply sends a card back to triage">
-            <span className="glyph">↩</span>
-          </span>
-        )}
-        {lane.finished && (
-          <span className="text-xs text-muted" title="Finished: cards here are done. Archive clears them off the board; they're kept in Inbox">
-            <span className="glyph">✓</span>
-          </span>
         )}
         {/* On desktop these float over the header when it's hovered, so the name keeps its room. */}
         <div className="ml-auto flex items-center gap-0.5 transition focus-within:opacity-100 md:pointer-events-none md:absolute md:top-1.5 md:right-2 md:z-10 md:rounded-xl md:bg-cream md:p-0.5 md:opacity-0 md:shadow-md md:group-focus-within:pointer-events-auto md:group-focus-within:opacity-100 md:group-hover:pointer-events-auto md:group-hover:opacity-100">

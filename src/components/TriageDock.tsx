@@ -106,7 +106,10 @@ export function TriageDock({
       className={`border-2 transition-colors ${isOver ? "border-terracotta bg-accent-soft/40" : "border-transparent"}`}
     >
       {(ids.length > 0 || trayIds.length > 0 || source || since) && (
-        <div className="flex flex-wrap items-center gap-2 px-3 py-1.5">
+        <div
+          className="flex flex-wrap items-center gap-2 px-3 py-1.5"
+          title={`Drag mail into a status, hold it over a card to link them${sidebar ? ", or drop it on a label in the sidebar to file it" : ""}`}
+        >
           <FoldHeader title={isInbox ? "Inbox to triage" : "To triage"} open={open} onToggle={toggle} hint={open ? "Fold triage down" : "Show triage"}>
             <span className="text-xs text-muted">
               {ids.length}
@@ -115,11 +118,6 @@ export function TriageDock({
           </FoldHeader>
           {source && <SourceSwitch {...source} />}
           {open && <SinceFilter since={since} onSince={onSince} />}
-          {open && (
-            <span className="w-full text-xs text-muted max-md:hidden">
-              Drag into a status, hold over a card to link them{sidebar && ", or onto the sidebar to file"}
-            </span>
-          )}
         </div>
       )}
       {/* The last one being dragged out: the dock waits for the drop before it goes. */}

@@ -250,7 +250,7 @@ export function CardFace({
           )}
         </div>
       )}
-      {(email.newReply || !!sub || !!age || email.threads.length > 1 || email.messages.length > 0 || email.tasks.length > 0 || email.notes.length > 0 || email.links.length > 0) && (
+      {(email.newReply || !!sub || !!age?.stale || email.threads.length > 1 || email.messages.length > 0 || email.tasks.length > 0) && (
         <div className={`flex flex-wrap text-xs ${compact ? "mt-1.5 gap-1 [&>span]:py-0 [&>span]:text-[0.6875rem]" : "mt-2 gap-1.5"}`}>
           {email.newReply && (
             <Badge tone="blue">
@@ -262,7 +262,8 @@ export function CardFace({
             </Badge>
           )}
           {sub && <Badge>▥ {sub}</Badge>}
-          {age && <Badge tone={age.stale ? "red" : undefined}>⏳ {age.text}</Badge>}
+          {/* How long it's waited shows only once it's too long (the card yellows with age anyway). */}
+          {age?.stale && <Badge tone="red">⏳ {age.text}</Badge>}
           {email.threads.length > 1 && <Badge>✉ {email.threads.length}</Badge>}
           {email.messages.length > 0 && <Badge>💬 {email.messages.length}</Badge>}
           {email.tasks.length > 0 && (
@@ -270,8 +271,6 @@ export function CardFace({
               {done === email.tasks.length ? "✓ All done" : `☑ ${done}/${email.tasks.length}`}
             </Badge>
           )}
-          {!compact && email.notes.length > 0 && <Badge>✎ {email.notes.length}</Badge>}
-          {!compact && email.links.length > 0 && <Badge>🔗 {email.links.length}</Badge>}
         </div>
       )}
     </div>
