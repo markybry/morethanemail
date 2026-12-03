@@ -66,19 +66,34 @@ export function resolveLanes(lanes: LaneDTO[], chain: string[], custom: Record<s
   }));
 }
 
-// Which of a board's statuses each status's cards show in: itself if it's on the
-// board, or else the one it sits in. One of All's that's hidden here still holds
-// its own cards, so none drop out of sight.
-export function columnMap(lanes: LaneDTO[], board: BoardLane[]): Map<string, string> {
+// Which column each status's cards show in: the top-level status it sits in. A
+// status that sits in another is a section of that column (Waiting › Needs
+// assessment), never a column of its own. One of All's that's hidden here still
+// holds its own cards, so none drop out of sight.
+export function columnMap(lanes: LaneDTO[]): Map<string, string> {
   const byId = new Map(lanes.map((l) => [l.id, l]));
-  const here = new Map(board.map((l) => [l.id, l]));
   const find = (id: string, depth = 0): string => {
-    const b = here.get(id);
-    if (b && !b.hidden) return id;
     const parent = byId.get(id)?.parentId;
     return parent && byId.has(parent) && depth < 20 ? find(parent, depth + 1) : id;
   };
   return new Map(lanes.map((l) => [l.id, find(l.id)]));
+}
+
+// The section of its column a status's cards show in: the status sitting
+// straight in the column that it is (or is inside), when that's on show here;
+// else the column itself ("Other").
+export function sectionMap(lanes: LaneDTO[], board: BoardLane[], columns: Map<string, string>): Map<string, string> {
+  const byId = new Map(lanes.map((l) => [l.id, l]));
+  const here = new Map(board.map((l) => [l.id, l]));
+  return new Map(
+    lanes.map((l) => {
+      const col = columns.get(l.id) ?? l.id;
+      let cur: LaneDTO | undefined = l;
+      for (let depth = 0; cur?.parentId && cur.parentId !== col && depth < 20; depth++) cur = byId.get(cur.parentId);
+      const shown = cur && cur.id !== col && here.get(cur.id) && !here.get(cur.id)!.hidden;
+      return [l.id, shown ? cur!.id : col];
+    }),
+  );
 }
 
 // A status and everything that sits in it, however deep.

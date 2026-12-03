@@ -114,8 +114,8 @@ export function EmailPanel(p: Props) {
         </div>
       </DrawerHeader>
 
-      {/* What it's about in a few lines, what to do (the top task is the next action),
-          its labels, then what's linked to it. The rest is below. */}
+      {/* What it's about in a few lines, its labels, what to do (the top task is the
+          next action), then what's linked to it. The rest is below. */}
       {email.local && (
         <TextBlock
           title="Description"
@@ -137,8 +137,9 @@ export function EmailPanel(p: Props) {
           />
         </Section>
       )}
-      <TaskList email={email} snapshot={snapshot(email)} onChange={onChange} />
+      {/* Labels always come before tasks: what it's about, then what to do. */}
       {!email.local && <Labels email={email} here={p.workspaceLabelId} onLabelsChange={p.onLabelsChange} />}
+      <TaskList email={email} snapshot={snapshot(email)} onChange={onChange} />
       <Linked
         email={email}
         onSeenThread={p.onSeenThread}

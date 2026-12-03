@@ -374,10 +374,13 @@ export async function createLabelForEmail(
 
 // On All, or (with `under`) on a label's board: that label and its sub-labels get
 // it, and it sits inside one of the statuses it inherits. It's done when that is.
-export async function createLane(workspaceId: string, name: string, under?: { labelId: string; parentId: string }): Promise<LaneDTO> {
+// `under`: a status sitting in one of All's (a section of that column: Waiting ›
+// Needs assessment). On All (labelId null) it's everywhere; on a label, there and
+// on its sub-labels. It starts with the settings of the one it sits in.
+export async function createLane(workspaceId: string, name: string, under?: { labelId: string | null; parentId: string }): Promise<LaneDTO> {
   await ownWorkspace(workspaceId);
   const parent = under ? await db.lane.findFirst({ where: { id: under.parentId, workspaceId } }) : null;
-  if (under && (!parent || parent.labelId === under.labelId)) throw new Error("Lane not found");
+  if (under && (!parent || parent.parentId)) throw new Error("Lane not found");
   const count = await db.lane.count({ where: { workspaceId } });
   const lane = await db.lane.create({
     data: {

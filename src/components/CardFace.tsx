@@ -178,6 +178,17 @@ export function CardFace({
       ) : (
         !summary && <div className={`mt-0.5 text-xs text-muted ${tall ? "line-clamp-4" : "truncate"}`}>{latest.snippet}</div>
       )}
+      {chips.length > 0 && (
+        // Labels always come before tasks: what it's about, then what to do.
+        <div className={`flex flex-wrap text-xs ${compact ? "mt-1.5 gap-1 [&>span]:py-0 [&>span]:text-[0.6875rem]" : "mt-2 gap-1.5"}`}>
+          {chips.slice(0, compact ? 2 : 3).map((c) => (
+            <Badge key={c.key} tone="label">
+              <span className="mr-1 inline-block h-1.5 w-1.5 rounded-full align-middle" style={{ background: c.color }} />
+              {c.text}
+            </Badge>
+          ))}
+        </div>
+      )}
       {next && (
         // Keyed by task, so the one after it slides in when it's ticked off.
         <div key={next.id} className={`animate-slide-up flex items-start gap-1.5 text-xs leading-snug ${compact ? "mt-1.5" : "mt-2 border-t border-dashed border-line pt-1.5"}`}>
@@ -239,7 +250,7 @@ export function CardFace({
           )}
         </div>
       )}
-      {(email.newReply || !!sub || !!age || chips.length > 0 || email.threads.length > 1 || email.tasks.length > 0 || email.notes.length > 0 || email.links.length > 0) && (
+      {(email.newReply || !!sub || !!age || email.threads.length > 1 || email.tasks.length > 0 || email.notes.length > 0 || email.links.length > 0) && (
         <div className={`flex flex-wrap text-xs ${compact ? "mt-1.5 gap-1 [&>span]:py-0 [&>span]:text-[0.6875rem]" : "mt-2 gap-1.5"}`}>
           {email.newReply && (
             <Badge tone="blue">
@@ -260,12 +271,6 @@ export function CardFace({
           )}
           {!compact && email.notes.length > 0 && <Badge>✎ {email.notes.length}</Badge>}
           {!compact && email.links.length > 0 && <Badge>🔗 {email.links.length}</Badge>}
-          {chips.slice(0, compact ? 2 : 3).map((c) => (
-            <Badge key={c.key} tone="label">
-              <span className="mr-1 inline-block h-1.5 w-1.5 rounded-full align-middle" style={{ background: c.color }} />
-              {c.text}
-            </Badge>
-          ))}
         </div>
       )}
     </div>

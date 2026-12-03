@@ -73,7 +73,7 @@ import { useMedia, useStoredFlag } from "@/lib/stored";
 import { FileUnder } from "./FileUnder";
 import type { Due } from "./DuePicker";
 import { cached, isFresh, remember } from "@/lib/clientCache";
-import { columnMap, EMPTY_CUSTOM, isEmptyCustom, resolveLanes, withDescendants, type BoardLane } from "@/lib/lanes";
+import { columnMap, EMPTY_CUSTOM, isEmptyCustom, resolveLanes, sectionMap, withDescendants, type BoardLane } from "@/lib/lanes";
 import { FILE_AREA, fileTargetAt, setFileDrop } from "@/lib/fileDrop";
 
 // A label's list fetched this recently is shown without asking Gmail again.
@@ -114,6 +114,7 @@ const fitWidth = (count: number) => {
 };
 const T = "t:"; // draggable email ids
 const LANE = "lane:"; // droppable column ids; "lane:<id>#<row>" for one row of a column
+const SEC = "sec:"; // droppable section ids (a status sitting in a column); "sec:<id>#<row>" within a row
 const fromId = (id: string) => id.slice(T.length);
 const FILE = "file:"; // what the pointer is over on the sidebar, while filing by drag
 // Where a dragged card would go: into a card, or beside it.
@@ -228,8 +229,17 @@ export function LabelBoard({
     () => resolveLanes(lanes, workspace.chain.map((c) => c.labelId), custom),
     [lanes, workspace.chain, custom],
   );
-  const columns = useMemo(() => columnMap(lanes, board), [lanes, board]);
+  const columns = useMemo(() => columnMap(lanes), [lanes]);
   const columnOf = (id: string | undefined) => (id && id !== UNSORTED ? (columns.get(id) ?? id) : id);
+  // Statuses sitting in a column are its sections (Waiting › Needs assessment).
+  const sections = useMemo(() => sectionMap(lanes, board, columns), [lanes, board, columns]);
+  const sectionOf = (id: string | undefined) => (id && id !== UNSORTED ? (sections.get(id) ?? id) : id);
+  // Each column's sections, in the board's order.
+  const sectionsIn = useCallback(
+    (colId: string) => board.filter((b) => b.id !== colId && columns.get(b.id) === colId && sections.get(b.id) === b.id),
+    [board, columns, sections],
+  );
+  const laneOfCard = useMemo(() => new Map(lanes.flatMap((l) => l.threadIds.map((t) => [t, l.id] as const))), [lanes]);
   const nameOf = useCallback((l: LaneDTO) => board.find((b) => b.id === l.id)?.name ?? l.name, [board]);
   // The board this one follows, by name.
   const aboveName = workspace.chain.length > 1 ? workspace.chain[workspace.chain.length - 2].name.split("/").join(" › ") : "All";
@@ -484,7 +494,13 @@ export function LabelBoard({
     cols.lanes.find((l) => l.threadIds.includes(threadId))?.id ?? (cols.unsorted.includes(threadId) ? UNSORTED : undefined);
 
   const targetOf = (overId: string, cols: Columns) =>
-    overId.startsWith(LANE) ? overId.slice(LANE.length).split("#")[0] : containerOf(fromId(overId), cols);
+    overId.startsWith(LANE)
+      ? overId.slice(LANE.length).split("#")[0]
+      : overId.startsWith(SEC)
+        ? overId.slice(SEC.length).split("#")[0]
+        : containerOf(fromId(overId), cols);
+  // Where in its column it would go: a section, or the column itself ("Other").
+  const destOf = (overId: string, cols: Columns) => sectionOf(targetOf(overId, cols));
 
   const moveInto = (cols: Columns, threadId: string, target: string, before?: string): Columns => {
     const lanesOut = cols.lanes.map((l) => ({ ...l, threadIds: l.threadIds.filter((t) => t !== threadId) }));
@@ -567,7 +583,7 @@ export function LabelBoard({
   const place = async (threadId: string, target: string) => {
     const cols = { lanes, unsorted };
     const from = containerOf(threadId, cols);
-    if (columnOf(from) === target) return;
+    if (sectionOf(from) === target) return;
     const next = moveInto(cols, threadId, target);
     apply(next);
     // Its label goes on alongside, so it stays in sight here meanwhile.
@@ -635,6 +651,7 @@ export function LabelBoard({
   const shownLanes = useMemo<BoardLane[]>(
     () =>
       board
+        .filter((l) => columns.get(l.id) === l.id)
         .map((l) => ({
           ...l,
           threadIds: [l, ...lanes.filter((x) => x.id !== l.id)]
@@ -748,7 +765,9 @@ export function LabelBoard({
   };
   const statusOf = (threadId: string) => {
     const l = lanes.find((x) => x.threadIds.includes(threadId));
-    return l && nameOf(l);
+    if (!l) return undefined;
+    const col = lanes.find((x) => x.id === columnOf(l.id));
+    return col && col.id !== l.id ? `${nameOf(col)} › ${nameOf(l)}` : nameOf(l);
   };
   // Rows with the most cards first, so empty sub-labels sink to the bottom.
   const orderedRows = useMemo(() => {
@@ -844,16 +863,20 @@ export function LabelBoard({
     // nearest card there, so the line doesn't jump as it crosses the gaps.
     const laneIds = args.droppableContainers.filter((c) => String(c.id).startsWith(LANE));
     if (!p) return closestCorners(args);
-    const rowHit = hits.find((h) => String(h.id).includes("#"));
-    const spot = rowHit ?? hits[0] ?? closestCorners({ ...args, droppableContainers: laneIds })[0];
+    // A section within a column (or a row) comes before the column it's in.
+    const secHit = hits.find((h) => String(h.id).startsWith(SEC));
+    const rowHit = hits.find((h) => String(h.id).startsWith(LANE) && String(h.id).includes("#"));
+    const spot = secHit ?? rowHit ?? hits[0] ?? closestCorners({ ...args, droppableContainers: laneIds })[0];
     const box = spot && args.droppableRects.get(spot.id);
     if (!spot || !box) return spot ? [spot] : [];
+    const boxed = !!(secHit || rowHit);
+    const dest = sectionOf(targetOf(String(spot.id), { lanes, unsorted }));
     const inside = args.droppableContainers
-      .filter((c) => String(c.id).startsWith(T) && c.id !== args.active.id)
+      .filter((c) => String(c.id).startsWith(T) && c.id !== args.active.id && sectionOf(laneOfCard.get(fromId(String(c.id)))) === dest)
       .flatMap((c) => {
         const r = args.droppableRects.get(c.id);
         const x = r ? r.left + r.width / 2 : 0;
-        return r && x > box.left && x < box.right && (!rowHit || (r.top >= box.top - 1 && r.bottom <= box.bottom + 1)) ? [{ id: fromId(String(c.id)), r }] : [];
+        return r && x > box.left && x < box.right && (!boxed || (r.top >= box.top - 1 && r.bottom <= box.bottom + 1)) ? [{ id: fromId(String(c.id)), r }] : [];
       })
       .sort((a, b) => a.r.top - b.r.top);
     const next = inside.find((c) => c.r.top + c.r.height / 2 > p.y);
@@ -995,8 +1018,10 @@ export function LabelBoard({
     const cols = { lanes, unsorted };
     // Let go over the middle of a card before it was held long enough: placed above it.
     const overId = spot ? `${T}${spot.id}` : over ? String(over.id) : undefined;
-    const target = overId ? columnOf(targetOf(overId, cols)) : undefined;
-    if (!snap || !target || !overId) {
+    // The section it goes in (or the column itself), and the column that's in.
+    const dest = overId ? destOf(overId, cols) : undefined;
+    const target = columnOf(dest);
+    if (!snap || !target || !dest || !overId) {
       if (snap) apply(snap);
       return;
     }
@@ -1017,7 +1042,7 @@ export function LabelBoard({
         const ids = anchorLane?.threadIds.filter((t) => t !== id) ?? [];
         return ids[ids.indexOf(anchor) + 1];
       };
-      if (columnOf(lane?.id) !== target) next = moveInto(cols, id, target, anchorLane?.id === target ? before() : undefined);
+      if (sectionOf(lane?.id) !== dest) next = moveInto(cols, id, dest, anchorLane?.id === dest ? before() : undefined);
       else if (lane && anchor && anchor !== id && anchorLane?.id === lane.id) {
         if (spot) next = moveInto(cols, id, lane.id, before());
         else {
@@ -1028,7 +1053,7 @@ export function LabelBoard({
     }
     apply(next);
     // Which row it was dropped in: the row itself, or the row of the card it landed on.
-    const row = rows && target !== UNSORTED ? (overId.startsWith(LANE) ? overId.split("#")[1] : rowOf(emails[fromId(overId)])) : undefined;
+    const row = rows && target !== UNSORTED ? (overId.startsWith(LANE) || overId.startsWith(SEC) ? overId.split("#")[1] : rowOf(emails[fromId(overId)])) : undefined;
     await Promise.all([persist(id, snap.from, containerOf(id, next) ?? target, next, snap), target !== UNSORTED && labelForRow(id, row)]);
   }
 
@@ -1055,6 +1080,19 @@ export function LabelBoard({
   const without = <V,>(o: Record<string, V>, id: string) => Object.fromEntries(Object.entries(o).filter(([k]) => k !== id));
   // Its own, or All's on All: changed for real. Inherited: changed for this label and its sub-labels.
   const isOwn = (l: LaneDTO) => l.labelId === level;
+
+  // A section of a column: a status sitting in it (Waiting › Needs assessment).
+  // Added on All it's everywhere; added on a label, there and on its sub-labels.
+  async function addSection(colId: string, name: string) {
+    if (!name.trim()) return;
+    await save(
+      async () => {
+        const lane = await createLane(workspace.id, name, { labelId: level, parentId: colId });
+        setLanes((prev) => [...prev, lane]);
+      },
+      () => {},
+    );
+  }
 
   async function renameHere(lane: BoardLane, name: string) {
     if (!isOwn(lane))
@@ -1277,12 +1315,13 @@ export function LabelBoard({
     linkOver,
     dropLine,
     justLinked,
+    // In a status that isn't on show as a section here: say which.
     subStatus: (threadId: string) => {
       const l = lanes.find((x) => x.threadIds.includes(threadId));
-      return l && columnOf(l.id) !== l.id ? l.name : null;
+      return l && columnOf(l.id) !== l.id && sectionOf(l.id) !== l.id ? nameOf(l) : null;
     },
-    statuses: shownLanes.map((l) => ({ id: l.id, name: l.name })),
-    statusOf: (threadId: string) => columnOf(lanes.find((l) => l.threadIds.includes(threadId))?.id) ?? null,
+    statuses: shownLanes.flatMap((l) => [{ id: l.id, name: l.name }, ...sectionsIn(l.id).map((x) => ({ id: x.id, name: `${l.name} › ${x.name}` }))]),
+    statusOf: (threadId: string) => sectionOf(lanes.find((l) => l.threadIds.includes(threadId))?.id) ?? null,
     moveTo: (threadId: string, statusId: string | null) => void place(threadId, statusId ?? UNSORTED),
     canFile: (threadId: string) => !emails[threadId]?.hidden,
     file: (threadId: string) => void file(threadId, true),
@@ -1583,7 +1622,7 @@ export function LabelBoard({
   };
 
   // Where a status added on this label can sit: any it inherits.
-  const parents = board.filter((l) => !isOwn(l) && !l.hidden);
+  const parents = board.filter((l) => !l.parentId && !l.hidden);
   const newInId = parents.find((l) => l.id === newIn)?.id ?? (parents.find((l) => !l.finished) ?? parents[0])?.id ?? "";
   // The side panel: beside the board on a desktop, the last column on a phone.
   const [sideOpen] = useRightOpen();
@@ -1768,6 +1807,13 @@ export function LabelBoard({
               onOpen={setSelected}
               rows={orderedRows}
               rowOf={rowOf}
+              sections={sectionsIn(lane.id)}
+              sectionOfCard={(t) => sectionOf(laneOfCard.get(t)) ?? lane.id}
+              dragging={!!activeId}
+              onAddSection={(name) => addSection(lane.id, name)}
+              onRenameSection={(x, name) => renameHere(x, name)}
+              onDeleteSection={(x) => removeLane(x)}
+              isOwnSection={(x) => isOwn(x)}
               cheer={justDone === lane.id}
               onArchive={() => archiveDone(lane.id, lane.threadIds)}
               onNew={async (t) => void (await newCard(t, { laneId: lane.id }))}
@@ -2037,6 +2083,13 @@ function Lane({
   over,
   showEmptyRows,
   rowOf,
+  sections,
+  sectionOfCard,
+  dragging,
+  onAddSection,
+  onRenameSection,
+  onDeleteSection,
+  isOwnSection,
   cheer,
   onArchive,
   onNew,
@@ -2064,6 +2117,13 @@ function Lane({
   over: boolean; // a card is being dragged over it
   showEmptyRows: boolean; // empty sub-labels stay hidden except while a card is being dragged
   rowOf: (e: BoardEmail | undefined) => string;
+  sections: BoardLane[]; // statuses sitting in this one: kinds of it (Waiting › Needs assessment)
+  sectionOfCard: (threadId: string) => string; // the section a card is in, or this status's own id
+  dragging: boolean; // a card is being dragged somewhere
+  onAddSection: (name: string) => Promise<void>;
+  onRenameSection: (section: BoardLane, name: string) => Promise<void>;
+  onDeleteSection: (section: BoardLane) => Promise<void>; // hides it, if inherited
+  isOwnSection: (section: BoardLane) => boolean;
   cheer: boolean; // its cards were just archived
   onArchive: () => void; // a finished status: clear its cards off the board
   onNew: (title: string) => Promise<void>; // a new card with no email, in this status
@@ -2073,7 +2133,20 @@ function Lane({
   icon: string;
 }) {
   const [adding, setAdding] = useState(false);
+  const [addingSection, setAddingSection] = useState(false);
   const { setNodeRef } = useDroppable({ id: `${LANE}${lane.id}` });
+  const cell = {
+    laneId: lane.id,
+    sections,
+    sectionOfCard,
+    emails,
+    labelId,
+    onOpen,
+    dragging,
+    onRenameSection,
+    onDeleteSection,
+    isOwnSection,
+  };
   return (
     <div
       id={`col-${lane.id}`}
@@ -2184,50 +2257,78 @@ function Lane({
           [...rows].sort((a, b) => Number(!lane.threadIds.some((t) => rowOf(emails[t]) === a.key)) - Number(!lane.threadIds.some((t) => rowOf(emails[t]) === b.key))).map((r) => {
             const ids = lane.threadIds.filter((t) => rowOf(emails[t]) === r.key);
             if (!ids.length && !showEmptyRows) return null;
-            return <RowGroup key={r.key} laneId={lane.id} row={r} threadIds={ids} emails={emails} labelId={labelId} onOpen={onOpen} />;
+            return <RowGroup key={r.key} row={r} threadIds={ids} cell={cell} showEmpty={showEmptyRows} />;
           })
         ) : (
-          <SortableContext items={lane.threadIds.map((t) => `${T}${t}`)} strategy={noShift}>
-            {lane.threadIds.map((t) =>
-              emails[t] ? <SortableEmail key={t} email={emails[t]} labelId={labelId} onOpen={() => onOpen(t)} /> : null,
-            )}
-          </SortableContext>
+          <Cell {...cell} threadIds={lane.threadIds} showEmpty />
         )}
       </div>
-      <div className="px-2.5 pb-2.5">
+      <div className="space-y-2 px-2.5 pb-2.5">
+        {addingSection && (
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const input = e.currentTarget.elements.namedItem("section") as HTMLInputElement;
+              await onAddSection(input.value);
+              setAddingSection(false);
+            }}
+            className="flex gap-1.5"
+          >
+            <input
+              name="section"
+              autoFocus
+              placeholder={`A kind of ${lane.name}, e.g. Needs assessment`}
+              onKeyDown={(e) => e.key === "Escape" && setAddingSection(false)}
+              className="field min-w-0 flex-1 rounded-lg px-2 py-1 text-xs"
+            />
+            <button type="submit" className="btn btn-add">
+              Add
+            </button>
+          </form>
+        )}
         {adding ? (
           <NewCardForm onCreate={onNew} onClose={() => setAdding(false)} />
         ) : (
-          <button
-            onClick={() => setAdding(true)}
-            className="btn btn-add w-full"
-            title="A new card with no email, in this status"
-          >
-            + Add a card
-          </button>
+          <div className="flex gap-1.5">
+            <button
+              onClick={() => setAdding(true)}
+              className="btn btn-add flex-1"
+              title="A new card with no email, in this status"
+            >
+              + Add a card
+            </button>
+            {!addingSection && (
+              <button
+                onClick={() => setAddingSection(true)}
+                className="btn"
+                title={`A section in ${lane.name} for one kind of it (needs an appointment, being ignored…), so cards say why without a task each time`}
+              >
+                + Section
+              </button>
+            )}
+          </div>
         )}
       </div>
     </div>
   );
 }
 
-// One row (sub-label) within a status. Dropping a card here gives it that sub-label.
-function RowGroup({
-  laneId,
-  row,
-  threadIds,
-  emails,
-  labelId,
-  onOpen,
-}: {
+type CellProps = {
   laneId: string;
-  row: Row;
-  threadIds: string[];
+  sections: BoardLane[];
+  sectionOfCard: (threadId: string) => string;
   emails: Record<string, BoardEmail>;
   labelId: string;
   onOpen: (threadId: string) => void;
-}) {
-  const { setNodeRef, isOver } = useDroppable({ id: `${LANE}${laneId}#${row.key}` });
+  dragging: boolean;
+  onRenameSection: (section: BoardLane, name: string) => Promise<void>;
+  onDeleteSection: (section: BoardLane) => Promise<void>;
+  isOwnSection: (section: BoardLane) => boolean;
+};
+
+// One row (sub-label) within a status. Dropping a card here gives it that sub-label.
+function RowGroup({ row, threadIds, cell, showEmpty }: { row: Row; threadIds: string[]; cell: CellProps; showEmpty: boolean }) {
+  const { setNodeRef, isOver } = useDroppable({ id: `${LANE}${cell.laneId}#${row.key}` });
   const { colorOf } = useMail();
   const color = (row.labelId && colorOf(row.labelId)) || "var(--color-muted)";
   return (
@@ -2242,10 +2343,56 @@ function RowGroup({
         </span>
         <span className="rounded-full bg-cream px-2 text-xs font-bold text-bark">{threadIds.length}</span>
       </h4>
-      <SortableContext items={threadIds.map((t) => `${T}${t}`)} strategy={noShift}>
-        {threadIds.map((t) => (emails[t] ? <SortableEmail key={t} email={emails[t]} labelId={labelId} onOpen={() => onOpen(t)} /> : null))}
-      </SortableContext>
-      {threadIds.length === 0 && <div className="h-8 rounded-xl border border-dashed border-line" />}
+      <Cell {...cell} threadIds={threadIds} rowKey={row.key} showEmpty={showEmpty} />
+      {threadIds.length === 0 && !cell.sections.length && <div className="h-8 rounded-xl border border-dashed border-line" />}
+    </div>
+  );
+}
+
+// A status's cards (in one row, if it has rows): its sections, one per kind,
+// then the cards of no particular kind ("Other").
+function Cell({ threadIds, rowKey, showEmpty, ...p }: CellProps & { threadIds: string[]; rowKey?: string; showEmpty: boolean }) {
+  const general = threadIds.filter((t) => p.sectionOfCard(t) === p.laneId);
+  const cards = (ids: string[]) => (
+    <SortableContext items={ids.map((t) => `${T}${t}`)} strategy={noShift}>
+      {ids.map((t) => (p.emails[t] ? <SortableEmail key={t} email={p.emails[t]} labelId={p.labelId} onOpen={() => p.onOpen(t)} /> : null))}
+    </SortableContext>
+  );
+  if (!p.sections.length) return cards(general);
+  return (
+    <>
+      {p.sections.map((x) => {
+        const ids = threadIds.filter((t) => p.sectionOfCard(t) === x.id);
+        // In a row, an empty section only shows while a card is dragged over the status.
+        if (!ids.length && rowKey && !showEmpty) return null;
+        return <SectionGroup key={x.id} section={x} ids={ids} rowKey={rowKey} cell={p}>{cards(ids)}</SectionGroup>;
+      })}
+      {(general.length > 0 || p.dragging) && (
+        <div className="space-y-2">
+          <h5 className="px-1 pt-1 text-[0.6875rem] font-bold tracking-wide text-muted uppercase">Other · {general.length}</h5>
+          {cards(general)}
+          {general.length === 0 && <div className="h-8 rounded-xl border border-dashed border-line" />}
+        </div>
+      )}
+    </>
+  );
+}
+
+// One kind of a status (Waiting › Needs assessment). Dropping a card here puts it in that kind.
+function SectionGroup({ section, ids, rowKey, cell, children }: { section: BoardLane; ids: string[]; rowKey?: string; cell: CellProps; children: React.ReactNode }) {
+  const { setNodeRef, isOver } = useDroppable({ id: `${SEC}${section.id}${rowKey ? `#${rowKey}` : ""}` });
+  const own = cell.isOwnSection(section);
+  return (
+    <div ref={setNodeRef} className={`space-y-2 rounded-xl border border-dashed p-1.5 transition-colors ${isOver ? "border-terracotta bg-cream/70" : "border-line-strong"}`}>
+      <h5 className="group/sec flex items-center gap-1.5 px-1 text-xs font-bold text-bark">
+        <InlineEdit value={section.name} onSave={(name) => cell.onRenameSection(section, name)} className="min-w-0 truncate" />
+        <span className="rounded-full bg-cream px-1.5 text-[0.6875rem] text-muted">{ids.length}</span>
+        <span className="ml-auto opacity-0 transition group-focus-within/sec:opacity-100 group-hover/sec:opacity-100">
+          <ConfirmButton label="✕" confirmLabel={own ? "Remove section?" : "Hide here?"} tone={own ? "danger" : "warn"} onConfirm={() => cell.onDeleteSection(section)} small />
+        </span>
+      </h5>
+      {children}
+      {ids.length === 0 && cell.dragging && <div className="h-8 rounded-lg border border-dashed border-line" />}
     </div>
   );
 }
