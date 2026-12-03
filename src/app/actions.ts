@@ -297,6 +297,11 @@ export async function fetchThread(threadId: string): Promise<{ thread: ThreadDet
 
 // ---------- labels ----------
 
+// Giving mail one of your labels organises it, so it leaves Gmail's inbox too
+// (unless the inbox itself is what's being added).
+const andArchive = (add: string[], remove: string[]) =>
+  add.some((l) => l.startsWith("Label_")) && !add.includes("INBOX") && !remove.includes("INBOX") ? [...remove, "INBOX"] : remove;
+
 // Apply or remove Gmail labels on an email. Its status stays as it is: labels
 // say what a card is about, statuses say where it's up to.
 export async function setEmailLabels(
@@ -306,6 +311,7 @@ export async function setEmailLabels(
 ): Promise<{ labelIds?: string[]; error?: string }> {
   const user = await requireUser();
   if (![...add, ...remove].every(isAssignableLabel)) return { error: "That label can't be changed here." };
+  remove = andArchive(add, remove);
   if (isLocalThread(threadId)) {
     // A ticket with no email keeps its labels in the app only.
     const row = await db.email.findUnique({ where: { userId_threadId: { userId: user.id, threadId } } });
@@ -359,7 +365,7 @@ export async function createLabelForEmail(
   if (isLocalThread(threadId)) return { error: "This ticket has no email, so it has no Gmail labels." };
   try {
     const label = await createLabel(user, clean);
-    const labelIds = await modifyThreadLabels(user, threadId, [label.id], []);
+    const labelIds = await modifyThreadLabels(user, threadId, [label.id], andArchive([label.id], []));
     await db.email.updateMany({ where: { userId: user.id, threadId }, data: { labelIds } });
     revalidateBoards();
     return { label, labelIds };
@@ -1339,13 +1345,25 @@ export async function fetchFiled(): Promise<{ done: FiledCard[]; filed: FiledCar
   }
 }
 
-export async function setHidden(thread: ThreadSnapshot, hidden: boolean) {
+// Filing a card takes all its threads out of Gmail's inbox, so the inbox is left
+// with only what's still to sort. Unfiling puts the card's own thread back there,
+// where triage looks for it. Returns each changed thread's labels after.
+export async function setHidden(thread: ThreadSnapshot, hidden: boolean): Promise<Record<string, string[]>> {
   const user = await requireUser();
   const email = await upsertEmail(user.id, thread);
+  const threadIds = hidden
+    ? [email.threadId, ...(await db.email.findMany({ where: { parentId: email.id }, select: { threadId: true } })).map((t) => t.threadId)]
+    : [email.threadId];
+  const labelIds: Record<string, string[]> = {};
+  for (const t of threadIds.filter((t) => !isLocalThread(t))) {
+    labelIds[t] = hidden ? await modifyThreadLabels(user, t, [], ["INBOX"]) : await modifyThreadLabels(user, t, ["INBOX"], []);
+    await db.email.updateMany({ where: { userId: user.id, threadId: t }, data: { labelIds: labelIds[t] } });
+  }
   await db.email.update({ where: { id: email.id }, data: { hiddenAt: hidden ? new Date() : null } });
   // Filed from the board: it leaves its status too (it isn't done, just kept).
   if (hidden) await db.placement.deleteMany({ where: { emailId: email.id } });
   revalidateBoards();
+  return labelIds;
 }
 
 // ---------- pinned labels ----------

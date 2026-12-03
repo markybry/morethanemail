@@ -1369,10 +1369,24 @@ export function LabelBoard({
     const set = (v: boolean) =>
       setEmails((prev) => (prev[threadId] ? { ...prev, [threadId]: { ...prev[threadId], hidden: v, ...(v ? { done: false, doneLaneId: null } : {}) } } : prev));
     set(filed);
-    // Filing only hides it here: the email stays exactly where it is in Gmail.
+    // Filing also archives it in Gmail (out of the inbox); unfiling puts it back.
     // labelIds: labels set a moment ago, so the saved ones aren't put back as they were.
     const ok = await save(
-      () => setHidden({ ...snapshotOf(e), ...(labelIds ? { labelIds } : {}) }, filed),
+      async () => {
+        const after = await setHidden({ ...snapshotOf(e), ...(labelIds ? { labelIds } : {}) }, filed);
+        setEmails((prev) => {
+          const cur = prev[threadId];
+          if (!cur) return prev;
+          return {
+            ...prev,
+            [threadId]: {
+              ...cur,
+              labelIds: after[cur.threadId] ?? cur.labelIds,
+              threads: cur.threads.map((t) => ({ ...t, labelIds: after[t.threadId] ?? t.labelIds })),
+            },
+          };
+        });
+      },
       () => {
         set(!filed);
         if (home) putBack(threadId, home);
