@@ -418,10 +418,13 @@ export async function createLane(workspaceId: string, name: string, under?: { la
 // puts it back to following the board above.
 export async function saveLaneCustom(workspaceId: string, labelId: string, custom: LaneCustom) {
   await ownWorkspace(workspaceId);
-  const ids = new Set((await db.lane.findMany({ where: { workspaceId }, select: { id: true } })).map((l) => l.id));
+  const lanes = await db.lane.findMany({ where: { workspaceId }, select: { id: true, role: true } });
+  const ids = new Set(lanes.map((l) => l.id));
+  const system = new Set(lanes.filter((l) => l.role).map((l) => l.id)); // never hidden
   const known = (o: Record<string, unknown>) => Object.fromEntries(Object.entries(o).filter(([id]) => ids.has(id)));
   const raw = parseLaneCustom(custom.names, custom.hidden, custom.order);
-  const clean = parseLaneCustom(known(raw.names), known(raw.hidden), raw.order.filter((id) => ids.has(id)));
+  const hidden = Object.fromEntries(Object.entries(known(raw.hidden)).filter(([id]) => !system.has(id)));
+  const clean = parseLaneCustom(known(raw.names), hidden, raw.order.filter((id) => ids.has(id)));
   if (isEmptyCustom(clean)) await db.laneCustom.deleteMany({ where: { workspaceId, labelId } });
   else {
     const data = { names: clean.names, hidden: clean.hidden, laneOrder: clean.order };

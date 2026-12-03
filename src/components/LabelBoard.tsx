@@ -1264,8 +1264,8 @@ export function LabelBoard({
   }
 
   async function removeLane(lane: LaneDTO) {
+    if (lane.role) return; // a system status stays, on every board
     if (!isOwn(lane)) return setHiddenHere(lane.id, true);
-    if (lane.role) return; // a system status stays
     const before = { lanes, unsorted };
     const own = lanes.find((l) => l.id === lane.id)?.threadIds ?? [];
     if (lane.parentId) {
@@ -2398,8 +2398,8 @@ function Lane({
           <button disabled={isLast} onClick={() => onMove(1)} className="btn btn-icon" title="Move right">
             <span className="glyph">›</span>
           </button>
-          {/* A system status (Waiting, Blocked, Done) is renamed, never deleted: cards move into it by themselves. */}
-          {!lane.hidden && !(lane.role && !inherited) && (
+          {/* A system status (Waiting, Blocked, Done) is renamed, never deleted or hidden: cards move into it by themselves. */}
+          {!lane.hidden && !lane.role && (
             <ConfirmButton label="✕" confirmLabel={inherited ? "Hide here?" : "Delete status?"} tone={inherited ? "warn" : "danger"} onConfirm={onDelete} small />
           )}
         </div>
