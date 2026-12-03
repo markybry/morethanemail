@@ -11,7 +11,7 @@ import { ThemeProvider } from "./ThemeContext";
 import { Logo } from "./Logo";
 import { BoardToggles, LeftToggle } from "./PanelToggle";
 
-type User = { name: string; email: string; isDemo: boolean; triageFrom: string | null };
+type User = { name: string; email: string; isDemo: boolean };
 
 // The signed-in frame: sidebar plus page. Phones get a top bar with a menu button.
 export function AppShell({ user, theme, children }: { user: User; theme: ThemeId; children: React.ReactNode }) {

@@ -27,8 +27,6 @@ export function ListView({
   labelName,
   emails,
   inLens,
-  cutoff,
-  onShowOlder,
   statusOf,
   mergeEmails,
   onOpen,
@@ -40,8 +38,6 @@ export function ListView({
   labelName: string;
   emails: Record<string, BoardEmail>;
   inLens: (e: BoardEmail | undefined) => boolean;
-  cutoff: { from: string | null; applies: boolean }; // triage was cleared then
-  onShowOlder: () => void; // show the mail from before that, in triage
   statusOf: (threadId: string) => string | undefined;
   mergeEmails: (list: BoardEmail[]) => void;
   onOpen: (threadId: string) => void;
@@ -107,15 +103,6 @@ export function ListView({
 
       <div className="min-h-0 flex-1 space-y-5 overflow-y-auto pb-6">
         <div className="paper rounded-2xl border border-line">
-          {cutoff.from && cutoff.applies && (
-            <p className="flex flex-wrap items-center gap-1.5 border-b border-dashed border-line-strong px-3 py-2 text-xs text-muted">
-              Triage cleared {new Date(cutoff.from).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}: only
-              newer mail shows under the lanes.
-              <button onClick={onShowOlder} className="btn">
-                Show older
-              </button>
-            </p>
-          )}
           <p className="px-3 pt-2 text-xs text-muted">
             {isInbox ? "Everything under your labels" : `Everything labelled ${labelName}`}, older mail included. Only labelled things are filed. ✉
             marks a plain email with nothing added.
@@ -190,7 +177,7 @@ function AllMail({
     async (q: string, pageToken?: string) => {
       setBusy(true);
       setError("");
-      const res = await fetchLabelEmails(labelId, { includeOlder: true, query: q, pageToken });
+      const res = await fetchLabelEmails(labelId, { query: q, pageToken });
       setBusy(false);
       if (res.error) return setError(res.error);
       setSearched(q);
@@ -422,11 +409,10 @@ export function Row({
               onMouseDown={(e) => e.stopPropagation()}
               onPointerDown={(e) => e.stopPropagation()}
               onDoubleClick={(e) => e.stopPropagation()}
-              title="Open in Gmail"
-              aria-label="Open in Gmail"
-              className="btn btn-icon"
+              title="Open in Gmail (or double-click the row)"
+              className="btn"
             >
-              ↗
+              Gmail ↗
             </a>
           )}
           {canRead && (

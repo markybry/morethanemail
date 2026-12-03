@@ -41,7 +41,6 @@ import {
   renameLane,
   setHidden,
   createTicket,
-  setTriageFrom,
   trashCard,
   unlinkCards,
   untrashCard,
@@ -57,7 +56,7 @@ import {
 import type { BoardEmail, LaneCustom, LaneDTO, LaneTemplateDTO, ThreadSnapshot, WorkspaceDTO } from "@/lib/types";
 import { CardFace, CardBoardContext, type CardAge, type DropLine } from "./CardFace";
 import { EmailPanel, UNSORTED, type CardChoice } from "./EmailPanel";
-import { byCardDate, cardLabelIds, hasOwnLabel, openInGmail, senderAddress } from "@/lib/cards";
+import { byCardDate, cardDate, cardLabelIds, hasOwnLabel, openInGmail, senderAddress } from "@/lib/cards";
 import { senderKey } from "@/lib/senders";
 import { useMail } from "./MailContext";
 import { ConfirmButton, InlineEdit } from "./ui";
@@ -151,7 +150,6 @@ export function LabelBoard({
   initialEmails,
   initialThreadId,
   templates: initialTemplates,
-  triageFrom: initialTriageFrom,
   ignoredSenders: initialIgnored,
   allowedSenders: initialAllowed,
   knownSenders: initialKnown,
@@ -161,7 +159,6 @@ export function LabelBoard({
   initialEmails: Record<string, BoardEmail>;
   initialThreadId?: string;
   templates: LaneTemplateDTO[];
-  triageFrom: string | null;
   ignoredSenders: string[];
   allowedSenders: string[];
   knownSenders: string[];
@@ -284,12 +281,8 @@ export function LabelBoard({
   // New emails you sent (conversations you started, not in the inbox): the Inbox
   // column shows them too, so they can go on the board like incoming mail.
   const [sentIds, setSentIds] = useState<string[]>([]);
-  // Labelled mail older than this counts as done (not used for the Inbox itself).
-  const [triageFrom, setTriageFromState] = useState(initialTriageFrom);
-  // The setting can change from the sidebar; follow it.
-  useEffect(() => setTriageFromState(initialTriageFrom), [initialTriageFrom]);
-  const [showOlder, setShowOlder] = useState(false);
-  const cutoffApplies = !!triageFrom && !showOlder;
+  // Triage's date filter: only mail from this day on (yyyy-mm-dd). Not set to start with.
+  const [triageSince, setTriageSince] = useState("");
   const [prefsReady, setPrefsReady] = useState(false);
   const [view, setView] = useState<BoardView>("lanes");
   // Senders ignored earlier (listed in Settings) stay out of the Inbox column.
@@ -381,7 +374,7 @@ export function LabelBoard({
     async () => {
       const seq = ++loadSeq.current;
       if (!triageInbox) setSentIds([]);
-      const key = `list:${listLabelId}:${showOlder ? "all" : "new"}:${triageFrom ?? ""}`;
+      const key = `list:${listLabelId}`;
       const hit = cached<{ list: { emails: BoardEmail[] }; sent?: { emails: BoardEmail[] } }>(key);
       if (hit) {
         showList(hit.list, true);
@@ -393,10 +386,7 @@ export function LabelBoard({
           return;
         }
       }
-      const res = await fetchLabelEmails(listLabelId, {
-        primaryOnly,
-        includeOlder: showOlder,
-      });
+      const res = await fetchLabelEmails(listLabelId, { primaryOnly });
       if (res.error || seq !== loadSeq.current) return;
       showList(res, false);
       let sent: { emails: BoardEmail[] } | undefined;
@@ -411,8 +401,7 @@ export function LabelBoard({
       remember(key, { list: { emails: res.emails }, sent }, true);
       listKey.current = key;
     },
-    // triageFrom: the server applies it, so a new cut-off must reload the list.
-    [listLabelId, triageInbox, primaryOnly, showOlder, triageFrom, showList, showSent],
+    [listLabelId, triageInbox, primaryOnly, showList, showSent],
   );
 
   useEffect(() => {
@@ -786,6 +775,9 @@ export function LabelBoard({
     () => (triageInbox ? inboxMain : shownUnsorted).filter((t) => !placed.has(t) && !emails[t]?.done),
     [triageInbox, inboxMain, shownUnsorted, placed, emails],
   );
+  // What the date filter lets through: mail whose newest message is from that day on.
+  const sinceIso = triageSince ? new Date(`${triageSince}T00:00:00`).toISOString() : "";
+  const fromSince = (t: string) => !sinceIso || (!!emails[t] && cardDate(emails[t]) >= sinceIso);
   // Primary first, then the tray, so triage keys step on into the tray.
   const firstList = [...triageIds, ...inboxTray];
   // Collapsed away when there's nothing in it (kept until the drop while its last card is dragged out).
@@ -1604,8 +1596,8 @@ export function LabelBoard({
   // Triage, first in the side panel on the lanes.
   const triageList = showDock ? (
     <TriageDock
-      ids={triageIds}
-      trayIds={inboxTray}
+      ids={triageIds.filter(fromSince)}
+      trayIds={inboxTray.filter(fromSince)}
       flagOf={trayFlag}
       emails={emails}
       isInbox={isInbox}
@@ -1617,25 +1609,12 @@ export function LabelBoard({
         trash: (id) => void trash(id),
       }}
       tagOf={tagOf}
-      cutoff={{ from: triageFrom, applies: cutoffApplies }}
+      since={triageSince}
+      onSince={setTriageSince}
       onOpen={openAny}
       onGmail={openGmail}
       onAllowSender={allowFrom}
       onIgnoreSender={ignoreFrom}
-      onShowOlder={setShowOlder}
-      onClearQueue={async () => {
-        const before = triageFrom;
-        const at = await setTriageFrom("now");
-        setTriageFromState(at);
-        setShowOlder(false);
-        setUndo({
-          text: "Queue cleared: only new mail shows",
-          run: async () => {
-            setUndo(null);
-            setTriageFromState(await setTriageFrom(before));
-          },
-        });
-      }}
     />
   ) : undefined;
   const sidePanel = (
@@ -1727,12 +1706,6 @@ export function LabelBoard({
               labelName={title}
               emails={emails}
               inLens={inLens}
-              cutoff={{ from: triageFrom, applies: cutoffApplies }}
-              onShowOlder={() => {
-                setShowOlder(true);
-                unfoldTriage();
-                changeView("lanes");
-              }}
               statusOf={statusOf}
               mergeEmails={mergeEmails}
               onNew={async (t) => {

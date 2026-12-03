@@ -9,7 +9,7 @@ import { useLeftOpen } from "@/lib/panels";
 import { FILE_AREA, useFileDragging, useFileOver, useFileReady } from "@/lib/fileDrop";
 
 type Props = {
-  user: { name: string; email: string; isDemo: boolean; triageFrom: string | null };
+  user: { name: string; email: string; isDemo: boolean };
   mobileOpen: boolean;
   onClose: () => void;
 };

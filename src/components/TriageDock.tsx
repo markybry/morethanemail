@@ -6,8 +6,7 @@ import type { BoardEmail } from "@/lib/types";
 import { UNSORTED } from "./EmailPanel";
 import { useStoredFlag } from "@/lib/stored";
 import { useLeftOpen, useTriageOpen } from "@/lib/panels";
-import { useEffect, useRef, useState } from "react";
-import { Chevron, FoldHeader } from "./PanelToggle";
+import { FoldHeader } from "./PanelToggle";
 import { isPlainEmail, Row, type RowAction } from "./ListView";
 
 // Droppable id of the dock; the board reads it as "lane:" + the unsorted column.
@@ -48,13 +47,12 @@ export function TriageDock({
   source,
   triage,
   tagOf,
-  cutoff,
+  since,
+  onSince,
   onOpen,
   onGmail,
   onAllowSender,
   onIgnoreSender,
-  onClearQueue,
-  onShowOlder,
 }: {
   ids: string[]; // not in a status, Done or filed
   trayIds: string[]; // the Inbox's Updates/Promotions/Social/Forums mail, folded away
@@ -67,13 +65,12 @@ export function TriageDock({
   source?: { label: string; inbox: boolean; onToggle: () => void };
   triage: Triage;
   tagOf: (threadId: string) => string | undefined;
-  cutoff: { from: string | null; applies: boolean };
+  since: string; // the date filter: yyyy-mm-dd, "" for none
+  onSince: (day: string) => void;
   onOpen: (threadId: string) => void;
   onGmail: (threadId: string) => void; // a double-click on a row
   onAllowSender: (threadId: string) => Promise<void>; // that sender skips the tray from now on
   onIgnoreSender: (threadId: string) => Promise<void>;
-  onClearQueue: () => Promise<void>;
-  onShowOlder: (on: boolean) => void;
 }) {
   const [open, toggle] = useTriageOpen();
   const [sidebar] = useLeftOpen();
@@ -108,7 +105,7 @@ export function TriageDock({
       aria-label="To triage"
       className={`border-2 transition-colors ${isOver ? "border-terracotta bg-accent-soft/40" : "border-transparent"}`}
     >
-      {(ids.length > 0 || trayIds.length > 0 || source) && (
+      {(ids.length > 0 || trayIds.length > 0 || source || since) && (
         <div className="flex flex-wrap items-center gap-2 px-3 py-1.5">
           <FoldHeader title={isInbox ? "Inbox to triage" : "To triage"} open={open} onToggle={toggle} hint={open ? "Fold triage down" : "Show triage"}>
             <span className="text-xs text-muted">
@@ -117,7 +114,7 @@ export function TriageDock({
             </span>
           </FoldHeader>
           {source && <SourceSwitch {...source} />}
-          {open && <TriageFilter cutoff={cutoff} canClear={ids.length > 0} onShowOlder={onShowOlder} onClearQueue={onClearQueue} />}
+          {open && <SinceFilter since={since} onSince={onSince} />}
           {open && (
             <span className="w-full text-xs text-muted max-md:hidden">
               Drag into a status, hold over a card to link them{sidebar && ", or onto the sidebar to file"}
@@ -128,7 +125,7 @@ export function TriageDock({
       {/* The last one being dragged out: the dock waits for the drop before it goes. */}
       {(open || !source) && ids.length === 0 && trayIds.length === 0 && (
         <p className="px-3 py-1.5 text-sm text-muted">
-          {holding || !source ? "Drop here to leave it in triage." : source.inbox ? "Nothing in the Inbox to triage." : `Nothing in ${source.label} to triage.`}
+          {holding || !source ? "Drop here to leave it in triage." : since ? "Nothing to triage from that day on." : source.inbox ? "Nothing in the Inbox to triage." : `Nothing in ${source.label} to triage.`}
         </p>
       )}
       <SortableContext items={[...ids, ...trayIds].map((t) => `t:${t}`)} strategy={noShift}>
@@ -207,85 +204,27 @@ function SourceSwitch({ label, inbox, onToggle }: { label: string; inbox: boolea
   );
 }
 
-// What triage shows: all mail, or only what came after the queue was last
-// cleared, and clearing it now. Next to the title, opening down over the list.
-function TriageFilter({
-  cutoff,
-  canClear,
-  onShowOlder,
-  onClearQueue,
-}: {
-  cutoff: { from: string | null; applies: boolean };
-  canClear: boolean;
-  onShowOlder: (on: boolean) => void;
-  onClearQueue: () => Promise<void>;
-}) {
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const down = (e: MouseEvent | TouchEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
-    };
-    const key = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
-    document.addEventListener("mousedown", down);
-    document.addEventListener("touchstart", down);
-    document.addEventListener("keydown", key);
-    return () => {
-      document.removeEventListener("mousedown", down);
-      document.removeEventListener("touchstart", down);
-      document.removeEventListener("keydown", key);
-    };
-  }, [open]);
-  const since = cutoff.from && new Date(cutoff.from).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
-  const filtered = !!since && cutoff.applies;
+// Triage's date filter: only mail from a day on. Not set to start with; ✕ clears it.
+function SinceFilter({ since, onSince }: { since: string; onSince: (day: string) => void }) {
   return (
-    <div ref={ref} className="relative">
-      <button
-        onClick={() => setOpen((v) => !v)}
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        title="What triage shows, and clearing the queue"
-        className={`btn ${filtered ? "border-terracotta! bg-accent-soft! text-accent-ink!" : ""}`}
-      >
-        {filtered ? `New since ${since}` : "Filter"}
-        <Chevron open={open} down />
-      </button>
-      {open && (
-        <div
-          role="dialog"
-          aria-label="Triage filter"
-          className="animate-drop-in absolute top-full left-0 z-30 mt-1 w-72 max-w-[calc(100vw-2rem)] origin-top-left space-y-3 rounded-xl border border-line bg-cream p-3 text-sm text-ink shadow-lg"
-        >
-          {since && (
-            <div className="space-y-1.5">
-              <p className="text-xs text-muted">Queue cleared {since}.</p>
-              <div className="flex gap-1.5">
-                <button onClick={() => onShowOlder(false)} aria-pressed={cutoff.applies} className="btn">
-                  Only new mail
-                </button>
-                <button onClick={() => onShowOlder(true)} aria-pressed={!cutoff.applies} className="btn">
-                  Show older too
-                </button>
-              </div>
-            </div>
-          )}
-          <div className={`space-y-1.5 ${since ? "border-t border-line pt-3" : ""}`}>
-            <p className="text-xs text-muted">Nothing here needs you? Clear it all: only mail that arrives after now shows.</p>
-            <button
-              disabled={!canClear}
-              onClick={() => {
-                setOpen(false);
-                void onClearQueue();
-              }}
-              className="btn btn-warn"
-            >
-              Clear queue
-            </button>
-          </div>
-        </div>
+    <span className={`inline-flex shrink-0 items-center gap-1 rounded-lg border px-1.5 text-xs font-semibold ${since ? "border-terracotta bg-accent-soft text-accent-ink" : "border-line-strong bg-oat text-bark"}`}>
+      <label className="flex items-center gap-1">
+        From
+        <input
+          type="date"
+          value={since}
+          max={new Date().toLocaleDateString("en-CA")}
+          onChange={(e) => onSince(e.target.value)}
+          className="bg-transparent py-0.5 text-xs outline-none"
+          aria-label="Only mail from this day on"
+        />
+      </label>
+      {since && (
+        <button onClick={() => onSince("")} className="px-0.5 text-sm leading-none hover:text-terracotta" aria-label="Clear the date filter" title="Show all dates">
+          ✕
+        </button>
       )}
-    </div>
+    </span>
   );
 }
 

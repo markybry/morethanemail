@@ -136,7 +136,7 @@ export function CardFace({
           {timeAgo(lastChange)}
         </span>
         {gmail && !dragging && (
-          // Pointed at: one click to the email in Gmail (or double-click the card).
+          // Always there: one click to the email in Gmail (or double-click the card).
           <a
             href={gmail}
             target="_blank"
@@ -145,10 +145,9 @@ export function CardFace({
             onClick={(e) => e.stopPropagation()}
             onDoubleClick={(e) => e.stopPropagation()}
             title="Open in Gmail (or double-click the card)"
-            aria-label="Open in Gmail"
-            className="btn btn-icon -my-1 shrink-0 px-1.5 py-0 text-xs md:opacity-0 md:group-focus-within/card:opacity-100 md:group-hover/card:opacity-100"
+            className="btn -my-1 shrink-0 px-1.5 py-0 text-[0.6875rem]"
           >
-            ↗
+            Gmail ↗
           </a>
         )}
       </div>
