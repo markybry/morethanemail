@@ -27,6 +27,7 @@ model User {
   createdAt      DateTime       @default(now())
   workspaces     Workspace[]
   emails         Email[]
+  chats          Chat[]
   laneTemplates  LaneTemplate[]
   activity       Activity[]
   tasks          Task[]
@@ -129,6 +130,7 @@ model Email {
   links       TicketLink[]
   events      CardEvent[]
   entries     CardEntry[]
+  chatMessages ChatMessage[]
   placements  Placement[]
   activity    Activity[]
 
@@ -179,6 +181,42 @@ model TicketLink {
 
 // A Google Calendar event linked to a card, as last seen. Linking also adds a
 // task for it (taskId), whose due date follows the event when it moves.
+// An instant-message chat (WhatsApp), imported by pasting messages or loading an
+// export. Like the Gmail inbox it's a source: its messages are split out onto
+// cards. Labels are the app's own (Gmail's label ids, kept here only).
+model Chat {
+  id        String        @id @default(cuid())
+  userId    String
+  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name      String // who it's with: a person, or the group's name
+  labelIds  String[]      @default([])
+  createdAt DateTime      @default(now())
+  messages  ChatMessage[]
+
+  @@unique([userId, name])
+}
+
+// One message. `key` (its sender, time and text) makes importing again add only
+// what's new. `emailId`: the card it was split out onto; `sortedAt`: dealt with
+// without a card. Neither: still to sort.
+model ChatMessage {
+  id        String    @id @default(cuid())
+  chatId    String
+  chat      Chat      @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  emailId   String?
+  email     Email?    @relation(fields: [emailId], references: [id], onDelete: SetNull)
+  sender    String
+  sentAt    DateTime
+  text      String
+  key       String
+  sortedAt  DateTime?
+  createdAt DateTime  @default(now())
+
+  @@unique([chatId, key])
+  @@index([chatId, sentAt])
+  @@index([emailId])
+}
+
 // A day on the calendar that belongs to a card, kept in the app only (Google
 // Calendar is left alone): mail dragged to another day ("dated"), or the day the
 // card was done ("done"). Editable: its title and day.

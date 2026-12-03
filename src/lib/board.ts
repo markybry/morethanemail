@@ -18,6 +18,7 @@ export const emailInclude = {
   parent: { select: { threadId: true } },
   // Notes are shown from notes themselves, so they're left out here.
   activity: { where: { kind: { not: "note" } }, orderBy: { createdAt: "desc" }, take: 5, select: { kind: true, detail: true, createdAt: true } },
+  chatMessages: { orderBy: { sentAt: "asc" }, take: 500, include: { chat: { select: { name: true } } } },
 } as const;
 
 type StoredThread = { threadId: string; title: string | null; summary: string; subject: string; from: string; snippet: string; date: Date; lastSeenAt: Date | null; labelIds: string[] };
@@ -30,6 +31,7 @@ type EmailWithMeta = Email & {
   threads?: StoredThread[];
   parent?: { threadId: string } | null;
   activity?: { kind: string; detail: string; createdAt: Date }[];
+  chatMessages?: { id: string; chatId: string; sender: string; sentAt: Date; text: string; sortedAt: Date | null; chat: { name: string } }[];
 };
 
 export const eventDTO = (e: CardEvent) => ({
@@ -84,6 +86,18 @@ export function toBoardEmail(stored: EmailWithMeta | undefined, live?: ThreadSum
       stored?.tasks.map((t) => ({ id: t.id, title: t.title, notes: t.notes, done: t.done, dueDate: t.dueDate?.toISOString() ?? null, dueTime: t.dueTime })) ?? [],
     links: stored?.links.map((l) => ({ id: l.id, url: l.url, title: l.title })) ?? [],
     events: stored?.events?.map(eventDTO) ?? [],
+    messages:
+      stored?.chatMessages?.map((m) => ({
+        id: m.id,
+        chatId: m.chatId,
+        chat: m.chat.name,
+        sender: m.sender,
+        sentAt: m.sentAt.toISOString(),
+        text: m.text,
+        cardId: stored.threadId,
+        cardTitle: stored.title || stored.subject,
+        sorted: true,
+      })) ?? [],
     newReply: threads.some((t) => t.newReply),
     local: isLocalThread(first.threadId),
     homeId: stored?.placements?.[0]?.workspaceId ?? null,

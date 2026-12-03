@@ -17,7 +17,7 @@ type User = { name: string; email: string; isDemo: boolean };
 export function AppShell({ user, theme, children }: { user: User; theme: ThemeId; children: React.ReactNode }) {
   return (
     <ThemeProvider initial={theme}>
-      <MailProvider me={user.email}>
+      <MailProvider me={user.email} myName={user.name}>
         <Frame user={user}>{children}</Frame>
       </MailProvider>
     </ThemeProvider>

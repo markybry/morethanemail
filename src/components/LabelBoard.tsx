@@ -36,6 +36,9 @@ import {
   fetchLabelEmails,
   fetchSentStarted,
   linkCards,
+  fetchChats,
+  messagesToCard,
+  addMessagesToCard,
   refreshEmails,
   removeThreadFromCard,
   renameLane,
@@ -53,7 +56,7 @@ import {
   triageWaiting,
   updateTask,
 } from "@/app/actions";
-import type { BoardEmail, LaneCustom, LaneDTO, LaneTemplateDTO, ThreadSnapshot, WorkspaceDTO } from "@/lib/types";
+import type { ChatDTO, BoardEmail, LaneCustom, LaneDTO, LaneTemplateDTO, ThreadSnapshot, WorkspaceDTO } from "@/lib/types";
 import { CardFace, CardBoardContext, type CardAge, type DropLine } from "./CardFace";
 import { EmailPanel, UNSORTED, type CardChoice } from "./EmailPanel";
 import { byCardDate, cardDate, cardLabelIds, hasOwnLabel, openInGmail, senderAddress } from "@/lib/cards";
@@ -69,6 +72,8 @@ import { burstAtCard, Bursts, Visitor } from "./Celebrate";
 import { ALWAYS_SHOWN, DOCK_ID, INTERESTING, TriageDock } from "./TriageDock";
 import { setTriageCount, unfoldTriage, useRightOpen } from "@/lib/panels";
 import { SidePanel } from "./SidePanel";
+import { ChatList, ChatPanel } from "./ChatPanel";
+import { ChatImport } from "./ChatImport";
 import { Chevron } from "./PanelToggle";
 import { useMedia, useStoredFlag } from "@/lib/stored";
 import { FileUnder } from "./FileUnder";
@@ -249,6 +254,14 @@ export function LabelBoard({
   const [unsorted, setUnsorted] = useState<string[]>(workspace.ticketIds);
   const [selected, setSelected] = useState<string | null>(initialThreadId ?? null);
   const [saveError, setSaveError] = useState("");
+
+  // ----- instant messages (WhatsApp chats): a source like the inbox -----
+  const [chats, setChats] = useState<ChatDTO[]>([]);
+  const [openChatId, setOpenChatId] = useState<string | null>(null);
+  const [importFor, setImportFor] = useState<string | null>(null); // "" for a new chat, else that chat's name
+  const [chatNote, setChatNote] = useState("");
+  const reloadChats = useCallback(() => void fetchChats().then(setChats, () => {}), []);
+  useEffect(reloadChats, [reloadChats]);
 
   // The board updates straight away; if saving then fails, put it back and say so
   // rather than leave a change on screen that will be gone on the next visit.
@@ -1721,6 +1734,16 @@ export function LabelBoard({
       labelName={lens?.name ?? null}
       onCreateTask={(t, due) => newCard(t, { filed: true, task: true, ...due })}
       triageList={triageList}
+      chats={
+        <ChatList
+          chats={chats.filter((c) => inLensIds(c.labelIds))}
+          onOpen={(c) => {
+            setChatNote("");
+            setOpenChatId(c.id);
+          }}
+          onImport={() => setImportFor("")}
+        />
+      }
       triage={
         showDock
           ? null
@@ -2046,6 +2069,54 @@ export function LabelBoard({
         ) : null}
       </DragOverlay>
 
+      {importFor !== null && (
+        <ChatImport
+          chats={chats}
+          initialChat={importFor || undefined}
+          labelId={lens?.labelId}
+          onClose={() => setImportFor(null)}
+          onDone={(chatId, note) => {
+            setImportFor(null);
+            setChatNote(note);
+            setOpenChatId(chatId);
+            void fetchChats().then(setChats, () => {});
+          }}
+        />
+      )}
+      {openChatId && chats.find((c) => c.id === openChatId) && (
+        <ChatPanel
+          key={openChatId}
+          chat={chats.find((c) => c.id === openChatId)!}
+          note={chatNote}
+          cards={cardChoices.map((c) => ({ threadId: c.threadId, title: c.title, status: c.status }))}
+          onClose={() => setOpenChatId(null)}
+          onChanged={reloadChats}
+          onImport={() => setImportFor(chats.find((c) => c.id === openChatId)?.name ?? "")}
+          onOpenCard={(cardId) => {
+            setOpenChatId(null);
+            openAny(cardId);
+          }}
+          onNewCard={async (ids, title) => {
+            const res = await messagesToCard(workspace.id, ids, title, lens?.labelId);
+            if (res.error || !res.card) return res.error ?? "Couldn't make the card.";
+            const card = res.card;
+            mergeEmails([card]);
+            // A new card starts in triage, like new mail.
+            setUnsorted((prev) => [card.threadId, ...prev.filter((t) => t !== card.threadId)]);
+            acted.current = Date.now();
+            return undefined;
+          }}
+          onAddToCard={async (cardId, ids) => {
+            const e = emails[cardId];
+            const res = await addMessagesToCard(cardId, ids, e && !e.local ? snapshotOf(e) : undefined);
+            if (res.error || !res.card) return res.error ?? "Couldn't add them to the card.";
+            // Only its messages: the board's copy of the rest is fresher (labels from Gmail, unread).
+            const messages = res.card.messages;
+            setEmails((prev) => ({ ...prev, [cardId]: prev[cardId] ? { ...prev[cardId], messages } : res.card! }));
+            return undefined;
+          }}
+        />
+      )}
       {selectedEmail && (
         <EmailPanel
           key={selectedEmail.threadId}

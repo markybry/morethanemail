@@ -250,7 +250,7 @@ export function CardFace({
           )}
         </div>
       )}
-      {(email.newReply || !!sub || !!age || email.threads.length > 1 || email.tasks.length > 0 || email.notes.length > 0 || email.links.length > 0) && (
+      {(email.newReply || !!sub || !!age || email.threads.length > 1 || email.messages.length > 0 || email.tasks.length > 0 || email.notes.length > 0 || email.links.length > 0) && (
         <div className={`flex flex-wrap text-xs ${compact ? "mt-1.5 gap-1 [&>span]:py-0 [&>span]:text-[0.6875rem]" : "mt-2 gap-1.5"}`}>
           {email.newReply && (
             <Badge tone="blue">
@@ -264,6 +264,7 @@ export function CardFace({
           {sub && <Badge>▥ {sub}</Badge>}
           {age && <Badge tone={age.stale ? "red" : undefined}>⏳ {age.text}</Badge>}
           {email.threads.length > 1 && <Badge>✉ {email.threads.length}</Badge>}
+          {email.messages.length > 0 && <Badge>💬 {email.messages.length}</Badge>}
           {email.tasks.length > 0 && (
             <Badge tone={done === email.tasks.length ? "green" : undefined}>
               {done === email.tasks.length ? "✓ All done" : `☑ ${done}/${email.tasks.length}`}

@@ -10,6 +10,7 @@ import {
   deleteLink,
   deleteNote,
   searchMail,
+  removeMessageFromCard,
   setEmailLabels,
   updateCard,
   updateTicket,
@@ -137,6 +138,7 @@ export function EmailPanel(p: Props) {
           />
         </Section>
       )}
+      {email.messages.length > 0 && <Messages email={email} onChange={onChange} />}
       {/* Labels always come before tasks: what it's about, then what to do. */}
       {!email.local && <Labels email={email} here={p.workspaceLabelId} onLabelsChange={p.onLabelsChange} />}
       <TaskList email={email} snapshot={snapshot(email)} onChange={onChange} />
@@ -758,6 +760,56 @@ function Notes({ email, onChange }: { email: BoardEmail; onChange: (e: BoardEmai
           </li>
         ))}
       </ul>
+    </Section>
+  );
+}
+
+// Instant messages split out onto the card, by chat, oldest first. Taken off,
+// one goes back to its chat to sort again.
+function Messages({ email, onChange }: { email: BoardEmail; onChange: (e: BoardEmail) => void }) {
+  const [error, setError] = useState("");
+  const chats = [...new Set(email.messages.map((m) => m.chat))];
+  return (
+    <Section title={`WhatsApp · ${email.messages.length}`}>
+      <div className="space-y-3">
+        {chats.map((chat) => (
+          <div key={chat}>
+            {chats.length > 1 && <p className="mb-1 text-xs font-semibold text-muted">💬 {chat}</p>}
+            <ul className="space-y-1">
+              {email.messages
+                .filter((m) => m.chat === chat)
+                .map((m) => (
+                  <li key={m.id} className="group flex items-start gap-2 rounded-lg px-1 py-0.5 hover:bg-row">
+                    <div className="min-w-0 flex-1 text-sm">
+                      <span className="font-semibold text-walnut">{m.sender || "?"}</span>{" "}
+                      <span className="text-xs text-muted">
+                        {new Date(m.sentAt).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}
+                      </span>
+                      <p className="break-words whitespace-pre-wrap text-ink">{m.text}</p>
+                    </div>
+                    <button
+                      onClick={async () => {
+                        setError("");
+                        const before = email;
+                        onChange({ ...email, messages: email.messages.filter((x) => x.id !== m.id) });
+                        const res = await removeMessageFromCard(m.id).catch(() => null);
+                        if (!res) {
+                          onChange(before);
+                          setError("Couldn't take that off. Check your connection and try again.");
+                        }
+                      }}
+                      className="btn btn-icon opacity-0 group-hover:opacity-100 max-md:opacity-100"
+                      title="Take it off this card: it goes back to its chat to sort"
+                    >
+                      <span className="glyph">✕</span>
+                    </button>
+                  </li>
+                ))}
+            </ul>
+          </div>
+        ))}
+        {error && <p className="text-xs text-bad-ink">{error}</p>}
+      </div>
     </Section>
   );
 }

@@ -15,6 +15,10 @@ export type CalendarEvent = {
   cancelled: boolean;
 };
 // A calendar event linked to a card.
+// Instant messages (WhatsApp), imported into chats and split out onto cards.
+export type ChatMessageDTO = { id: string; chatId: string; chat: string; sender: string; sentAt: string; text: string; cardId: string | null; cardTitle: string | null; sorted: boolean };
+export type ChatDTO = { id: string; name: string; labelIds: string[]; total: number; toSort: number; last: { sender: string; text: string; sentAt: string } | null };
+
 // The calendar's own entries on cards (kept in the app), and linked meetings, with their card.
 export type CalendarEntryDTO = { id: string; kind: "dated" | "done"; title: string; start: string; cardId: string; cardTitle: string };
 export type CalendarMeetingDTO = { id: string; title: string; start: string; end: string; allDay: boolean; htmlLink: string; cardId: string; cardTitle: string };
@@ -47,6 +51,7 @@ export type BoardEmail = ThreadSnapshot & {
   tasks: TaskDTO[];
   links: LinkDTO[];
   events: EventDTO[]; // linked calendar events, soonest first
+  messages: ChatMessageDTO[]; // instant messages split out onto the card, oldest first
   newReply: boolean; // has messages newer than the user last opened
   local: boolean; // a ticket with no email: subject is its title, snippet its description
   homeId: string | null; // the workflow it sits in a status of, if any (a card has one home)

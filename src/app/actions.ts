@@ -24,11 +24,11 @@ import {
 import { requireUser } from "@/lib/session";
 import { isThemeId } from "@/lib/themes";
 import { senderKey } from "@/lib/senders";
-import type { BoardEmail, CalendarEntryDTO, CalendarEvent, CalendarMeetingDTO, EventDTO, FiledCard, LaneCustom, LaneDTO, LinkUndo, LaneTemplateDTO, LinkDTO, NoteDTO, TaskDTO, TemplateLane, ThreadSnapshot } from "@/lib/types";
+import type { BoardEmail, CalendarEntryDTO, ChatDTO, ChatMessageDTO, CalendarEvent, CalendarMeetingDTO, EventDTO, FiledCard, LaneCustom, LaneDTO, LinkUndo, LaneTemplateDTO, LinkDTO, NoteDTO, TaskDTO, TemplateLane, ThreadSnapshot } from "@/lib/types";
 import { parseTemplateLanes } from "@/lib/laneTemplates";
 import { isEmptyCustom, withDescendants } from "@/lib/lanes";
 import { isLocalThread, LOCAL_PREFIX } from "@/lib/format";
-import { randomUUID } from "crypto";
+import { createHash, randomUUID } from "crypto";
 import { boardEmailsFor, emailInclude, eventDTO, laneDTO, parseLaneCustom, snapshotData, toBoardEmail, upsertEmail } from "@/lib/board";
 import { calendarErrorMessage, createEvent, getEvent, listEvents } from "@/lib/calendar";
 
@@ -929,6 +929,177 @@ export async function arrangeEmails(
     ]);
   }
   revalidateBoards();
+}
+
+// ---------- instant messages (WhatsApp chats) ----------
+
+// Importing is idempotent: a message is its chat, sender, time and text, so
+// pasting or loading the same history again adds only what's new.
+const messageKey = (m: { sender: string; sentAt: string; text: string }) =>
+  createHash("sha256").update(`${m.sender}\u0000${m.sentAt}\u0000${m.text}`).digest("hex");
+
+const chatMessageDTO = (m: {
+  id: string;
+  chatId: string;
+  sender: string;
+  sentAt: Date;
+  text: string;
+  sortedAt: Date | null;
+  chat: { name: string };
+  email: { threadId: string; title: string | null; subject: string } | null;
+}): ChatMessageDTO => ({
+  id: m.id,
+  chatId: m.chatId,
+  chat: m.chat.name,
+  sender: m.sender,
+  sentAt: m.sentAt.toISOString(),
+  text: m.text,
+  cardId: m.email?.threadId ?? null,
+  cardTitle: m.email ? m.email.title || m.email.subject : null,
+  sorted: !!m.email || !!m.sortedAt,
+});
+const messageInclude = { chat: { select: { name: true } }, email: { select: { threadId: true, title: true, subject: true } } } as const;
+
+export async function importChat(
+  name: string,
+  messages: { sender: string; sentAt: string | null; text: string }[],
+  labelId?: string, // imported on a label's board: a new chat starts with that label
+): Promise<{ chatId?: string; added?: number; skipped?: number; error?: string }> {
+  const user = await requireUser();
+  const chatName = name.trim().slice(0, 120);
+  if (!chatName) return { error: "Say who the chat is with." };
+  const now = new Date();
+  // Messages pasted without a time (one copied on its own) are timed now, a second apart.
+  const rows = messages
+    .filter((m) => m.text.trim())
+    .slice(0, 20000)
+    .map((m, i) => {
+      const sentAt = m.sentAt ?? new Date(now.getTime() + i * 1000).toISOString();
+      const row = { sender: m.sender.trim().slice(0, 120), sentAt, text: m.text.slice(0, 20000) };
+      return { ...row, key: messageKey(m.sentAt ? row : { ...row, sentAt: "" }) };
+    });
+  const chat = await db.chat.upsert({
+    where: { userId_name: { userId: user.id, name: chatName } },
+    create: { userId: user.id, name: chatName, labelIds: labelId?.startsWith("Label_") ? [labelId] : [] },
+    update: {},
+  });
+  const res = await db.chatMessage.createMany({
+    data: rows.map((r) => ({ chatId: chat.id, sender: r.sender, sentAt: new Date(r.sentAt), text: r.text, key: r.key })),
+    skipDuplicates: true,
+  });
+  revalidateBoards();
+  return { chatId: chat.id, added: res.count, skipped: rows.length - res.count };
+}
+
+// Every chat, with how many of its messages are still to sort and its latest.
+export async function fetchChats(): Promise<ChatDTO[]> {
+  const user = await requireUser();
+  const chats = await db.chat.findMany({ where: { userId: user.id }, orderBy: { name: "asc" } });
+  if (!chats.length) return [];
+  const ids = chats.map((c) => c.id);
+  const [totals, open, lasts] = await Promise.all([
+    db.chatMessage.groupBy({ by: ["chatId"], where: { chatId: { in: ids } }, _count: { _all: true } }),
+    db.chatMessage.groupBy({ by: ["chatId"], where: { chatId: { in: ids }, emailId: null, sortedAt: null }, _count: { _all: true } }),
+    Promise.all(ids.map((id) => db.chatMessage.findFirst({ where: { chatId: id }, orderBy: { sentAt: "desc" } }))),
+  ]);
+  return chats
+    .map((c, i) => ({
+      id: c.id,
+      name: c.name,
+      labelIds: c.labelIds,
+      total: totals.find((t) => t.chatId === c.id)?._count._all ?? 0,
+      toSort: open.find((t) => t.chatId === c.id)?._count._all ?? 0,
+      last: lasts[i] ? { sender: lasts[i]!.sender, text: lasts[i]!.text.slice(0, 200), sentAt: lasts[i]!.sentAt.toISOString() } : null,
+    }))
+    .sort((a, b) => (b.last?.sentAt ?? "").localeCompare(a.last?.sentAt ?? ""));
+}
+
+export async function fetchChatMessages(chatId: string): Promise<ChatMessageDTO[]> {
+  const user = await requireUser();
+  const messages = await db.chatMessage.findMany({
+    where: { chatId, chat: { userId: user.id } },
+    orderBy: { sentAt: "asc" },
+    include: messageInclude,
+    take: 5000,
+  });
+  return messages.map(chatMessageDTO);
+}
+
+export async function setChatLabels(chatId: string, labelIds: string[]) {
+  const user = await requireUser();
+  await db.chat.updateMany({ where: { id: chatId, userId: user.id }, data: { labelIds: labelIds.filter((id) => id.startsWith("Label_")) } });
+  revalidateBoards();
+}
+
+export async function renameChat(chatId: string, name: string): Promise<{ error?: string }> {
+  const user = await requireUser();
+  const clean = name.trim().slice(0, 120);
+  if (!clean) return { error: "Give the chat a name." };
+  if (await db.chat.findFirst({ where: { userId: user.id, name: clean, NOT: { id: chatId } } })) return { error: "There's already a chat with that name." };
+  await db.chat.updateMany({ where: { id: chatId, userId: user.id }, data: { name: clean } });
+  return {};
+}
+
+// Dealt with without a card (or put back to sort).
+export async function setMessagesSorted(messageIds: string[], sorted: boolean) {
+  const user = await requireUser();
+  await db.chatMessage.updateMany({ where: { id: { in: messageIds }, chat: { userId: user.id } }, data: { sortedAt: sorted ? new Date() : null } });
+}
+
+// Messages split out onto a new card (a card with no email), titled and
+// labelled from the chat; it starts off the board, in triage.
+export async function messagesToCard(
+  workspaceId: string,
+  messageIds: string[],
+  title: string,
+  labelId?: string, // the label being looked through, so the card shows there too
+): Promise<{ card?: BoardEmail; error?: string }> {
+  const { user } = await ownWorkspace(workspaceId);
+  const messages = await db.chatMessage.findMany({ where: { id: { in: messageIds }, chat: { userId: user.id } }, orderBy: { sentAt: "asc" }, include: { chat: true } });
+  if (!messages.length) return { error: "Pick the messages for the card first." };
+  const last = messages[messages.length - 1];
+  const card = await db.email.create({
+    data: {
+      userId: user.id,
+      workspaceId,
+      threadId: `${LOCAL_PREFIX}${randomUUID()}`,
+      subject: title.trim().slice(0, 200) || messages[0].text.slice(0, 80),
+      from: last.sender || messages[0].chat.name,
+      snippet: last.text.slice(0, 200),
+      date: last.sentAt,
+      labelIds: [...new Set([...messages[0].chat.labelIds, ...(labelId?.startsWith("Label_") ? [labelId] : [])])],
+    },
+  });
+  await db.chatMessage.updateMany({ where: { id: { in: messages.map((m) => m.id) } }, data: { emailId: card.id, sortedAt: new Date() } });
+  await db.activity.create({ data: { userId: user.id, workspaceId, emailId: card.id, kind: "ticket", detail: `From WhatsApp with ${messages[0].chat.name}` } });
+  revalidateBoards();
+  const full = await db.email.findUniqueOrThrow({ where: { id: card.id }, include: emailInclude });
+  return { card: toBoardEmail(full) };
+}
+
+// Messages added to a card that's already there (an email's or a ticket).
+export async function addMessagesToCard(cardThreadId: string, messageIds: string[], snapshot?: ThreadSnapshot): Promise<{ card?: BoardEmail; error?: string }> {
+  const user = await requireUser();
+  const row = snapshot
+    ? await upsertEmail(user.id, snapshot)
+    : await db.email.findUnique({ where: { userId_threadId: { userId: user.id, threadId: cardThreadId } } });
+  if (!row) return { error: "That card no longer exists." };
+  const cardId = row.parentId ?? row.id;
+  await db.chatMessage.updateMany({ where: { id: { in: messageIds }, chat: { userId: user.id } }, data: { emailId: cardId, sortedAt: new Date() } });
+  revalidateBoards();
+  const full = await db.email.findUniqueOrThrow({ where: { id: cardId }, include: emailInclude });
+  return { card: toBoardEmail(full) };
+}
+
+// Taken off its card: back in its chat, to sort again.
+export async function removeMessageFromCard(messageId: string): Promise<{ card?: BoardEmail }> {
+  const user = await requireUser();
+  const m = await db.chatMessage.findFirst({ where: { id: messageId, chat: { userId: user.id } } });
+  if (!m?.emailId) return {};
+  await db.chatMessage.update({ where: { id: m.id }, data: { emailId: null, sortedAt: null } });
+  revalidateBoards();
+  const full = await db.email.findUnique({ where: { id: m.emailId }, include: emailInclude });
+  return { card: full ? toBoardEmail(full) : undefined };
 }
 
 // ---------- calendar entries ----------

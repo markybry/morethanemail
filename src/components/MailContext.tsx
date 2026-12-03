@@ -7,6 +7,7 @@ import { makeLabelColorer } from "@/lib/labelColors";
 
 type MailContextValue = {
   me: string; // the signed-in user's address, to tell their own messages apart
+  myName: string; // their name, to tell their own messages apart in a pasted chat
   labels: MailLabel[];
   labelNames: Map<string, string>;
   colorOfPath: (path: string) => string;
@@ -27,7 +28,7 @@ const LABELS_KEY = "mte.labels";
 const MailContext = createContext<MailContextValue | null>(null);
 
 // The user's Gmail labels, shared by the sidebar tree and the email cards' label chips.
-export function MailProvider({ me, children }: { me: string; children: React.ReactNode }) {
+export function MailProvider({ me, myName = "", children }: { me: string; myName?: string; children: React.ReactNode }) {
   const [labels, setLabels] = useState<MailLabel[]>([]);
 
   // Last time's labels show straight away (kept in this browser, per account);
@@ -116,7 +117,7 @@ export function MailProvider({ me, children }: { me: string; children: React.Rea
   );
 
   return (
-    <MailContext.Provider value={{ me, labels, labelNames, colorOfPath, colorOf, reloadLabels, pinned, togglePin, setPins, openCount, reloadPins, recentLabels, noteLabelUsed }}>
+    <MailContext.Provider value={{ me, myName, labels, labelNames, colorOfPath, colorOf, reloadLabels, pinned, togglePin, setPins, openCount, reloadPins, recentLabels, noteLabelUsed }}>
       {children}
     </MailContext.Provider>
   );
