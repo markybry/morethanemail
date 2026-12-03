@@ -35,7 +35,6 @@ import {
   deleteLane,
   fetchLabelEmails,
   fetchSentStarted,
-  addTask,
   linkCards,
   refreshEmails,
   removeThreadFromCard,
@@ -1330,22 +1329,17 @@ export function LabelBoard({
     void save(() => updateTask(taskId, due), () => set({ dueDate: before.dueDate, dueTime: before.dueTime }));
   };
 
-  // Mail dragged to a day on the calendar: its card gets a task due then. Says the card's id.
-  const dateMail = async (e: BoardEmail, due: Due): Promise<string | null> => {
-    const cardId = e.partOf ?? e.threadId;
-    const card = emails[cardId] ?? (e.partOf ? undefined : e);
-    if (!card) return null;
-    const ok = await save(
-      async () => {
-        const task = await addTask(snapshotOf(card), "Follow up", due.dueDate, due.dueTime);
-        setEmails((prev) => {
-          const cur = prev[cardId] ?? card;
-          return { ...prev, [cardId]: { ...cur, tasks: [...cur.tasks, task] } };
-        });
-      },
-      () => {},
-    );
-    return ok ? cardId : null;
+  // A next action renamed from the calendar.
+  const renameTask = (cardId: string, taskId: string, title: string) => {
+    const before = emails[cardId]?.tasks.find((x) => x.id === taskId);
+    if (!before) return;
+    const set = (v: string) =>
+      setEmails((prev) => {
+        const e = prev[cardId];
+        return e ? { ...prev, [cardId]: { ...e, tasks: e.tasks.map((x) => (x.id === taskId ? { ...x, title: v } : x)) } } : prev;
+      });
+    set(title);
+    void save(() => updateTask(taskId, { title }), () => set(before.title));
   };
 
   // How long a card has been in its status; a long wait in a waiting status is flagged.
@@ -1836,7 +1830,7 @@ export function LabelBoard({
               mergeEmails={mergeEmails}
               onOpen={openAny}
               onReschedule={reschedule}
-              onDate={dateMail}
+              onRenameTask={renameTask}
               onNew={async (t, due) => void (await newCard(t, due))}
             />
           </section>

@@ -24,7 +24,7 @@ import {
 import { requireUser } from "@/lib/session";
 import { isThemeId } from "@/lib/themes";
 import { senderKey } from "@/lib/senders";
-import type { BoardEmail, CalendarEvent, EventDTO, FiledCard, LaneCustom, LaneDTO, LinkUndo, LaneTemplateDTO, LinkDTO, NoteDTO, TaskDTO, TemplateLane, ThreadSnapshot } from "@/lib/types";
+import type { BoardEmail, CalendarEntryDTO, CalendarEvent, CalendarMeetingDTO, EventDTO, FiledCard, LaneCustom, LaneDTO, LinkUndo, LaneTemplateDTO, LinkDTO, NoteDTO, TaskDTO, TemplateLane, ThreadSnapshot } from "@/lib/types";
 import { parseTemplateLanes } from "@/lib/laneTemplates";
 import { isEmptyCustom, withDescendants } from "@/lib/lanes";
 import { isLocalThread, LOCAL_PREFIX } from "@/lib/format";
@@ -909,7 +909,90 @@ export async function arrangeEmails(
     // was), so the next reply shows as new even if it was never opened here.
     db.$executeRaw`UPDATE "Email" SET "lastSeenAt" = "date" WHERE "lastSeenAt" IS NULL AND "id" = ANY(${[...idOf.values()]})`,
   ]);
+  // The calendar's Done entry: on the day a card goes into a finished status;
+  // gone again if it comes back out (its newer one replaces it if it's done again).
+  const finished = new Set(
+    (await db.lane.findMany({ where: { workspaceId, finished: true }, select: { id: true } })).map((l) => l.id),
+  );
+  const wasDone = (id: string) => finished.has(laneBefore.get(id) ?? "");
+  const nowDone = change.lanes
+    .filter((l) => finished.has(l.laneId))
+    .flatMap((l) => l.threadIds.map((t) => idOf.get(t)).filter((id): id is string => !!id && laneBefore.get(id) !== l.laneId));
+  const undone = [
+    ...change.lanes.filter((l) => !finished.has(l.laneId)).flatMap((l) => l.threadIds.map((t) => idOf.get(t))),
+    ...change.unsorted.map((t) => idOf.get(t)),
+  ].filter((id): id is string => !!id && wasDone(id));
+  if (nowDone.length || undone.length) {
+    await db.$transaction([
+      db.cardEntry.deleteMany({ where: { emailId: { in: [...nowDone, ...undone] }, kind: "done" } }),
+      db.cardEntry.createMany({ data: nowDone.map((emailId) => ({ emailId, kind: "done", title: "Done", start: new Date() })) }),
+    ]);
+  }
   revalidateBoards();
+}
+
+// ---------- calendar entries ----------
+
+const entryCard = { select: { threadId: true, title: true, subject: true } } as const;
+const entryDTO = (e: { id: string; kind: string; title: string; start: Date; email: { threadId: string; title: string | null; subject: string } }): CalendarEntryDTO => ({
+  id: e.id,
+  kind: e.kind === "done" ? "done" : "dated",
+  title: e.title,
+  start: e.start.toISOString(),
+  cardId: e.email.threadId,
+  cardTitle: e.email.title || e.email.subject,
+});
+
+// What the calendar shows for a range besides tasks and mail: the cards' own
+// entries (kept in the app) and their linked meetings.
+export async function fetchCalendarEntries(from: string, to: string): Promise<{ entries: CalendarEntryDTO[]; meetings: CalendarMeetingDTO[] }> {
+  const user = await requireUser();
+  const start = { gte: new Date(from), lt: new Date(to) };
+  const [entries, meetings] = await Promise.all([
+    db.cardEntry.findMany({ where: { email: { userId: user.id }, start }, include: { email: entryCard }, orderBy: { start: "asc" }, take: 1000 }),
+    db.cardEvent.findMany({ where: { email: { userId: user.id }, cancelled: false, start }, include: { email: entryCard }, orderBy: { start: "asc" }, take: 1000 }),
+  ]);
+  return {
+    entries: entries.map(entryDTO),
+    meetings: meetings.map((m) => ({
+      id: m.id,
+      title: m.title,
+      start: m.start.toISOString(),
+      end: m.end.toISOString(),
+      allDay: m.allDay,
+      htmlLink: m.htmlLink,
+      cardId: m.email.threadId,
+      cardTitle: m.email.title || m.email.subject,
+    })),
+  };
+}
+
+// Mail given a day of its own on the calendar: an entry on its card (the card it
+// was added to, if it was), named after the email.
+export async function addCardEntry(thread: ThreadSnapshot, title: string, start: string): Promise<CalendarEntryDTO> {
+  const user = await requireUser();
+  const row = await upsertEmail(user.id, thread);
+  const entry = await db.cardEntry.create({
+    data: { emailId: row.parentId ?? row.id, kind: "dated", title: title.trim().slice(0, 300) || "Untitled", start: new Date(start) },
+    include: { email: entryCard },
+  });
+  return entryDTO(entry);
+}
+
+export async function updateCardEntry(id: string, patch: { title?: string; start?: string }) {
+  const user = await requireUser();
+  await db.cardEntry.updateMany({
+    where: { id, email: { userId: user.id } },
+    data: {
+      ...(patch.title !== undefined ? { title: patch.title.trim().slice(0, 300) || "Untitled" } : {}),
+      ...(patch.start ? { start: new Date(patch.start) } : {}),
+    },
+  });
+}
+
+export async function deleteCardEntry(id: string) {
+  const user = await requireUser();
+  await db.cardEntry.deleteMany({ where: { id, email: { userId: user.id } } });
 }
 
 // ---------- notes ----------

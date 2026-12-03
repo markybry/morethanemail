@@ -15,6 +15,9 @@ export type CalendarEvent = {
   cancelled: boolean;
 };
 // A calendar event linked to a card.
+// The calendar's own entries on cards (kept in the app), and linked meetings, with their card.
+export type CalendarEntryDTO = { id: string; kind: "dated" | "done"; title: string; start: string; cardId: string; cardTitle: string };
+export type CalendarMeetingDTO = { id: string; title: string; start: string; end: string; allDay: boolean; htmlLink: string; cardId: string; cardTitle: string };
 export type EventDTO = { id: string; eventId: string; title: string; start: string; end: string; allDay: boolean; htmlLink: string; cancelled: boolean };
 // Something the user did to a card, newest first. kind: moved | ticket | task | taskDone | thread (notes come from notes).
 export type ActivityDTO = { kind: string; detail: string; at: string };

@@ -14,8 +14,8 @@ import {
   useSensors,
   type DragEndEvent,
 } from "@dnd-kit/core";
-import { fetchEmailsBetween } from "@/app/actions";
-import type { BoardEmail, TaskDTO } from "@/lib/types";
+import { addCardEntry, deleteCardEntry, fetchCalendarEntries, fetchEmailsBetween, updateCardEntry } from "@/app/actions";
+import type { BoardEmail, CalendarEntryDTO, CalendarMeetingDTO, TaskDTO } from "@/lib/types";
 import { latestThread, nextAction } from "@/lib/cards";
 import { isOverdue, senderName } from "@/lib/format";
 import { cached, isFresh, remember } from "@/lib/clientCache";
@@ -24,7 +24,15 @@ import { NewCardForm } from "./NewCard";
 
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const NO_DATE = "none";
-const MAIL_DRAG = "mail:"; // mail shown on the day it arrived, dragged to give it a date of its own
+const MAIL_DRAG = "mail:"; // mail shown on the day it arrived, dragged to give it a day of its own
+const ENTRY_DRAG = "entry:"; // a card's own entry, dragged to another day
+// The day an input shows (yyyy-mm-dd, local), and noon on such a day.
+const dayInput = (d: Date) => d.toLocaleDateString("en-CA");
+const noonOf = (day: string) => new Date(`${day}T12:00:00`);
+// What's being edited in the box over the calendar.
+type Editing =
+  | { kind: "entry"; entry: CalendarEntryDTO }
+  | { kind: "task"; item: Item };
 const SHOWN_PER_DAY = 3; // month cells: tasks, then emails, before "+n more"
 const MAIL_FRESH_MS = 5 * 60_000; // a range fetched this recently isn't asked for again
 const PAGES: Record<CalView, number> = { day: 1, week: 2, month: 4 }; // 30 threads a page
@@ -65,7 +73,7 @@ export function CalendarBoard({
   mergeEmails,
   onOpen,
   onReschedule,
-  onDate,
+  onRenameTask,
   onNew,
 }: {
   labelId: string; // whose mail to show: a label (with sub-labels) or INBOX for everything received
@@ -75,7 +83,7 @@ export function CalendarBoard({
   mergeEmails: (list: BoardEmail[]) => void;
   onOpen: (threadId: string) => void;
   onReschedule: (threadId: string, taskId: string, due: Due) => void;
-  onDate: (email: BoardEmail, due: Due) => Promise<string | null>; // mail dragged to a day: a task due then; the card's id
+  onRenameTask: (threadId: string, taskId: string, title: string) => void;
   onNew: (title: string, due: Due) => Promise<void>; // a new card with no email, its next action due then
 }) {
   const today = new Date();
@@ -105,8 +113,9 @@ export function CalendarBoard({
 
   const [dragging, setDragging] = useState<Item | null>(null);
   const [draggingMail, setDraggingMail] = useState<BoardEmail | null>(null);
-  // Cards given a date here from their mail, though not on the board: they show too.
-  const [dated, setDated] = useState<string[]>([]);
+  const [draggingEntry, setDraggingEntry] = useState<CalendarEntryDTO | null>(null);
+  const [editing, setEditing] = useState<Editing | null>(null);
+  const [extraError, setExtraError] = useState("");
   // The "+" on a day (or "+ New") opens a box for a card due then.
   const [newDue, setNewDue] = useState<Due | null>(null);
   const startNew = (day: Date) => setNewDue({ dueDate: new Date(day.getFullYear(), day.getMonth(), day.getDate(), 12).toISOString(), dueTime: false });
@@ -143,7 +152,7 @@ export function CalendarBoard({
     const byDay = new Map<string, Item[]>();
     const undated: Item[] = [];
     const items = new Map<string, Item>();
-    for (const id of new Set([...cardIds, ...dated])) {
+    for (const id of cardIds) {
       const email = emails[id];
       const task = email && nextAction(email.tasks);
       if (!email || !task) continue;
@@ -157,7 +166,55 @@ export function CalendarBoard({
     }
     for (const list of byDay.values()) list.sort((a, b) => a.task.dueDate!.localeCompare(b.task.dueDate!));
     return { byDay, undated, items };
-  }, [cardIds, dated, emails, statusOf]);
+  }, [cardIds, emails, statusOf]);
+
+  // The cards' own entries (mail given a day, the day it was done) and linked
+  // meetings, for the range on screen.
+  const rangeKey = `${rangeStart.getTime()}:${rangeEnd.getTime()}`;
+  const [extra, setExtra] = useState<{ key: string; entries: CalendarEntryDTO[]; meetings: CalendarMeetingDTO[] } | null>(null);
+  useEffect(() => {
+    let live = true;
+    fetchCalendarEntries(rangeStart.toISOString(), rangeEnd.toISOString())
+      .then((r) => live && setExtra({ key: rangeKey, ...r }))
+      .catch(() => live && setExtraError("Couldn't load the calendar's entries."));
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the key covers the range
+  }, [rangeKey]);
+  const entriesByDay = useMemo(() => {
+    const out = new Map<string, CalendarEntryDTO[]>();
+    for (const e of extra?.entries ?? []) {
+      const k = dayKey(new Date(e.start));
+      out.set(k, [...(out.get(k) ?? []), e]);
+    }
+    return out;
+  }, [extra]);
+  const meetingsByDay = useMemo(() => {
+    const out = new Map<string, CalendarMeetingDTO[]>();
+    for (const m of extra?.meetings ?? []) {
+      const k = dayKey(new Date(m.start));
+      out.set(k, [...(out.get(k) ?? []), m]);
+    }
+    return out;
+  }, [extra]);
+  const putEntry = (entry: CalendarEntryDTO | null, id?: string) =>
+    setExtra((prev) =>
+      prev && {
+        ...prev,
+        entries: entry ? [...prev.entries.filter((x) => x.id !== entry.id), entry] : prev.entries.filter((x) => x.id !== id),
+      },
+    );
+  const saveEntry = async (entry: CalendarEntryDTO, patch: { title?: string; start?: string }) => {
+    const before = entry;
+    putEntry({ ...entry, ...patch });
+    try {
+      await updateCardEntry(entry.id, patch);
+    } catch {
+      putEntry(before);
+      setExtraError("Couldn't save that change, so it has been undone.");
+    }
+  };
 
   // Mail that arrived in the range, fetched for what's on screen (and kept a few minutes).
   const mailKey = `cal:${labelId}:${rangeStart.getTime()}:${rangeEnd.getTime()}`;
@@ -224,21 +281,33 @@ export function CalendarBoard({
   const onDragEnd = async ({ active, over }: DragEndEvent) => {
     setDragging(null);
     setDraggingMail(null);
-    // Mail moved off the day it arrived: the day it's for. Its card's next action
-    // moves there, or it gets one ("Follow up") due then.
+    setDraggingEntry(null);
+    // Mail moved off the day it arrived: an entry on its card on that day, named
+    // after the email (editable). It still shows on the day it arrived.
     if (String(active.id).startsWith(MAIL_DRAG)) {
       const e = mail?.emails.find((m) => m.threadId === String(active.id).slice(MAIL_DRAG.length));
       const day = over && days.find((d) => dayKey(d) === String(over.id));
       if (!e || !day) return;
-      const cardId = e.partOf ?? e.threadId;
-      const next = emails[cardId] && nextAction(emails[cardId].tasks);
-      if (next) {
-        onReschedule(cardId, next.id, onDay(next, day));
-        setDated((prev) => [...new Set([...prev, cardId])]);
-        return;
+      try {
+        const entry = await addCardEntry(
+          { threadId: e.threadId, subject: e.subject, from: e.from, snippet: e.snippet, date: e.date, labelIds: e.labelIds },
+          e.subject || "(no subject)",
+          noonOf(dayInput(day)).toISOString(),
+        );
+        putEntry(entry);
+      } catch {
+        setExtraError("Couldn't add that to the calendar. Check your connection and try again.");
       }
-      const id = await onDate(e, { dueDate: new Date(day.getFullYear(), day.getMonth(), day.getDate(), 12).toISOString(), dueTime: false });
-      if (id) setDated((prev) => [...new Set([...prev, id])]);
+      return;
+    }
+    // An entry moved to another day.
+    if (String(active.id).startsWith(ENTRY_DRAG)) {
+      const entry = extra?.entries.find((x) => x.id === String(active.id).slice(ENTRY_DRAG.length));
+      const day = over && days.find((d) => dayKey(d) === String(over.id));
+      if (!entry || !day || dayKey(new Date(entry.start)) === dayKey(day)) return;
+      const at = new Date(entry.start);
+      const start = new Date(day.getFullYear(), day.getMonth(), day.getDate(), at.getHours(), at.getMinutes());
+      void saveEntry(entry, { start: start.toISOString() });
       return;
     }
     const item = items.get(String(active.id));
@@ -253,12 +322,22 @@ export function CalendarBoard({
       onReschedule(item.email.threadId, item.task.id, onDay(item.task, day));
   };
 
+  // A card's next action, clicked: edited in the box (which can open the card).
+  const editTask = (id: string) => {
+    const item = items.get(id);
+    if (item) setEditing({ kind: "task", item });
+    else onOpen(id);
+  };
   const dayProps = (d: Date) => ({
     day: d,
     items: byDay.get(dayKey(d)) ?? [],
     mail: mailByDay.get(dayKey(d)) ?? [],
+    entries: entriesByDay.get(dayKey(d)) ?? [],
+    meetings: meetingsByDay.get(dayKey(d)) ?? [],
     isToday: dayKey(d) === dayKey(today),
-    onOpen,
+    onOpen: editTask,
+    onOpenCard: onOpen,
+    onEditEntry: (entry: CalendarEntryDTO) => setEditing({ kind: "entry", entry }),
     onOpenMail: openMail,
     onAdd: () => startNew(d),
   });
@@ -271,12 +350,14 @@ export function CalendarBoard({
       onDragStart={({ active }) => {
         const id = String(active.id);
         if (id.startsWith(MAIL_DRAG)) setDraggingMail(mail?.emails.find((m) => m.threadId === id.slice(MAIL_DRAG.length)) ?? null);
+        else if (id.startsWith(ENTRY_DRAG)) setDraggingEntry(extra?.entries.find((x) => x.id === id.slice(ENTRY_DRAG.length)) ?? null);
         else setDragging(items.get(id) ?? null);
       }}
       onDragEnd={(e) => void onDragEnd(e)}
       onDragCancel={() => {
         setDragging(null);
         setDraggingMail(null);
+        setDraggingEntry(null);
       }}
     >
       <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 md:flex-row">
@@ -344,6 +425,7 @@ export function CalendarBoard({
             </div>
           </div>
           {mailError && <p className="mb-2 text-sm text-bad-ink">{mailError}</p>}
+          {extraError && <p className="mb-2 text-sm text-bad-ink">{extraError}</p>}
 
           {newDue && (
             <NewCardForm className="mb-2" placeholder="What needs doing?" onCreate={(t) => onNew(t, newDue)} onClose={() => setNewDue(null)}>
@@ -393,12 +475,76 @@ export function CalendarBoard({
           {view === "day" && <DayView key={dayKey(anchor)} {...dayProps(anchor)} />}
         </div>
 
-        <Undated items={undated} onOpen={onOpen} />
+        <Undated items={undated} onOpen={editTask} />
       </div>
 
       <DragOverlay dropAnimation={null}>
-        {dragging ? <CardChip item={dragging} lifted /> : draggingMail ? <div className="w-56 rotate-2 shadow-lg"><MailFace email={draggingMail} /></div> : null}
+        {dragging ? (
+          <CardChip item={dragging} lifted />
+        ) : draggingMail ? (
+          <div className="w-56 rotate-2 shadow-lg">
+            <MailFace email={draggingMail} />
+          </div>
+        ) : draggingEntry ? (
+          <div className="w-56 rotate-2 shadow-lg">
+            <EntryFace entry={draggingEntry} />
+          </div>
+        ) : null}
       </DragOverlay>
+      {editing && (
+        <EntryEditor
+          key={editing.kind === "entry" ? editing.entry.id : editing.item.task.id}
+          title={editing.kind === "entry" ? editing.entry.title : editing.item.task.title}
+          day={
+            editing.kind === "entry"
+              ? dayInput(new Date(editing.entry.start))
+              : editing.item.task.dueDate
+                ? dayInput(new Date(editing.item.task.dueDate))
+                : ""
+          }
+          what={editing.kind === "task" ? "Next action" : editing.entry.kind === "done" ? "Done" : "On the calendar"}
+          cardTitle={editing.kind === "entry" ? editing.entry.cardTitle : editing.item.email.title}
+          canClearDay={editing.kind === "task"}
+          onClose={() => setEditing(null)}
+          onOpenCard={() => {
+            onOpen(editing.kind === "entry" ? editing.entry.cardId : editing.item.email.threadId);
+            setEditing(null);
+          }}
+          onDelete={
+            editing.kind === "entry"
+              ? async () => {
+                  const entry = editing.entry;
+                  setEditing(null);
+                  putEntry(null, entry.id);
+                  try {
+                    await deleteCardEntry(entry.id);
+                  } catch {
+                    putEntry(entry);
+                    setExtraError("Couldn't delete that, so it's back.");
+                  }
+                }
+              : undefined
+          }
+          onSave={(title, day) => {
+            setEditing(null);
+            if (editing.kind === "entry") {
+              const entry = editing.entry;
+              const at = new Date(entry.start);
+              const start = day ? new Date(`${day}T${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}:00`) : at;
+              const patch = {
+                ...(title !== entry.title ? { title } : {}),
+                ...(start.getTime() !== at.getTime() ? { start: start.toISOString() } : {}),
+              };
+              if (Object.keys(patch).length) void saveEntry(entry, patch);
+              return;
+            }
+            const { email, task } = editing.item;
+            if (title !== task.title) onRenameTask(email.threadId, task.id, title);
+            const was = task.dueDate ? dayInput(new Date(task.dueDate)) : "";
+            if (day !== was) onReschedule(email.threadId, task.id, day ? onDay(task, noonOf(day)) : { dueDate: null, dueTime: false });
+          }}
+        />
+      )}
     </DndContext>
   );
 }
@@ -407,8 +553,12 @@ type DayProps = {
   day: Date;
   items: Item[];
   mail: BoardEmail[];
+  entries: CalendarEntryDTO[];
+  meetings: CalendarMeetingDTO[];
   isToday: boolean;
-  onOpen: (id: string) => void;
+  onOpen: (id: string) => void; // a card's next action: edit it
+  onOpenCard: (id: string) => void;
+  onEditEntry: (entry: CalendarEntryDTO) => void;
   onOpenMail: (e: BoardEmail) => void;
   onAdd: () => void;
 };
@@ -464,7 +614,7 @@ function AddButton({ day, onAdd }: { day: Date; onAdd: () => void }) {
   );
 }
 
-function MonthCell({ day, items, mail, isToday, outside, onOpen, onOpenMail, onAdd }: DayProps & { outside: boolean }) {
+function MonthCell({ day, items, mail, entries, meetings, isToday, outside, onOpen, onOpenCard, onEditEntry, onOpenMail, onAdd }: DayProps & { outside: boolean }) {
   const { setNodeRef, isOver } = useDroppable({ id: dayKey(day) });
   const [all, setAll] = useState(false);
   const total = items.length + mail.length;
@@ -488,6 +638,7 @@ function MonthCell({ day, items, mail, isToday, outside, onOpen, onOpenMail, onA
           <DateBadge day={day} isToday={isToday} outside={outside} />
         </span>
       </div>
+      <Extras entries={entries} meetings={meetings} onEdit={onEditEntry} onOpen={onOpenCard} />
       {shownItems.map((it) => (
         <CalendarCard key={it.email.threadId} item={it} onOpen={onOpen} />
       ))}
@@ -509,7 +660,7 @@ function MonthCell({ day, items, mail, isToday, outside, onOpen, onOpenMail, onA
 }
 
 // A week: seven tall columns, everything on each day listed.
-function WeekColumn({ day, items, mail, isToday, onOpen, onOpenMail, onAdd }: DayProps) {
+function WeekColumn({ day, items, mail, entries, meetings, isToday, onOpen, onOpenCard, onEditEntry, onOpenMail, onAdd }: DayProps) {
   const { setNodeRef, isOver } = useDroppable({ id: dayKey(day) });
   return (
     <div
@@ -528,21 +679,22 @@ function WeekColumn({ day, items, mail, isToday, onOpen, onOpenMail, onAdd }: Da
         </span>
       </div>
       <div className="min-h-0 flex-1 space-y-1 overflow-y-auto p-1.5 [scrollbar-width:thin]">
+        <Extras entries={entries} meetings={meetings} onEdit={onEditEntry} onOpen={onOpenCard} />
         {items.map((it) => (
           <CalendarCard key={it.email.threadId} item={it} onOpen={onOpen} />
         ))}
-        {items.length > 0 && mail.length > 0 && <div className="my-1 border-t border-dashed border-line" />}
+        {items.length + entries.length + meetings.length > 0 && mail.length > 0 && <div className="my-1 border-t border-dashed border-line" />}
         {mail.map((e) => (
           <MailChip key={e.threadId} email={e} onOpen={onOpenMail} />
         ))}
-        {items.length + mail.length === 0 && <p className="px-1 py-2 text-center text-[0.6875rem] text-faint">—</p>}
+        {items.length + mail.length + entries.length + meetings.length === 0 && <p className="px-1 py-2 text-center text-[0.6875rem] text-faint">—</p>}
       </div>
     </div>
   );
 }
 
 // One day, roomy: what's due, then the mail that came in, by time.
-function DayView({ day, items, mail, isToday, onOpen, onOpenMail, onAdd }: DayProps) {
+function DayView({ day, items, mail, entries, meetings, isToday, onOpen, onOpenCard, onEditEntry, onOpenMail, onAdd }: DayProps) {
   const { setNodeRef, isOver } = useDroppable({ id: dayKey(day) });
   return (
     <div
@@ -559,6 +711,7 @@ function DayView({ day, items, mail, isToday, onOpen, onOpenMail, onAdd }: DayPr
         </div>
         {items.length === 0 && <p className="text-sm text-muted">Nothing due. Drag a card from “No date yet” to plan it here.</p>}
         <div className="space-y-1.5">
+          <Extras entries={entries} meetings={meetings} onEdit={onEditEntry} onOpen={onOpenCard} roomy />
           {items.map((it) => (
             <CalendarCard key={it.email.threadId} item={it} onOpen={onOpen} roomy />
           ))}
@@ -598,7 +751,7 @@ function DayList({
   empty: string;
   className?: string;
 }) {
-  const shown = days.map(dayProps).filter((p) => showEmptyDays || p.items.length + p.mail.length > 0);
+  const shown = days.map(dayProps).filter((p) => showEmptyDays || p.items.length + p.mail.length + p.entries.length + p.meetings.length > 0);
   return (
     <div className={`space-y-3 ${className}`}>
       {shown.length === 0 && empty && <p className="text-sm text-muted">{empty}</p>}
@@ -609,7 +762,7 @@ function DayList({
   );
 }
 
-function PhoneDay({ day, items, mail, isToday, onOpen, onOpenMail, onAdd }: DayProps) {
+function PhoneDay({ day, items, mail, entries, meetings, isToday, onOpen, onOpenCard, onEditEntry, onOpenMail, onAdd }: DayProps) {
   const { setNodeRef, isOver } = useDroppable({ id: dayKey(day) });
   return (
     <section
@@ -624,6 +777,7 @@ function PhoneDay({ day, items, mail, isToday, onOpen, onOpenMail, onAdd }: DayP
         </span>
       </h3>
       <div className="space-y-1">
+        <Extras entries={entries} meetings={meetings} onEdit={onEditEntry} onOpen={onOpenCard} roomy />
         {items.map((it) => (
           <CalendarCard key={it.email.threadId} item={it} onOpen={onOpen} roomy />
         ))}
@@ -744,5 +898,174 @@ function Undated({ items, onOpen }: { items: Item[]; onOpen: (id: string) => voi
         ))}
       </div>
     </aside>
+  );
+}
+
+// A card's own entries and linked meetings, on their day.
+function Extras({
+  entries,
+  meetings,
+  onEdit,
+  onOpen,
+  roomy,
+}: {
+  entries: CalendarEntryDTO[];
+  meetings: CalendarMeetingDTO[];
+  onEdit: (entry: CalendarEntryDTO) => void;
+  onOpen: (cardId: string) => void;
+  roomy?: boolean;
+}) {
+  return (
+    <>
+      {meetings.map((m) => (
+        <MeetingChip key={m.id} meeting={m} onOpen={onOpen} roomy={roomy} />
+      ))}
+      {entries.map((e) => (
+        <EntryChip key={e.id} entry={e} onEdit={onEdit} roomy={roomy} />
+      ))}
+    </>
+  );
+}
+
+// Clicked: edited in the box. Dragged: to another day.
+function EntryChip({ entry, onEdit, roomy }: { entry: CalendarEntryDTO; onEdit: (entry: CalendarEntryDTO) => void; roomy?: boolean }) {
+  const { setNodeRef, attributes, listeners, isDragging } = useDraggable({ id: `${ENTRY_DRAG}${entry.id}` });
+  return (
+    <button
+      ref={setNodeRef}
+      {...attributes}
+      {...listeners}
+      onClick={() => onEdit(entry)}
+      className={`block w-full text-left ${isDragging ? "opacity-30" : ""}`}
+      title={`${entry.title} (${entry.cardTitle}). Click to edit, drag to another day.`}
+    >
+      <EntryFace entry={entry} roomy={roomy} />
+    </button>
+  );
+}
+
+function EntryFace({ entry, roomy }: { entry: CalendarEntryDTO; roomy?: boolean }) {
+  const done = entry.kind === "done";
+  return (
+    <div
+      className={`rounded-lg border transition hover:shadow-md ${done ? "border-moss/40 bg-ok-bg" : "border-terracotta/30 bg-accent-soft/70"} ${
+        roomy ? "px-3 py-2" : "px-1.5 py-0.5"
+      }`}
+    >
+      <div className={`flex items-baseline gap-1 ${roomy ? "text-sm" : "text-[0.6875rem]"} leading-tight`}>
+        <span className={`shrink-0 ${done ? "text-ok-ink" : "text-accent-ink"}`} aria-hidden>
+          {done ? "✓" : "◆"}
+        </span>
+        <span className="min-w-0 flex-1 truncate text-ink">{entry.title}</span>
+      </div>
+      {entry.title !== entry.cardTitle && (
+        <div className={`truncate text-muted ${roomy ? "text-xs" : "text-[0.625rem]"} leading-tight`}>{entry.cardTitle}</div>
+      )}
+    </div>
+  );
+}
+
+// A meeting linked to a card: it opens the card; it's changed in Google Calendar.
+function MeetingChip({ meeting, onOpen, roomy }: { meeting: CalendarMeetingDTO; onOpen: (cardId: string) => void; roomy?: boolean }) {
+  return (
+    <div
+      className={`flex items-center gap-1 rounded-lg border border-info-ink/30 bg-info-bg ${roomy ? "px-3 py-2" : "px-1.5 py-0.5"}`}
+      title={`${meeting.title} (${meeting.cardTitle})`}
+    >
+      <button onClick={() => onOpen(meeting.cardId)} className={`min-w-0 flex-1 text-left ${roomy ? "text-sm" : "text-[0.6875rem]"} leading-tight`}>
+        <span className="flex items-baseline gap-1">
+          <span className="shrink-0 text-info-ink" aria-hidden>
+            📅
+          </span>
+          {!meeting.allDay && <span className="shrink-0 text-muted">{timeOf(meeting.start)}</span>}
+          <span className="min-w-0 flex-1 truncate text-ink">{meeting.title}</span>
+        </span>
+      </button>
+      {meeting.htmlLink && (
+        <a href={meeting.htmlLink} target="_blank" rel="noreferrer" className="shrink-0 text-xs text-info-ink hover:underline" title="Edit in Google Calendar">
+          ↗
+        </a>
+      )}
+    </div>
+  );
+}
+
+// Editing a calendar entry, or a card's next action: its name and day.
+function EntryEditor({
+  title,
+  day,
+  what,
+  cardTitle,
+  canClearDay,
+  onSave,
+  onDelete,
+  onOpenCard,
+  onClose,
+}: {
+  title: string;
+  day: string; // yyyy-mm-dd, "" for none
+  what: string;
+  cardTitle: string;
+  canClearDay: boolean;
+  onSave: (title: string, day: string) => void;
+  onDelete?: () => void;
+  onOpenCard: () => void;
+  onClose: () => void;
+}) {
+  const [name, setName] = useState(title);
+  const [date, setDate] = useState(day);
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    document.addEventListener("keydown", key);
+    return () => document.removeEventListener("keydown", key);
+  }, [onClose]);
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/25 p-4" onClick={onClose}>
+      <form
+        role="dialog"
+        aria-label={`Edit: ${title}`}
+        onClick={(e) => e.stopPropagation()}
+        onSubmit={(e) => {
+          e.preventDefault();
+          onSave(name.trim() || title, canClearDay ? date : date || day);
+        }}
+        className="card-tactile animate-pop w-full max-w-sm space-y-3 rounded-2xl p-4 text-sm text-ink"
+      >
+        <div>
+          <p className="text-xs font-bold tracking-wide text-muted uppercase">{what}</p>
+          <p className="truncate text-xs text-bark" title={cardTitle}>
+            On: {cardTitle}
+          </p>
+        </div>
+        <label className="block space-y-1">
+          <span className="text-xs font-semibold text-bark">Name</span>
+          <input autoFocus value={name} onChange={(e) => setName(e.target.value)} className="field w-full rounded-lg px-2 py-1" />
+        </label>
+        <label className="block space-y-1">
+          <span className="text-xs font-semibold text-bark">Day</span>
+          <span className="flex items-center gap-2">
+            <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="field rounded-lg px-2 py-1" />
+            {canClearDay && date && (
+              <button type="button" onClick={() => setDate("")} className="btn">
+                No date
+              </button>
+            )}
+          </span>
+        </label>
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="submit" className="btn btn-add">
+            Save
+          </button>
+          <button type="button" onClick={onOpenCard} className="btn">
+            Open card
+          </button>
+          {onDelete && (
+            <button type="button" onClick={onDelete} className="btn btn-danger ml-auto">
+              Delete
+            </button>
+          )}
+        </div>
+      </form>
+    </div>
   );
 }

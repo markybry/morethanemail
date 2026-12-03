@@ -128,6 +128,7 @@ model Email {
   tasks       Task[]
   links       TicketLink[]
   events      CardEvent[]
+  entries     CardEntry[]
   placements  Placement[]
   activity    Activity[]
 
@@ -178,6 +179,22 @@ model TicketLink {
 
 // A Google Calendar event linked to a card, as last seen. Linking also adds a
 // task for it (taskId), whose due date follows the event when it moves.
+// A day on the calendar that belongs to a card, kept in the app only (Google
+// Calendar is left alone): mail dragged to another day ("dated"), or the day the
+// card was done ("done"). Editable: its title and day.
+model CardEntry {
+  id        String   @id @default(cuid())
+  emailId   String
+  email     Email    @relation(fields: [emailId], references: [id], onDelete: Cascade)
+  kind      String   @default("dated") // "dated" | "done"
+  title     String
+  start     DateTime
+  createdAt DateTime @default(now())
+
+  @@index([emailId])
+  @@index([start])
+}
+
 model CardEvent {
   id        String   @id @default(cuid())
   emailId   String
