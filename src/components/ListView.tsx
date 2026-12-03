@@ -51,6 +51,7 @@ export function ListView({
   const [filed, setFiled] = useState<FiledCard[] | null>(filedHit?.filed ?? null);
   const [error, setError] = useState("");
   const [adding, setAdding] = useState(false);
+  const { changeTick } = useMail();
 
   useEffect(() => {
     let live = true;
@@ -67,9 +68,9 @@ export function ListView({
     return () => {
       live = false;
     };
-    // Load once each time the view opens.
+    // Each time the view opens, and again after something on the board changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [changeTick]);
 
   // A done card's status name (Done, Resolved…), by its finished status.
   const doneStatus = useMemo(() => new Map((done ?? []).map((d) => [d.laneId!, d.status!])), [done]);

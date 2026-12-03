@@ -173,7 +173,7 @@ export function LabelBoard({
   knownSenders: string[];
   forgottenSenders: string[];
 }) {
-  const { reloadLabels, labelNames, labels, noteLabelUsed } = useMail();
+  const { reloadLabels, labelNames, labels, noteLabelUsed, boardChanged } = useMail();
   const { theme: look } = useTheme();
   const lens = workspace.lens;
   // The label whose Gmail emails fill the first column.
@@ -270,6 +270,7 @@ export function LabelBoard({
     try {
       await write();
       setSaveError("");
+      boardChanged();
       return true;
     } catch (e) {
       console.error("Saving the board failed", e);
@@ -277,7 +278,7 @@ export function LabelBoard({
       setSaveError("Couldn't save that change, so it has been undone. Check your connection and try again.");
       return false;
     }
-  }, []);
+  }, [boardChanged]);
 
   const mergeEmails = useCallback((list: BoardEmail[]) => {
     setEmails((prev) => {
@@ -970,6 +971,7 @@ export function LabelBoard({
       updated.set(t, res.labelIds);
     }
     setCardLabels(threadId, new Map([...was].map(([t, ids]) => [t, updated.get(t) ?? ids])));
+    boardChanged();
   }
 
   // Taken back to triage: it's still to sort, so it goes back in Gmail's inbox
@@ -1603,6 +1605,7 @@ export function LabelBoard({
       return setSaveError(err);
     }
     noteLabelUsed(labelId);
+    boardChanged();
     setUndo({
       text: `Filed “${e.title}” under ${(labelNames.get(labelId) ?? "the label").split("/").join(" › ")}.`,
       run: async () => {
@@ -2140,6 +2143,7 @@ export function LabelBoard({
             // Every changed thread, so the board sees the card's labels as they are now
             // (a label taken off leaves this label's board straight away).
             setCardLabels(t, new Map(Object.entries(byThread)));
+            boardChanged();
             const labelIds = byThread[t];
             if (!labelIds) return;
             // Labels never move a card out of its status. An unsorted email that

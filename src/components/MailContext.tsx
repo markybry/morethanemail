@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { fetchLabels, fetchPins, setPinnedLabels } from "@/app/actions";
 import type { MailLabel } from "@/lib/mail";
 import { makeLabelColorer } from "@/lib/labelColors";
@@ -18,6 +18,10 @@ type MailContextValue = {
   setPins: (labelIds: string[]) => void; // a new order
   openCount: (labelId: string) => number; // open cards carrying the label or a sub-label
   reloadPins: () => void;
+  // Something on the board changed (a card moved, filed, labelled): what's shown
+  // elsewhere (the sidebar's counts, lists kept apart) catches up a moment later.
+  boardChanged: () => void;
+  changeTick: number; // goes up each time that happens
   recentLabels: string[]; // label ids most recently applied, newest first
   noteLabelUsed: (labelId: string) => void;
 };
@@ -66,6 +70,16 @@ export function MailProvider({ me, myName = "", children }: { me: string; myName
       .catch(() => {});
   }, []);
   useEffect(() => reloadPins(), [reloadPins]);
+  const [changeTick, setChangeTick] = useState(0);
+  const changeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const boardChanged = useCallback(() => {
+    if (changeTimer.current) clearTimeout(changeTimer.current);
+    changeTimer.current = setTimeout(() => {
+      changeTimer.current = null;
+      reloadPins();
+      setChangeTick((n) => n + 1);
+    }, 700);
+  }, [reloadPins]);
   const togglePin = useCallback((labelId: string) => {
     setPinned((prev) => {
       const next = prev.includes(labelId) ? prev.filter((x) => x !== labelId) : [...prev, labelId];
@@ -117,7 +131,7 @@ export function MailProvider({ me, myName = "", children }: { me: string; myName
   );
 
   return (
-    <MailContext.Provider value={{ me, myName, labels, labelNames, colorOfPath, colorOf, reloadLabels, pinned, togglePin, setPins, openCount, reloadPins, recentLabels, noteLabelUsed }}>
+    <MailContext.Provider value={{ me, myName, labels, labelNames, colorOfPath, colorOf, reloadLabels, pinned, togglePin, setPins, openCount, reloadPins, boardChanged, changeTick, recentLabels, noteLabelUsed }}>
       {children}
     </MailContext.Provider>
   );
