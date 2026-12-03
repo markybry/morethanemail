@@ -6,7 +6,6 @@ import { MailNav } from "./LabelTree";
 import { ResizeHandle, useStoredWidth, widthVar } from "./Resizable";
 import { Logo } from "./Logo";
 import { useLeftOpen } from "@/lib/panels";
-import { FILE_AREA, useFileDragging, useFileOver, useFileReady } from "@/lib/fileDrop";
 
 type Props = {
   user: { name: string; email: string; isDemo: boolean };
@@ -43,7 +42,6 @@ export function Sidebar({ user, mobileOpen, onClose }: Props) {
         <div className="mt-2 min-h-0 flex-1 overflow-y-auto pb-4">
           <MailNav />
         </div>
-        <FileArea />
 
         <div className="space-y-2 border-t border-dashed border-side-strong/20 px-4 py-3 text-xs">
           <Link
@@ -64,29 +62,5 @@ export function Sidebar({ user, mobileOpen, onClose }: Props) {
         </div>
       </nav>
     </>
-  );
-}
-
-// Mail to triage, or a card on the board, is filed by dropping it here (it asks which label, if it has
-// none), or straight onto a label above. Shown with the lanes.
-function FileArea() {
-  const ready = useFileReady();
-  const dragging = useFileDragging();
-  const over = useFileOver(FILE_AREA);
-  if (!ready) return null;
-  return (
-    <div
-      data-file-drop={FILE_AREA}
-      className={`mx-3 mb-3 shrink-0 rounded-2xl border-2 border-dashed px-3 text-center text-sm transition-all max-md:hidden ${dragging ? "py-5" : "py-2.5"} ${
-        over
-          ? "scale-[1.02] border-solid border-side-accent bg-side-accent/25 text-side-strong"
-          : dragging
-            ? "border-side-accent bg-side-strong/10 text-side-strong"
-            : "border-side-strong/30 bg-side-strong/5 text-side-muted"
-      }`}
-    >
-      <div className="font-bold">File</div>
-      <div className="text-xs">{over ? "Let go to file it" : "Drop a card or mail here, on a label, or on All for triage"}</div>
-    </div>
   );
 }

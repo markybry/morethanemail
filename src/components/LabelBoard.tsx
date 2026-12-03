@@ -80,7 +80,7 @@ import { FileUnder } from "./FileUnder";
 import type { Due } from "./DuePicker";
 import { cached, isFresh, remember } from "@/lib/clientCache";
 import { columnMap, EMPTY_CUSTOM, isEmptyCustom, resolveLanes, sectionMap, withDescendants, type BoardLane } from "@/lib/lanes";
-import { FILE_AREA, fileTargetAt, setFileDrop } from "@/lib/fileDrop";
+import { fileTargetAt, setFileDrop } from "@/lib/fileDrop";
 
 // A label's list fetched this recently is shown without asking Gmail again.
 const LIST_FRESH_MS = 3 * 60_000;
@@ -1063,8 +1063,7 @@ export function LabelBoard({
     const filing = fileTargetOf(collisions);
     if (filing !== null) {
       if (snap) apply(snap);
-      if (filing === FILE_AREA) void file(id, true);
-      else if (filing === "INBOX") await toTriage(id);
+      if (filing === "INBOX") await toTriage(id);
       else if (filing) await fileInto(id, filing);
       return;
     }
