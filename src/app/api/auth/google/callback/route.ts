@@ -13,6 +13,13 @@ export async function GET(req: NextRequest) {
   jar.delete("mte_oauth_state");
 
   const fail = (reason: string) => NextResponse.redirect(`${appUrl()}/?error=${encodeURIComponent(reason)}`);
+  // Google said no before the app saw who it was: say so, rather than a generic failure.
+  const refused = req.nextUrl.searchParams.get("error");
+  if (refused === "access_denied")
+    return fail(
+      "Google didn't let this account sign in. While the app is in Google's Testing mode, only accounts added as test users (Google Cloud Console › Google Auth Platform › Audience) can sign in. If you cancelled, just try again.",
+    );
+  if (refused) return fail(`Google refused the sign-in (${refused}). Please try again.`);
   if (!code || !state || state !== expectedState) return fail("Sign-in failed, please try again.");
 
   const client = oauthClient();
