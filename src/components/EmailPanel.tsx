@@ -574,7 +574,7 @@ function Labels({
           value={query}
           disabled={busy}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Add a label… (type to search or create; Clients/JR makes a sub-label)"
+          placeholder="Add a label… (L; type to search or create, Clients/JR makes a sub-label)"
           className="w-full field rounded-xl px-2.5 py-1.5 text-sm"
         />
         {q && (

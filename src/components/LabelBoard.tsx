@@ -1637,10 +1637,19 @@ export function LabelBoard({
   };
   useEffect(() => {
     const onKey = (ev: KeyboardEvent) => {
-      if (ev.metaKey || ev.ctrlKey || ev.altKey || !selected) return;
+      if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
       if ((ev.target as HTMLElement | null)?.closest?.("input, textarea, select, [contenteditable='true']")) return;
+      // L: label the open card; with none open, find a label in the sidebar.
+      if (!selected) {
+        const find = document.querySelector<HTMLInputElement>('input[aria-label="Find a label"]');
+        if (ev.key.toLowerCase() === "l" && find && !labelAsk && !fileAsk) {
+          ev.preventDefault();
+          find.focus();
+        }
+        return;
+      }
       const fromFirst = !lanes.some((l) => l.threadIds.includes(selected));
-      if (ev.key === "l" && !labelAsk && !fileAsk) {
+      if (ev.key.toLowerCase() === "l" && !labelAsk && !fileAsk) {
         ev.preventDefault();
         setLabelAsk([selected]);
       } else if (ev.key === "#" && !emails[selected]?.local) {

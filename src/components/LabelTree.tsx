@@ -217,7 +217,7 @@ export function MailNav() {
                 router.push(hrefFor(matches[0].id));
               }
             }}
-            placeholder="Find a label"
+            placeholder="Find a label (L)"
             aria-label="Find a label"
             className="w-full rounded-xl bg-black/20 px-3 py-1 text-sm text-side-strong shadow-[inset_0_2px_4px_rgb(0_0_0/0.3)] outline-none ring-1 ring-side-strong/15 placeholder:text-side-muted/70 focus:ring-side-accent/50"
           />
