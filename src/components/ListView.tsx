@@ -239,25 +239,40 @@ function AllMail({
       </form>
       {error && <p className="p-3 text-sm text-red-600">{error}</p>}
       <List loading={!items && !error} empty={searched ? "Nothing found." : "Nothing here yet."}>
-        {[...pinned.filter((e) => !searched || matchesText(e, searched)), ...(items ?? []).filter((e) => !pinned.some((p) => p.threadId === e.threadId))]
-          .map((item) => emails[item.threadId] ?? item) // live state, so edits in the open card show here
-          .sort(SORTS[sort].compare)
-          .map((e, i) => {
-            return (
-              <DragRow
-                key={e.threadId}
-                canDrag={!statusOf(e.threadId) && !e.partOf}
-                i={i}
-                card={e}
-                hideLabelId={hideLabelId}
-                tag={statusOf(e.threadId) ?? (e.done ? (e.doneLaneId && doneStatus.get(e.doneLaneId)) || "Done" : e.hidden ? "Off board" : undefined)}
-                plain={isPlainEmail(e)}
-                when={e.date}
-                onOpen={onOpen}
-                action={e.hidden ? { label: "Back to triage", run: () => onUnfile(e.threadId) } : undefined}
-              />
-            );
-          })}
+        {(() => {
+          // Tickets first (anything that became a card: in a list, off the board, or with
+          // something added), then the plain emails. The Inbox isn't only for emails.
+          const all = [...pinned.filter((e) => !searched || matchesText(e, searched)), ...(items ?? []).filter((e) => !pinned.some((p) => p.threadId === e.threadId))]
+            .map((item) => emails[item.threadId] ?? item) // live state, so edits in the open card show here
+            .sort(SORTS[sort].compare);
+          const isTicket = (e: BoardEmail) => !isPlainEmail(e) || !!statusOf(e.threadId) || !!e.hidden;
+          const tickets = all.filter(isTicket);
+          const plain = all.filter((e) => !isTicket(e));
+          const row = (e: BoardEmail, i: number) => (
+            <DragRow
+              key={e.threadId}
+              canDrag={!statusOf(e.threadId) && !e.partOf}
+              i={i}
+              card={e}
+              hideLabelId={hideLabelId}
+              tag={statusOf(e.threadId) ?? (e.done ? (e.doneLaneId && doneStatus.get(e.doneLaneId)) || "Done" : e.hidden ? "Off board" : undefined)}
+              plain={isPlainEmail(e)}
+              when={e.date}
+              onOpen={onOpen}
+              action={e.hidden ? { label: "Back to triage", run: () => onUnfile(e.threadId) } : undefined}
+            />
+          );
+          const heading = (key: string, name: string, n: number) => (
+            <li key={key} className="px-1 pt-2 pb-0.5 text-xs font-bold tracking-widest text-muted uppercase first:pt-0">
+              {name} · {n}
+            </li>
+          );
+          if (!all.length) return [];
+          return [
+            ...(tickets.length ? [heading("h-tickets", "Tickets", tickets.length), ...tickets.map(row)] : []),
+            ...(plain.length ? [heading("h-emails", "Emails", plain.length), ...plain.map((e, i) => row(e, tickets.length + i))] : []),
+          ];
+        })()}
       </List>
       {next && (
         <div className="p-2">
