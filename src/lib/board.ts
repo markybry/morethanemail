@@ -4,7 +4,7 @@ import { db } from "./db";
 import { isLocalThread } from "./format";
 import { getLabelName, INBOX, labelChain, type ThreadSummary } from "./mail";
 import { BUILT_IN_TEMPLATES, parseTemplateLanes } from "./laneTemplates";
-import type { BoardEmail, LaneCustom, LaneDTO, LaneTemplateDTO, Lens, ThreadSnapshot, WorkspaceDTO } from "./types";
+import type { BoardEmail, LaneCustom, LaneDTO, LaneTemplateDTO, Lens, TemplateLane, ThreadSnapshot, WorkspaceDTO } from "./types";
 
 const threadFields = { threadId: true, title: true, summary: true, subject: true, from: true, snippet: true, date: true, lastSeenAt: true, labelIds: true } as const;
 
@@ -158,18 +158,36 @@ export function upsertEmail(userId: string, t: ThreadSnapshot) {
   });
 }
 
-// The lists a new main workflow starts with. None is special: each can be
-// renamed, archived or deleted, and nothing moves cards between them by itself.
-const DEFAULT_STATUSES = [
-  { name: "Not started", reopenOnReply: false },
-  { name: "Active", reopenOnReply: false },
-  { name: "Waiting", reopenOnReply: false },
-  { name: "Paused", reopenOnReply: false },
-  { name: "Done", reopenOnReply: false, finished: true },
-];
+// The built-in templates, copied in once as the user's own (to edit in Settings),
+// the first one starred as the default. Safe to call on every load.
+export async function ensureTemplates(user: User) {
+  if (user.templatesSeeded) return;
+  const claimed = await db.user.updateMany({ where: { id: user.id, templatesSeeded: false }, data: { templatesSeeded: true } });
+  if (claimed.count === 0) return; // another request did it
+  const made = await db.$transaction(
+    BUILT_IN_TEMPLATES.map((t, i) =>
+      db.laneTemplate.create({ data: { userId: user.id, name: t.name, lanes: t.lanes, position: i - BUILT_IN_TEMPLATES.length } }),
+    ),
+  );
+  // Saved ones (position 0) stay after the built-in ones.
+  if (!user.defaultTemplateId) await db.user.update({ where: { id: user.id }, data: { defaultTemplateId: made[0].id } });
+  user.templatesSeeded = true;
+}
 
-// The main workflow (stored as the Inbox workspace), with default statuses the
-// first time it is opened.
+// The lists a new board starts with: the default template's (Settings), else the first.
+export async function defaultLanes(user: User): Promise<TemplateLane[]> {
+  await ensureTemplates(user);
+  const fresh = await db.user.findUnique({ where: { id: user.id }, select: { defaultTemplateId: true } });
+  const t =
+    (fresh?.defaultTemplateId && (await db.laneTemplate.findFirst({ where: { id: fresh.defaultTemplateId, userId: user.id } }))) ||
+    (await db.laneTemplate.findFirst({ where: { userId: user.id }, orderBy: [{ position: "asc" }, { createdAt: "asc" }] }));
+  const lanes = t ? parseTemplateLanes(t.lanes) : [];
+  return lanes.length ? lanes : BUILT_IN_TEMPLATES[0].lanes;
+}
+
+// The main workflow (stored as the Inbox workspace), with the default lists the
+// first time it is opened. None is special: each can be renamed, archived or
+// deleted, and nothing moves cards between them by itself.
 export async function ensureMainWorkflow(user: User) {
   const ws = await db.workspace.upsert({
     where: { userId_labelId: { userId: user.id, labelId: INBOX } },
@@ -178,7 +196,10 @@ export async function ensureMainWorkflow(user: User) {
     include: { _count: { select: { lanes: true } } },
   });
   if (ws._count.lanes === 0) {
-    await db.lane.createMany({ data: DEFAULT_STATUSES.map((s, position) => ({ workspaceId: ws.id, position, ...s })) });
+    const lanes = await defaultLanes(user);
+    await db.lane.createMany({
+      data: lanes.map((l, position) => ({ workspaceId: ws.id, position, name: l.name, reopenOnReply: l.reopenOnReply, finished: !!l.finished })),
+    });
   }
   return ws;
 }
@@ -195,13 +216,11 @@ export async function resolveLabelView(
   return { workspaceId: main.id, lens: labelId === INBOX ? null : { labelId, name }, chain: await labelChain(user, labelId) };
 }
 
-// Built-in lane templates followed by the user's saved ones.
-export async function loadLaneTemplates(userId: string): Promise<LaneTemplateDTO[]> {
-  const saved = await db.laneTemplate.findMany({ where: { userId }, orderBy: { createdAt: "asc" } });
-  return [
-    ...BUILT_IN_TEMPLATES,
-    ...saved.map((t) => ({ id: t.id, name: t.name, builtIn: false, lanes: parseTemplateLanes(t.lanes) })),
-  ];
+// The user's lane templates, in order (the built-in ones copied in the first time).
+export async function loadLaneTemplates(user: User): Promise<LaneTemplateDTO[]> {
+  await ensureTemplates(user);
+  const saved = await db.laneTemplate.findMany({ where: { userId: user.id }, orderBy: [{ position: "asc" }, { createdAt: "asc" }] });
+  return saved.map((t) => ({ id: t.id, name: t.name, builtIn: false, lanes: parseTemplateLanes(t.lanes) }));
 }
 
 export const laneDTO = (

@@ -30,7 +30,7 @@ import { parseTemplateLanes } from "@/lib/laneTemplates";
 import { isEmptyCustom, withDescendants } from "@/lib/lanes";
 import { isLocalThread, LOCAL_PREFIX } from "@/lib/format";
 import { createHash, randomUUID } from "crypto";
-import { boardEmailsFor, emailInclude, eventDTO, laneDTO, parseLaneCustom, snapshotData, toBoardEmail, upsertEmail } from "@/lib/board";
+import { boardEmailsFor, emailInclude, ensureMainWorkflow, ensureTemplates, eventDTO, laneDTO, parseLaneCustom, snapshotData, toBoardEmail, upsertEmail } from "@/lib/board";
 import { calendarErrorMessage, createEvent, getEvent, listEvents, listEventsBetween } from "@/lib/calendar";
 
 // ---------- ownership guards ----------
@@ -847,18 +847,104 @@ export async function applyLaneTemplate(workspaceId: string, lanes: TemplateLane
 
 export async function saveLaneTemplate(name: string, lanes: TemplateLane[]): Promise<LaneTemplateDTO> {
   const user = await requireUser();
+  await ensureTemplates(user);
   const clean = parseTemplateLanes(lanes);
+  const last = await db.laneTemplate.aggregate({ where: { userId: user.id }, _max: { position: true } });
   const t = await db.laneTemplate.create({
-    data: { userId: user.id, name: name.trim().slice(0, 80) || "My lanes", lanes: clean },
+    data: { userId: user.id, name: name.trim().slice(0, 80) || "My lanes", lanes: clean, position: (last._max.position ?? 0) + 1 },
   });
   revalidateBoards();
   return { id: t.id, name: t.name, builtIn: false, lanes: clean };
 }
 
+// Settings: a template's name and lists, changed.
+export async function updateLaneTemplate(templateId: string, name: string, lanes: TemplateLane[]): Promise<{ template?: LaneTemplateDTO; error?: string }> {
+  const user = await requireUser();
+  const clean = parseTemplateLanes(lanes);
+  if (!clean.length) return { error: "A template needs at least one list." };
+  const res = await db.laneTemplate.updateMany({ where: { id: templateId, userId: user.id }, data: { name: name.trim().slice(0, 80) || "My lanes", lanes: clean } });
+  if (!res.count) return { error: "That template can't be found." };
+  revalidateBoards();
+  return { template: { id: templateId, name: name.trim().slice(0, 80) || "My lanes", builtIn: false, lanes: clean } };
+}
+
+// Settings: the template a new board starts with.
+export async function setDefaultLaneTemplate(templateId: string) {
+  const user = await requireUser();
+  const t = await db.laneTemplate.findFirst({ where: { id: templateId, userId: user.id }, select: { id: true } });
+  if (t) await db.user.update({ where: { id: user.id }, data: { defaultTemplateId: t.id } });
+}
+
 export async function deleteLaneTemplate(templateId: string) {
   const user = await requireUser();
   await db.laneTemplate.deleteMany({ where: { id: templateId, userId: user.id } });
+  // The default gone: the first one is the default now.
+  if (user.defaultTemplateId === templateId) await db.user.update({ where: { id: user.id }, data: { defaultTemplateId: null } });
   revalidateBoards();
+}
+
+// Settings: make the board's lists (All's own) the template's. A list with the
+// same name is kept as it is; the others are renamed in order (a Done-type list
+// to a Done-type one first), so cards and sections stay put. Lists left over are
+// removed, their cards moving to the first list (a Done-type list's to the first
+// Done-type one). A label's own extra lists are left alone.
+export async function putTemplateOnBoard(templateId: string): Promise<{ moved?: number; removed?: string[]; error?: string }> {
+  const user = await requireUser();
+  const t = await db.laneTemplate.findFirst({ where: { id: templateId, userId: user.id } });
+  if (!t) return { error: "That template can't be found." };
+  const want = parseTemplateLanes(t.lanes);
+  if (!want.length) return { error: "That template has no lists." };
+  const ws = await ensureMainWorkflow(user);
+  const all = await db.lane.findMany({
+    where: { workspaceId: ws.id },
+    select: { id: true, name: true, parentId: true, labelId: true, finished: true },
+    orderBy: { position: "asc" },
+  });
+  const top = all.filter((l) => !l.parentId && !l.labelId);
+  const key = (n: string) => n.trim().toLowerCase();
+  const pick = new Map<number, (typeof top)[number]>();
+  const used = new Set<string>();
+  const take = (i: number, ok: (l: (typeof top)[number]) => boolean) => {
+    if (pick.has(i)) return;
+    const l = top.find((x) => !used.has(x.id) && ok(x));
+    if (!l) return;
+    pick.set(i, l);
+    used.add(l.id);
+  };
+  want.forEach((w, i) => take(i, (l) => key(l.name) === key(w.name)));
+  want.forEach((w, i) => take(i, (l) => l.finished === !!w.finished));
+  want.forEach((_, i) => take(i, () => true));
+
+  // New lists for the rest, so there's somewhere to move cards to.
+  const made = await db.$transaction(
+    want.flatMap((w, i) =>
+      pick.has(i) ? [] : [db.lane.create({ data: { workspaceId: ws.id, name: w.name, reopenOnReply: w.reopenOnReply, finished: !!w.finished, position: i } })],
+    ),
+  );
+  let m = 0;
+  const ids = want.map((_, i) => pick.get(i)?.id ?? made[m++].id);
+  const first = ids[0];
+  const firstDone = ids[want.findIndex((w) => w.finished)] ?? first;
+
+  // Lists left over, with the sections under them.
+  const leftover = top.filter((l) => !used.has(l.id));
+  const under = (rootId: string) => {
+    const out = [rootId];
+    for (let i = 0; i < out.length; i++) for (const l of all) if (l.parentId === out[i]) out.push(l.id);
+    return out;
+  };
+  const moves = leftover.map((l) => ({ from: under(l.id), to: l.finished ? firstDone : first }));
+  const moved = await db.placement.count({ where: { laneId: { in: moves.flatMap((x) => x.from) } } });
+
+  await db.$transaction([
+    ...want.flatMap((w, i) =>
+      pick.has(i) ? [db.lane.update({ where: { id: ids[i] }, data: { name: w.name, finished: !!w.finished, reopenOnReply: w.reopenOnReply, position: i } })] : [],
+    ),
+    ...moves.map((x) => db.placement.updateMany({ where: { laneId: { in: x.from } }, data: { laneId: x.to } })),
+    ...(leftover.length ? [db.lane.deleteMany({ where: { id: { in: leftover.map((l) => l.id) } } })] : []),
+  ]);
+  revalidateBoards();
+  return { moved, removed: leftover.map((l) => l.name) };
 }
 
 // ---------- placing emails ----------

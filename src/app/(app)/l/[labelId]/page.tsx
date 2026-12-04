@@ -28,7 +28,7 @@ export default async function LabelPage({
   // A link to a thread that was added to a card opens that card.
   const [board, templates, openThread] = await Promise.all([
     loadWorkspace(user.id, view.workspaceId, view.lens, view.chain),
-    loadLaneTemplates(user.id),
+    loadLaneTemplates(user),
     thread ? cardThreadIdOf(user.id, thread) : undefined,
   ]);
   return (

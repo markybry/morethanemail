@@ -2684,9 +2684,12 @@ function LaneTemplates({
                   {t.lanes.map((l) => l.name).join(" · ")}
                 </span>
               </button>
-              {!t.builtIn && <ConfirmButton label="✕" confirmLabel="Delete?" onConfirm={() => onDelete(t)} small />}
+              <ConfirmButton label="✕" confirmLabel="Delete?" onConfirm={() => onDelete(t)} small />
             </div>
           ))}
+          <a href="/settings" className="block px-1 text-muted underline hover:text-terracotta">
+            Edit templates in Settings
+          </a>
         </div>
       )}
     </div>

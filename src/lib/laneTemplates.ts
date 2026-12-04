@@ -1,11 +1,11 @@
 import type { LaneTemplateDTO, TemplateLane } from "./types";
 
-// Ready-made lane sets offered on a workspace with no lanes yet.
-// Lanes that mean "finished" or "waiting" reopen on a new reply.
+// Ready-made lane sets, copied in once as the user's own templates to edit
+// (Settings). The first is what a new board starts with until another is chosen.
 export const BUILT_IN_TEMPLATES: LaneTemplateDTO[] = [
   {
     id: "builtin:kanban",
-    name: "Not started · Active · Waiting · Paused · Done",
+    name: "Everyday",
     builtIn: true,
     lanes: [
       { name: "Not started", reopenOnReply: false },

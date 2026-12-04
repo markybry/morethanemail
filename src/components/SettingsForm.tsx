@@ -6,6 +6,8 @@ import { useRouter } from "next/navigation";
 import { fetchChats, forgetSender, unallowSender, unignoreSender } from "@/app/actions";
 import type { ChatDTO } from "@/lib/types";
 import { ChatImport } from "./ChatImport";
+import { TemplateSettings } from "./TemplateSettings";
+import type { LaneTemplateDTO } from "@/lib/types";
 import { THEME_IDS, THEMES, type ThemeId } from "@/lib/themes";
 import { useMail } from "./MailContext";
 import { useTheme } from "./ThemeContext";
@@ -15,12 +17,15 @@ type Props = {
   ignoredSenders: string[];
   allowedSenders: string[];
   knownSenders: string[];
+  templates: LaneTemplateDTO[];
+  defaultTemplateId: string | null;
 };
 
-export function SettingsForm({ user, ignoredSenders, allowedSenders, knownSenders }: Props) {
+export function SettingsForm({ user, ignoredSenders, allowedSenders, knownSenders, templates, defaultTemplateId }: Props) {
   return (
     <div className="space-y-4">
       <Appearance />
+      <TemplateSettings initial={templates} initialDefault={defaultTemplateId} />
       <Allowed initial={allowedSenders} />
       <Known initial={knownSenders} />
       <Ignored initial={ignoredSenders} />

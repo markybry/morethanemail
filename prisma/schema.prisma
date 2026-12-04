@@ -24,6 +24,8 @@ model User {
   knownSenders   String[]       @default([]) // domains (or webmail addresses) the user has put mail from in a status, filed or labelled: flagged in the tray
   forgottenSenders String[]     @default([]) // ones the user told it to forget: never learned again
   notWaiting     String[]       @default([]) // sent message ids that need no reply: kept off "Waiting for a reply"
+  templatesSeeded   Boolean     @default(false) // the built-in lane templates have been copied in, to edit as the user's own
+  defaultTemplateId String? // the template a new board starts with (Settings); none or gone: the first one
   createdAt      DateTime       @default(now())
   workspaces     Workspace[]
   emails         Email[]
@@ -89,13 +91,14 @@ model LaneCustom {
   @@unique([workspaceId, labelId])
 }
 
-// A set of lanes the user saved to start other workspaces with.
+// A set of lanes to start a board with, or to put on it (edited in Settings).
 model LaneTemplate {
   id        String   @id @default(cuid())
   userId    String
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   name      String
   lanes     Json // [{ name, reopenOnReply }] in order
+  position  Int      @default(0)
   createdAt DateTime @default(now())
 
   @@index([userId])
