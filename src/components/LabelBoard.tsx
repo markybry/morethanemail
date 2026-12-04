@@ -22,10 +22,8 @@ import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable } 
 import { CSS, getEventCoordinates } from "@dnd-kit/utilities";
 import {
   addThreadToCard,
-  allowSender,
   rememberSenders,
   archiveDoneCards,
-  ignoreSenders,
   applyLaneTemplate,
   arrangeEmails,
   createLane,
@@ -67,13 +65,13 @@ import { CalendarBoard } from "./CalendarBoard";
 import { NewCardForm } from "./NewCard";
 import { ListView } from "./ListView";
 import { burstAtCard, Bursts, Visitor } from "./Celebrate";
-import { ALWAYS_SHOWN, DOCK_ID, INTERESTING, TriageDock } from "./TriageDock";
+import { DOCK_ID } from "./TriageDock";
 import { setTriageCount, unfoldTriage, useRightOpen } from "@/lib/panels";
 import { SidePanel } from "./SidePanel";
 import { ChatList, ChatPanel } from "./ChatPanel";
 import { ChatImport } from "./ChatImport";
 import { Chevron } from "./PanelToggle";
-import { useMedia, useStoredFlag, useStoredText } from "@/lib/stored";
+import { useMedia, useStoredFlag } from "@/lib/stored";
 import { FileUnder } from "./FileUnder";
 import type { Due } from "./DuePicker";
 import { cached, isFresh, remember } from "@/lib/clientCache";
@@ -181,13 +179,10 @@ export function LabelBoard({
   const sourceLabelId = lens?.labelId ?? workspace.labelId;
   const isInbox = sourceLabelId === "INBOX";
   const title = lens?.name ?? workspace.name;
-  // Triage shows the whole Inbox, the label being looked through ("here"), or
-  // any label picked for the work in hand (PAL now, Personal later). Remembered
-  // across boards; a label that's gone falls back to the Inbox.
-  const [triageChoice, setTriageChoice] = useStoredText("mte.triageSource", "INBOX");
-  const picked = triageChoice === "here" ? sourceLabelId : triageChoice;
-  // (Until the labels have loaded, the pick is trusted.)
-  const triageLabelId = picked === "INBOX" || labelNames.size === 0 || labelNames.has(picked) || picked === sourceLabelId ? picked : "INBOX";
+  // Mail not in a list yet shows at the top of the first list, in its label's
+  // row (unlabelled mail under No label): on All the Inbox's, on a label's
+  // board that label's mail not on the board yet. Moving it is what keeps it.
+  const triageLabelId = sourceLabelId;
   const triageInbox = triageLabelId === "INBOX";
   // The Gmail label whose mail fills triage.
   const listLabelId = triageLabelId;
@@ -783,21 +778,6 @@ export function LabelBoard({
     [triageInbox, emails, lanes, allowed, isKnown],
   );
   const inboxMain = useMemo(() => shownInbox.filter((t) => !inTray(t)), [shownInbox, inTray]);
-  // A badge on mail moved up out of Gmail's other tabs, saying why: "Known
-  // sender", or "Interesting?" (Gmail marked it Important). A sender chosen with "Always show sender"
-  // is starred on all their mail in triage.
-  const trayFlag = useCallback(
-    (t: string) => {
-      const e = emails[t];
-      if (!e || !triageInbox || inTray(t)) return undefined;
-      if (!e.local && allowed.has(senderAddress(e.from))) return ALWAYS_SHOWN;
-      const ids = cardLabelIds(e);
-      if (!ids.some((id) => OTHER_TABS.includes(id))) return undefined;
-      if (isKnown(e)) return "Known sender";
-      return ids.includes("IMPORTANT") ? INTERESTING : undefined;
-    },
-    [emails, inTray, triageInbox, isKnown, allowed],
-  );
   const inboxTray = useMemo(() => shownInbox.filter(inTray), [shownInbox, inTray]);
   // Learn senders from what the user does with mail: put it in a status, filed it
   // or gave it a label (here or in Gmail). The server leaves out their own address.
@@ -815,24 +795,6 @@ export function LabelBoard({
     fresh.forEach((k) => asked.current.add(k));
     rememberSenders([...fresh]).then(setKnownList, () => fresh.forEach((k) => asked.current.delete(k)));
   }, [emails, lanes, known, forgotten]);
-  const allowFrom = async (threadId: string) => {
-    const e = emails[threadId];
-    if (!e) return;
-    const a = senderAddress(e.from);
-    setAllowedList((prev) => [...new Set([...prev, a])]);
-    await save(() => allowSender(a).then(setAllowedList), () => setAllowedList((prev) => prev.filter((x) => x !== a)));
-  };
-  const ignoreFrom = async (threadId: string) => {
-    const e = emails[threadId];
-    if (!e) return;
-    const a = senderAddress(e.from);
-    setIgnoredList((prev) => [...new Set([...prev, a])]);
-    await save(() => ignoreSenders([a]).then(setIgnoredList), () => setIgnoredList((prev) => prev.filter((x) => x !== a)));
-  };
-  const tagOf = (threadId: string) => {
-    const e = emails[threadId];
-    return statusOf(threadId) ?? (e?.done ? "Done" : e?.hidden ? "Filed" : sentIds.includes(threadId) && !cardLabelIds(e).includes("INBOX") ? "Sent" : undefined);
-  };
   const statusOf = (threadId: string) => {
     const l = lanes.find((x) => x.threadIds.includes(threadId));
     if (!l) return undefined;
@@ -867,8 +829,8 @@ export function LabelBoard({
 
   // Primary first, then the tray, so triage keys step on into the tray.
   const firstList = [...triageIds, ...inboxTray];
-  // Always there, even with nothing in it, for its picker of what triage shows.
-  const hasDock = true;
+  // No triage panel: new mail is on the board, in the first list.
+  const hasDock = false;
   const wide = useMedia("(min-width: 768px)", true);
   const showDock = view === "lanes" && hasDock;
   // For the toggle in the top bar.
@@ -1718,33 +1680,11 @@ export function LabelBoard({
     () => shownLanes.filter((l) => !l.finished).flatMap((l) => l.threadIds.filter((t) => emails[t]).map((t) => ({ card: emails[t], status: l.name }))),
     [shownLanes, emails],
   );
-  // Triage, first in the side panel on the lanes.
-  const triageList = showDock ? (
-    <TriageDock
-      ids={triageIds}
-      trayIds={inboxTray}
-      flagOf={trayFlag}
-      emails={emails}
-      isInbox={triageInbox}
-      hideLabelId={triageInbox ? undefined : triageLabelId}
-      holding={fromDock}
-      source={{
-        labelId: triageLabelId,
-        choice: triageChoice,
-        here: lens ? { id: lens.labelId, name: title } : undefined,
-        onChoose: setTriageChoice,
-      }}
-      triage={{
-        file: (id) => file(id, true),
-        trash: (id) => void trash(id),
-      }}
-      tagOf={tagOf}
-      onOpen={openAny}
-      onGmail={openGmail}
-      onAllowSender={allowFrom}
-      onIgnoreSender={ignoreFrom}
-    />
-  ) : undefined;
+  // Mail not in a list yet, newest first, at the top of the first list.
+  const withNew = (lane: BoardLane): BoardLane => ({
+    ...lane,
+    threadIds: [...triageIds.filter((t) => emails[t] && !emails[t].partOf && !lane.threadIds.includes(t)), ...lane.threadIds],
+  });
   const sidePanel = (
     <SidePanel
       onBoard={onBoard}
@@ -1755,7 +1695,6 @@ export function LabelBoard({
       onOpen={openAny}
       labelName={lens?.name ?? null}
       onCreateTask={(t, due) => newCard(t, { filed: true, task: true, ...due })}
-      triageList={triageList}
       chats={
         <ChatList
           chats={chats.filter((c) => inLensIds(c.labelIds))}
@@ -1817,7 +1756,7 @@ export function LabelBoard({
             { id: "side", name: showDock ? "Triage" : "Tasks", count: showDock ? triageIds.length : null },
             ...(view !== "lanes"
               ? [{ id: view, name: view === "emails" ? "Inbox" : "Calendar", count: null }]
-              : [...shownLanes.map((l) => ({ id: l.id, name: l.name, count: l.threadIds.length })), { id: "add", name: "+ Status", count: null }]),
+              : [...shownLanes.map((l, i) => ({ id: l.id, name: l.name, count: (i === 0 ? withNew(l) : l).threadIds.length })), { id: "add", name: "+ Status", count: null }]),
           ]}
         />
         {/* On phones this row scrolls sideways, one view per screen; on desktop it dissolves. */}
@@ -1878,7 +1817,9 @@ export function LabelBoard({
           </section>
         ) : (
         <section className="animate-fade-in board-bg flex min-h-0 min-w-0 flex-1 gap-4 overflow-x-auto p-4 md:[container-type:inline-size] md:bg-transparent! md:bg-none! md:shadow-none! max-md:flex-none max-md:gap-3 max-md:overflow-visible max-md:p-3">
-          {shownLanes.map((lane, i) => (
+          {shownLanes.map((own, i) => {
+            const lane = i === 0 ? withNew(own) : own;
+            return (
             <Lane
               key={lane.id}
               lane={lane}
@@ -1919,7 +1860,8 @@ export function LabelBoard({
               colors={LANE_THEMES[i % LANE_THEMES.length]}
               icon={look.icons.lanes[i % look.icons.lanes.length]}
             />
-          ))}
+            );
+          })}
           <div id="col-add" className="w-64 shrink-0 snap-start space-y-2 max-md:w-[80vw]">
             <form
               onSubmit={async (e) => {
