@@ -827,8 +827,6 @@ export function LabelBoard({
     () => (triageInbox ? inboxMain : triageUnsorted).filter((t) => !placed.has(t) && !emails[t]?.done),
     [triageInbox, inboxMain, triageUnsorted, placed, emails],
   );
-
-  // Primary first, then the tray, so triage keys step on into the tray.
   const firstList = [...triageIds, ...inboxTray];
   const wide = useMedia("(min-width: 768px)", true);
   // The sidebar shows its File area beside the lanes and the Inbox view: mail and
@@ -1383,14 +1381,6 @@ export function LabelBoard({
     gmail: (threadId: string) => openGmail(threadId),
   };
 
-  // ----- triage: keys to file the open email -----
-  // After filing the open email, open the next one in the first column.
-  const openNext = (threadId: string) => {
-    const list = firstList;
-    const i = list.indexOf(threadId);
-    if (i < 0) return;
-    setSelected(list[i + 1] ?? list[i - 1] ?? null);
-  };
 
   // Delete: the card's emails go to Gmail's Trash and the card leaves the board.
   // Undo (for a few seconds) brings them back to the first column.
@@ -1415,10 +1405,7 @@ export function LabelBoard({
     const ids = (e?.threads ?? []).map((t) => t.threadId).filter((t) => !t.startsWith("local:"));
     if (!e || ids.length === 0) return false;
     acted.current = Date.now();
-    if (selected === threadId) {
-      if (lanes.some((l) => l.threadIds.includes(threadId))) setSelected(null);
-      else openNext(threadId);
-    }
+    if (selected === threadId) setSelected(null); // closed; nothing else opens by itself
     const before = { lanes, unsorted, recentIds };
     markGone(threadId, true);
     const restore = () => {
@@ -1480,10 +1467,7 @@ export function LabelBoard({
     if (!e) return false;
     if (filed) acted.current = Date.now();
     const home = filed ? takeOff(threadId) : null;
-    if (filed && selected === threadId) {
-      if (home) setSelected(null);
-      else openNext(threadId);
-    }
+    if (filed && selected === threadId) setSelected(null);
     const set = (v: boolean) =>
       setEmails((prev) => (prev[threadId] ? { ...prev, [threadId]: { ...prev[threadId], hidden: v, ...(v ? { done: false, doneLaneId: null } : {}) } } : prev));
     set(filed);
@@ -1658,7 +1642,6 @@ export function LabelBoard({
         }
         return;
       }
-      const fromFirst = !lanes.some((l) => l.threadIds.includes(target));
       if (key === "l") {
         ev.preventDefault();
         setLabelHint(null);
@@ -1671,7 +1654,6 @@ export function LabelBoard({
         void file(target, true);
       } else if (/^[1-9]$/.test(ev.key) && shownLanes[Number(ev.key) - 1]) {
         ev.preventDefault();
-        if (fromFirst && target === selected) openNext(target);
         void place(target, shownLanes[Number(ev.key) - 1].id);
       }
     };
