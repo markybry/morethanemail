@@ -993,15 +993,11 @@ export function LabelBoard({
     setSaveError(res?.error ?? "It's out of its status, but couldn't go back in Gmail's inbox, so triage may not show it. Check your connection and try again.");
   }
 
-  function onDragStart({ active, activatorEvent }: DragStartEvent) {
+  function onDragStart({ active }: DragStartEvent) {
     const id = fromId(String(active.id));
     setActiveId(id);
     const from = lanes.find((l) => l.threadIds.includes(id))?.id ?? UNSORTED;
     setFromDock(from === UNSORTED);
-    // The point it shrinks towards over the sidebar: under the pointer.
-    const at = getEventCoordinates(activatorEvent);
-    const rect = active.rect.current.initial;
-    setGrabAt(from === UNSORTED ? { x: dockCardWidth / 2, y: 24 } : at && rect ? { x: at.x - rect.left, y: at.y - rect.top } : { x: 0, y: 0 });
     setListDrag(view === "emails");
     setFileDrop({ dragging: true });
     snapshot.current = { lanes, unsorted, from };
@@ -1033,7 +1029,13 @@ export function LabelBoard({
   };
 
   // Nothing moves until it's let go: this only shows where it would go.
-  function onDragOver({ over, collisions }: DragOverEvent) {
+  function onDragOver({ over, collisions, active, activatorEvent }: DragOverEvent) {
+    // The point it shrinks towards over the sidebar: where the pointer holds it.
+    // (Measured here: the card's rect isn't known yet when the drag starts.)
+    const at = getEventCoordinates(activatorEvent);
+    const rect = active.rect.current.initial;
+    if (fromDock) setGrabAt({ x: dockCardWidth / 2, y: 24 });
+    else if (at && rect) setGrabAt({ x: at.x - rect.left, y: at.y - rect.top });
     holdTab(listDrag && String(over?.id ?? "").startsWith(VIEW_DROP) && view !== "lanes");
     const spot = spotOf(collisions);
     armLink(spot?.kind === LINK ? spot.id : null);
