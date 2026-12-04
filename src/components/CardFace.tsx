@@ -38,8 +38,6 @@ export const CardBoardContext = createContext<{
   statuses: { id: string; name: string }[];
   statusOf: (threadId: string) => string | null;
   moveTo: (threadId: string, statusId: string | null) => void;
-  canFile: (threadId: string) => boolean;
-  file: (threadId: string) => void; // filed in Inbox: just information
   label: (threadId: string) => void; // add a label, without filing
   remove: (threadId: string) => void; // to Gmail's Trash
   gmail: (threadId: string) => void; // a double-click: straight to the email in Gmail
@@ -241,12 +239,7 @@ export function CardFace({
               🏷️
             </button>
           )}
-          {board.canFile(email.threadId) && (
-            <button onClick={() => board.file(email.threadId)} className="btn btn-file px-2.5 text-sm" title="Remove from board (kept under its label, in the Inbox tab)" aria-label="Remove from board">
-              👍
-            </button>
-          )}
-          {board.canFile(email.threadId) && !board.statusOf(email.threadId) && !email.local && (
+          {!email.hidden && !board.statusOf(email.threadId) && !email.local && (
             <button onClick={() => board.remove(email.threadId)} className="btn btn-danger px-2.5 text-sm" title="Delete (move to Gmail's Trash)" aria-label="Delete">
               ❌
             </button>

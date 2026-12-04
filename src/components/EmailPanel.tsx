@@ -44,7 +44,6 @@ type Props = {
   onAddThread: (thread: ThreadSnapshot) => Promise<string | undefined>;
   onRemoveThread: (threadId: string) => Promise<string | undefined>;
   onDelete: () => Promise<void>; // only for tickets with no email
-  onFile?: () => void; // off the board and kept in Inbox, without being done
   onTrash: () => void; // a card with email: move its emails to Gmail's Trash
   onClose: () => void;
 };
@@ -66,11 +65,6 @@ export function EmailPanel(p: Props) {
   const threads = email.threads.filter((t) => !isLocalThread(t.threadId));
   const emailCount = threads.length;
   const newest = threads[0];
-  const fileButton = p.onFile && (
-    <button onClick={p.onFile} className="btn btn-file" title="Off the board and kept under its label (found in the Inbox tab), without being done.">
-      Remove from board
-    </button>
-  );
   return (
     <Drawer onClose={onClose}>
       <DrawerHeader onClose={onClose}>
@@ -91,7 +85,6 @@ export function EmailPanel(p: Props) {
           {email.local && emailCount === 0 ? (
             <>
               <span>Ticket · no email</span>
-              {fileButton}
               <ConfirmButton label="Delete ticket" confirmLabel="Delete for good?" onConfirm={p.onDelete} small />
             </>
           ) : (
@@ -103,7 +96,6 @@ export function EmailPanel(p: Props) {
                   {emailCount > 1 ? "Open newest in Gmail ↗" : "Open in Gmail ↗"}
                 </a>
               )}
-              {fileButton}
               {emailCount > 0 && (
                 <ConfirmButton
                   label="Delete"
