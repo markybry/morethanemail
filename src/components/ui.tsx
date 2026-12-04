@@ -81,7 +81,37 @@ export type MenuItem = {
   checked?: boolean; // an on/off setting: shows a tick when on
   hint?: string;
 };
-export function KebabMenu({ label, items }: { label: string; items: MenuItem[] }) {
+// The menu's icons, drawn rather than typed: a theme's font can squash ⋮.
+function MenuIcon({ kind }: { kind: "more" | "add" }) {
+  return (
+    <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden className="block">
+      {kind === "more" ? (
+        <g fill="currentColor">
+          <circle cx="8" cy="3" r="1.6" />
+          <circle cx="8" cy="8" r="1.6" />
+          <circle cx="8" cy="13" r="1.6" />
+        </g>
+      ) : (
+        <path d="M8 3v10M3 8h10" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
+      )}
+    </svg>
+  );
+}
+
+// `glyph`/`round`: another trigger, such as a round + for adding; `up`: opens above it.
+export function KebabMenu({
+  label,
+  items,
+  glyph = "more",
+  round = false,
+  up = false,
+}: {
+  label: string;
+  items: MenuItem[];
+  glyph?: "more" | "add";
+  round?: boolean;
+  up?: boolean;
+}) {
   const [open, setOpen] = useState(false);
   const [armed, setArmed] = useState<string | null>(null);
   const box = useRef<HTMLDivElement>(null);
@@ -103,16 +133,19 @@ export function KebabMenu({ label, items }: { label: string; items: MenuItem[] }
     <div ref={box} className="relative">
       <button
         onClick={() => setOpen((v) => !v)}
-        className="btn btn-icon"
+        className={round ? "btn btn-add h-8 w-8 justify-center rounded-full! p-0" : "btn btn-icon justify-center"}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={label}
         title={label}
       >
-        <span className="glyph">⋮</span>
+        <MenuIcon kind={glyph} />
       </button>
       {open && (
-        <div role="menu" className="absolute top-full right-0 z-30 mt-1 flex w-56 flex-col gap-1 rounded-xl border border-line-strong bg-cream p-1.5 shadow-lg">
+        <div
+          role="menu"
+          className={`absolute z-30 flex w-56 flex-col gap-1 rounded-xl border border-line-strong bg-cream p-1.5 shadow-lg ${up ? "bottom-full mb-1" : "top-full mt-1"} ${round ? "left-0" : "right-0"}`}
+        >
           {items.map((it) => (
             <button
               key={it.label}

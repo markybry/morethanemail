@@ -2262,6 +2262,8 @@ function Lane({
           <KebabMenu
             label={`${lane.name}: list actions`}
             items={[
+              { label: "Add a card", run: () => setAdding(true), tone: "add" as const },
+              { label: "Add a section", run: () => setAddingSection(true), disabled: addingSection, hint: "A kind of this list, so cards say why without a task each time" },
               { label: "Move left", run: () => onMove(-1), disabled: isFirst },
               { label: "Move right", run: () => onMove(1), disabled: isLast },
               ...(!inherited && !lane.parentId
@@ -2364,24 +2366,22 @@ function Lane({
         {adding ? (
           <NewCardForm onCreate={onNew} onClose={() => setAdding(false)} />
         ) : (
-          <div className="flex gap-1.5">
-            <button
-              onClick={() => setAdding(true)}
-              className="btn btn-add flex-1"
-              title="A new card with no email, in this status"
-            >
-              + Add a card
-            </button>
-            {!addingSection && (
-              <button
-                onClick={() => setAddingSection(true)}
-                className="btn"
-                title={`A section in ${lane.name} for one kind of it (needs an appointment, being ignored…), so cards say why without a task each time`}
-              >
-                + Section
-              </button>
-            )}
-          </div>
+          // Adding, with as little text as possible: a round + and a pick of what to add.
+          <KebabMenu
+            label={`Add to ${lane.name}`}
+            glyph="add"
+            round
+            up
+            items={[
+              { label: "Card", run: () => setAdding(true), hint: "A new card with no email, in this list" },
+              {
+                label: "Section",
+                run: () => setAddingSection(true),
+                disabled: addingSection,
+                hint: `A section in ${lane.name} for one kind of it (needs an appointment, being ignored…), so cards say why without a task each time`,
+              },
+            ]}
+          />
         )}
       </div>
     </div>
