@@ -5,11 +5,13 @@ import type { LaneTemplateDTO, TemplateLane } from "./types";
 export const BUILT_IN_TEMPLATES: LaneTemplateDTO[] = [
   {
     id: "builtin:kanban",
-    name: "To do · Doing · Done",
+    name: "Not started · Active · Waiting · Paused · Done",
     builtIn: true,
     lanes: [
-      { name: "To do", reopenOnReply: false },
-      { name: "Doing", reopenOnReply: false },
+      { name: "Not started", reopenOnReply: false },
+      { name: "Active", reopenOnReply: false },
+      { name: "Waiting", reopenOnReply: false },
+      { name: "Paused", reopenOnReply: false },
       { name: "Done", reopenOnReply: true, finished: true },
     ],
   },

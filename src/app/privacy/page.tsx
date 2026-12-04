@@ -33,7 +33,7 @@ export default function Privacy() {
         <p>
           {APP_NAME} (&ldquo;the app&rdquo;, &ldquo;we&rdquo;) is a workflow board for Gmail, available at
           morethanemail.vercel.app. You sign in with your Google account, and the app shows your email as cards you move
-          through your own statuses (To do, Waiting, Done and so on), with notes and next actions kept on each card.
+          through your own statuses (Not started, Active, Waiting, Done and so on), with notes and next actions kept on each card.
         </p>
         <p>
           This policy explains what information the app collects, including Google user data, how it is used, who it

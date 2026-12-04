@@ -1933,7 +1933,7 @@ export function LabelBoard({
                 <ThemeIcon icon={look.icons.hint} size={16} className="mr-1" />
                 {level
                   ? `Add statuses on ${aboveName} first: they flow down to here.`
-                  : "Add statuses for your work to move through, for example To do, Waiting and Done, then drag emails into them."}
+                  : "Add statuses for your work to move through, for example Not started, Active, Waiting, Paused and Done, then drag emails into them."}
               </p>
             )}
             {!level && <LaneTemplates

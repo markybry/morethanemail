@@ -161,8 +161,10 @@ export function upsertEmail(userId: string, t: ThreadSnapshot) {
 // The lists a new main workflow starts with. None is special: each can be
 // renamed, archived or deleted, and nothing moves cards between them by itself.
 const DEFAULT_STATUSES = [
-  { name: "To do", reopenOnReply: false },
-  { name: "Doing", reopenOnReply: false },
+  { name: "Not started", reopenOnReply: false },
+  { name: "Active", reopenOnReply: false },
+  { name: "Waiting", reopenOnReply: false },
+  { name: "Paused", reopenOnReply: false },
   { name: "Done", reopenOnReply: false, finished: true },
 ];
 

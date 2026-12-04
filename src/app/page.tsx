@@ -62,7 +62,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
         <h2 className="text-lg font-semibold text-walnut">What {APP_NAME} does</h2>
         <p className="mt-2">
           {APP_NAME} turns your Gmail into a workflow board, like a Trello or kanban board for email. Each piece of work
-          becomes a card that moves through statuses you choose, such as To do, Waiting and Done.
+          becomes a card that moves through statuses you choose, such as Not started, Active, Waiting and Done.
         </p>
         <ul className="mt-3 list-disc space-y-1 pl-5">
           <li>Triage your inbox into statuses, and archive what&rsquo;s finished.</li>
