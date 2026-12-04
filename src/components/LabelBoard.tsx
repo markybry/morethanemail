@@ -170,7 +170,7 @@ export function LabelBoard({
   knownSenders: string[];
   forgottenSenders: string[];
 }) {
-  const { reloadLabels, labelNames, labels, noteLabelUsed, boardChanged, me } = useMail();
+  const { reloadLabels, labelNames, labels, noteLabelUsed, boardChanged, me, colorOf } = useMail();
   // The newest message on a card is the user's own: they replied last.
   const fromMe = useCallback((e: BoardEmail | undefined) => !!e && !!me && senderAddress(latestThread(e).from) === me.toLowerCase(), [me]);
   const { theme: look } = useTheme();
@@ -1772,8 +1772,11 @@ export function LabelBoard({
         {/* Desktop: a view switch above the board. On phones it sits in the column tabs. */}
         {/* The wrapper carries the board's background on desktop; on phones it dissolves and each section carries its own. */}
         <div className="board-bg flex min-h-0 min-w-0 flex-1 flex-col max-md:contents">
-        <div className="flex items-center gap-2 px-4 pt-3 max-md:hidden">
+        {/* The view switch, and in the middle where you are: All, or the label's path. */}
+        <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3 px-4 pt-3 max-md:hidden">
           <ViewSwitch view={view} onView={changeView} />
+          <BoardTitle path={lens ? (labelNames.get(lens.labelId) ?? lens.name) : null} color={lens ? colorOf(lens.labelId) : undefined} />
+          <span />
         </div>
         {/* Kept (out of sight) while a row dragged from it is carried over to the lanes. */}
         {(view === "emails" || listDrag) && (
@@ -2408,6 +2411,20 @@ type CellProps = {
 };
 
 // One row (sub-label) within a status. Dropping a card here gives it that sub-label.
+// Where you are, in the middle above the board: "All", or a label's path with
+// the parents quiet and the label itself strong, in its colour.
+function BoardTitle({ path, color }: { path: string | null; color?: string }) {
+  const parts = path ? path.split("/") : ["All"];
+  const last = parts.pop()!;
+  return (
+    <h1 className="flex min-w-0 items-center justify-center gap-2 font-display text-xl leading-tight text-ink" title={path ? path.split("/").join(" › ") : "All: every card, whatever its label"}>
+      {path && <span className="h-3 w-3 shrink-0 rounded-full ring-2 ring-black/10" style={{ background: color }} aria-hidden />}
+      {parts.length > 0 && <span className="truncate text-base font-semibold text-muted">{parts.join(" › ")} ›</span>}
+      <span className="truncate font-bold">{last}</span>
+    </h1>
+  );
+}
+
 function RowGroup({ row, threadIds, cell, showEmpty }: { row: Row; threadIds: string[]; cell: CellProps; showEmpty: boolean }) {
   const { setNodeRef, isOver } = useDroppable({ id: `${LANE}${cell.laneId}#${row.key}` });
   const { colorOf, colorOfPath } = useMail();
