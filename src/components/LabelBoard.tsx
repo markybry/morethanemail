@@ -1576,6 +1576,22 @@ export function LabelBoard({
     return undefined;
   };
 
+  // Take a label off a card: off every email on it that has it, or the card would still carry it.
+  const removeLabelFrom = async (cardId: string, labelId: string): Promise<string | undefined> => {
+    const e = emails[cardId];
+    if (!e) return undefined;
+    const carrying = [{ threadId: e.threadId, labelIds: e.labelIds }, ...e.threads.filter((t) => t.threadId !== e.threadId)].filter((t) => t.labelIds.includes(labelId));
+    const after = new Map<string, string[]>();
+    for (const t of carrying) {
+      const res = await setEmailLabels(t.threadId, [], [labelId]);
+      if (res.error || !res.labelIds) return res.error ?? "Couldn't take the label off.";
+      after.set(t.threadId, res.labelIds);
+    }
+    setCardLabels(cardId, after);
+    boardChanged();
+    return undefined;
+  };
+
   // Dropped on a label in the sidebar: labelled and filed, with Undo.
   const fileInto = async (id: string, labelId: string) => {
     const e = emails[id];
@@ -2144,6 +2160,8 @@ export function LabelBoard({
           labelOnly
           suggest={labelHint?.suggest}
           startLevel={labelHint?.level}
+          applied={labelAsk.length === 1 && emails[labelAsk[0]] ? cardLabelIds(emails[labelAsk[0]]).filter((id) => id.startsWith("Label_")) : []}
+          onRemove={labelAsk.length === 1 ? (id) => removeLabelFrom(labelAsk[0], id) : undefined}
           onPick={(label) => fileUnder(labelAsk, label, false)}
           onClose={() => {
             setLabelAsk(null);

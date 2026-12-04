@@ -12,6 +12,8 @@ export function FileUnder({
   labelOnly = false,
   suggest,
   startLevel,
+  applied = [],
+  onRemove,
   onPick,
   onClose,
 }: {
@@ -19,10 +21,14 @@ export function FileUnder({
   labelOnly?: boolean; // just add a label: nothing is filed
   suggest?: string[]; // labels offered first
   startLevel?: string; // browsing starts inside this label
+  applied?: string[]; // the labels it already has: shown, each with a ✕
+  onRemove?: (labelId: string) => Promise<string | undefined>; // take one off (an error, if any)
   onPick: (label: { id: string } | { name: string }) => Promise<string | undefined>; // an error, if any
   onClose: () => void;
 }) {
-  const { noteLabelUsed } = useMail();
+  const { noteLabelUsed, labelNames, colorOf } = useMail();
+  const [removing, setRemoving] = useState<string | null>(null);
+  const shownApplied = applied.filter((id) => labelNames.has(id));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -52,8 +58,37 @@ export function FileUnder({
             ? `Pick a label for ${count === 1 ? "this" : `these ${count}`}, or type a new one. ${count === 1 ? "It stays" : "They stay"} where ${count === 1 ? "it is" : "they are"}.`
             : `Only labelled things are filed. Pick a label for ${count === 1 ? "this" : `these ${count}`}, or ignore or delete ${count === 1 ? "it" : "them"} instead.`}
         </p>
+        {/* What it has already, so a change is made knowing that. */}
+        {shownApplied.length > 0 && (
+          <div className="mt-3 flex flex-wrap items-center gap-1.5">
+            <span className="text-xs text-muted">On it:</span>
+            {shownApplied.map((id) => (
+              <span key={id} className="inline-flex items-center gap-1 rounded-full border border-line bg-row py-0.5 pr-0.5 pl-2 text-xs font-semibold text-bark">
+                <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: colorOf(id) }} aria-hidden />
+                {labelNames.get(id)!.split("/").join(" › ")}
+                {onRemove && (
+                  <button
+                    disabled={!!removing || busy}
+                    onClick={async () => {
+                      setRemoving(id);
+                      setError("");
+                      const err = await onRemove(id);
+                      setRemoving(null);
+                      if (err) setError(err);
+                    }}
+                    className="btn btn-icon btn-danger rounded-full! px-1 py-0 leading-none"
+                    title="Take this label off"
+                    aria-label={`Take ${labelNames.get(id)} off`}
+                  >
+                    {removing === id ? "…" : "✕"}
+                  </button>
+                )}
+              </span>
+            ))}
+          </div>
+        )}
         <div className="mt-3">
-          <LabelPicker onPick={(l) => void pick(l)} autoFocus busy={busy} suggest={suggest} startLevel={startLevel} />
+          <LabelPicker onPick={(l) => void pick(l)} autoFocus busy={busy} suggest={suggest} startLevel={startLevel} exclude={shownApplied} />
         </div>
         {error && <p className="mt-2 text-xs text-red-600">{error}</p>}
         <div className="mt-3 flex justify-end">
