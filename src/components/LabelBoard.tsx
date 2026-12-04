@@ -118,6 +118,7 @@ const T = "t:"; // draggable email ids
 const LANE = "lane:"; // droppable column ids; "lane:<id>#<row>" for one row of a column
 const VIEW_DROP = "view:lanes"; // the Lanes tab, as somewhere to drag a row from the Inbox view
 const LANES_TAB_HOLD_MS = 350; // held over it this long, the lanes open under the card
+const DRAWER = "drawer"; // the drawer in the board's corner: a card dropped in it leaves the board
 const SEC = "sec:"; // droppable section ids (a status sitting in a column); "sec:<id>#<row>" within a row
 const fromId = (id: string) => id.slice(T.length);
 const FILE = "file:"; // what the pointer is over on the sidebar, while filing by drag
@@ -666,6 +667,7 @@ export function LabelBoard({
     return () => clearTimeout(t);
   }, [justLinked]);
   const [overSide, setOverSide] = useState(false); // dragging it over the sidebar, to file it
+  const [overDrawer, setOverDrawer] = useState(false); // over the drawer in the corner, to remove it from the board
   const laneWidth = useStoredWidth("mte.w.lanes", 0, 200, 720); // 0: fitted to the screen, until dragged to a width
   const snapshot = useRef<(Columns & { from?: string }) | null>(null);
 
@@ -869,6 +871,9 @@ export function LabelBoard({
     const at = args.pointerCoordinates;
     const target = at ? fileTargetAt(at.x, at.y) : null;
     if (target !== null) return [{ id: `${FILE}${target}` }];
+    // Over the drawer in the corner: it goes in there, whatever is under it.
+    const drawer = args.droppableRects.get(DRAWER);
+    if (at && drawer && at.x >= drawer.left && at.x <= drawer.right && at.y >= drawer.top && at.y <= drawer.bottom) return [{ id: DRAWER }];
     // Over the side panel: onto triage, at its top, or else nowhere (the lanes
     // carry on out of sight behind it), so letting go puts it back.
     const p = args.pointerCoordinates;
@@ -1030,6 +1035,7 @@ export function LabelBoard({
     armLink(spot?.kind === LINK ? spot.id : null);
     setDropLine(spot && spot.kind !== LINK ? { id: spot.id, after: spot.kind === AFTER } : null);
     const filing = fileTargetOf(collisions);
+    setOverDrawer(String(collisions?.[0]?.id ?? "") === DRAWER);
     setFileDrop({ over: filing || null });
     setOverSide(filing !== null);
     const cols = { lanes, unsorted };
@@ -1062,6 +1068,15 @@ export function LabelBoard({
     armLink(null);
     setDropLine(null);
     if (spot && linking && snap) return void link(id, spot.id, snap);
+    setOverDrawer(false);
+    // Into the drawer: off the board, kept under its label (asks for one if it has none).
+    if (String(collisions?.[0]?.id ?? "") === DRAWER) {
+      if (snap) apply(snap);
+      armLink(null);
+      setDropLine(null);
+      file(id, true);
+      return;
+    }
     const filing = fileTargetOf(collisions);
     if (filing !== null) {
       if (snap) apply(snap);
@@ -1754,6 +1769,7 @@ export function LabelBoard({
         holdTab(false);
         setFileDrop({ dragging: false, over: null });
         setOverSide(false);
+        setOverDrawer(false);
       }}
     >
       <div className="flex h-full min-h-0">
@@ -1773,7 +1789,9 @@ export function LabelBoard({
 
         {/* Desktop: a view switch above the board. On phones it sits in the column tabs. */}
         {/* The wrapper carries the board's background on desktop; on phones it dissolves and each section carries its own. */}
-        <div className="board-bg flex min-h-0 min-w-0 flex-1 flex-col max-md:contents">
+        <div className="board-bg relative flex min-h-0 min-w-0 flex-1 flex-col max-md:contents">
+        {/* While a card is dragged: the drawer in the corner, to remove it from the board. */}
+        {activeId && view === "lanes" && <BoardDrawer over={overDrawer} />}
         <div className="flex items-center gap-2 px-4 pt-3 max-md:hidden">
           <ViewSwitch view={view} onView={changeView} />
         </div>
@@ -2411,6 +2429,33 @@ type CellProps = {
 };
 
 // One row (sub-label) within a status. Dropping a card here gives it that sub-label.
+// A desk drawer in the board's corner, shown while a card is dragged. Over it,
+// the drawer slides open; dropped in, the card leaves the board (kept under its label).
+function BoardDrawer({ over }: { over: boolean }) {
+  const { setNodeRef } = useDroppable({ id: DRAWER });
+  return (
+    <div
+      ref={setNodeRef}
+      aria-label="Remove from board"
+      className={`animate-rise absolute right-5 bottom-5 z-30 flex flex-col items-center gap-1 rounded-2xl bg-cream p-2.5 shadow-lg ring-1 transition duration-200 max-md:fixed max-md:right-4 max-md:bottom-4 ${
+        over ? "scale-110 ring-2 ring-[var(--color-act-file)]" : "ring-line-strong"
+      }`}
+    >
+      <svg viewBox="0 0 96 72" width="84" height="63" aria-hidden className="overflow-visible">
+        {/* The cabinet, and the dark space the drawer comes out of. */}
+        <rect x="4" y="4" width="88" height="64" rx="7" fill="var(--color-oat)" stroke="var(--color-line-strong)" strokeWidth="2" />
+        <rect x="11" y="11" width="74" height="50" rx="4" fill="rgb(0 0 0 / 0.38)" />
+        {/* The drawer front: slides out towards you when a card is over it. */}
+        <g style={{ transform: over ? "translateY(10px) scale(1.04)" : "none", transformOrigin: "48px 40px", transition: "transform 0.2s ease-out" }}>
+          <rect x="11" y="11" width="74" height="50" rx="4" fill="var(--color-cream)" stroke="var(--color-line-strong)" strokeWidth="2" />
+          <rect x="36" y="30" width="24" height="7" rx="3.5" fill="var(--color-bark)" />
+        </g>
+      </svg>
+      <span className={`text-xs font-bold whitespace-nowrap ${over ? "text-[var(--color-act-file)]" : "text-bark"}`}>Remove from board</span>
+    </div>
+  );
+}
+
 function RowGroup({ row, threadIds, cell, showEmpty }: { row: Row; threadIds: string[]; cell: CellProps; showEmpty: boolean }) {
   const { setNodeRef, isOver } = useDroppable({ id: `${LANE}${cell.laneId}#${row.key}` });
   const { colorOf, colorOfPath } = useMail();
