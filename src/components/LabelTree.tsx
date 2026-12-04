@@ -68,7 +68,7 @@ export function MailNav() {
     const to = name && parentPath && parentOf(name) === parentPath ? parentOf(parentPath) : parentPath;
     const res = await moveLabel(labelId, to);
     if (res.error) return setCreateError(res.error);
-    reloadLabels();
+    reloadLabels(undefined, { fresh: true });
     router.refresh();
   };
   // Delete a label, and those under it, in Gmail. If it's open, go back to All.
@@ -77,7 +77,7 @@ export function MailNav() {
     const name = labels.find((l) => l.id === labelId)?.name;
     const res = await deleteLabel(labelId);
     if (res.error) return setCreateError(res.error);
-    reloadLabels();
+    reloadLabels(undefined, { fresh: true, removed: res.deleted });
     reloadPins();
     if (name && activePath && (activePath === name || activePath.startsWith(`${name}/`))) router.push(hrefFor("INBOX"));
     router.refresh();

@@ -270,9 +270,11 @@ export async function labelChain(user: User, labelId: string): Promise<{ labelId
 // with unread thread counts. labels.list has no counts, so each label is
 // fetched: that's one call per label, so the counts are kept for UNREAD_TTL.
 // `known`: label ids the browser already has. If this server's copy lacks any
-// (one made through another server), it asks Gmail again.
-export async function listLabels(user: User, known: string[] = []): Promise<MailLabel[]> {
+// (one made through another server), it asks Gmail again. `fresh`: ask Gmail
+// anyway, after a label was deleted or moved (through this server or another).
+export async function listLabels(user: User, known: string[] = [], fresh = false): Promise<MailLabel[]> {
   if (user.isDemo) return demoLabels();
+  if (fresh) labelCache.delete(user.id);
   const own = (await gmailLabelsWith(user, known)).filter((l) => l.type === "user");
   const hit = unreadCache.get(user.id);
   let counts = hit && Date.now() - hit.at < UNREAD_TTL ? hit.counts : null;

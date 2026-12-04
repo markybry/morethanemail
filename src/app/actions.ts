@@ -261,10 +261,10 @@ export async function resyncMail() {
 
 // `known`: the label ids the browser already has, so a server whose copy of the
 // list is older (a label just made through another one) fetches it again.
-export async function fetchLabels(known: string[] = []): Promise<{ labels: MailLabel[]; error?: string }> {
+export async function fetchLabels(known: string[] = [], fresh = false): Promise<{ labels: MailLabel[]; error?: string }> {
   const user = await requireUser();
   try {
-    return { labels: await listLabels(user, known.filter((id) => typeof id === "string" && id.startsWith("Label_")).slice(0, 2000)) };
+    return { labels: await listLabels(user, known.filter((id) => typeof id === "string" && id.startsWith("Label_")).slice(0, 2000), fresh === true) };
   } catch (e) {
     console.error("fetchLabels failed", e);
     return { labels: [], error: mailErrorMessage(e) };
@@ -357,7 +357,7 @@ export async function moveLabel(labelId: string, parentPath: string): Promise<{ 
 
 // Delete a label (and the labels under it) in Gmail. The mail stays; the app
 // forgets the label too: off pins, cards with no email and chats.
-export async function deleteLabel(labelId: string): Promise<{ error?: string }> {
+export async function deleteLabel(labelId: string): Promise<{ error?: string; deleted?: string[] }> {
   const user = await requireUser();
   if (!labelId.startsWith("Label_")) return { error: "That label can't be deleted here." };
   try {
@@ -372,7 +372,7 @@ export async function deleteLabel(labelId: string): Promise<{ error?: string }> 
     for (const c of chats) await db.chat.update({ where: { id: c.id }, data: { labelIds: keep(c.labelIds) } });
     revalidateBoards();
     revalidatePath("/", "layout");
-    return {};
+    return { deleted: res.ids };
   } catch (e) {
     console.error("deleteLabel failed", e);
     return { error: mailErrorMessage(e) };

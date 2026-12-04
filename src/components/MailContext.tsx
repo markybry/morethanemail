@@ -12,7 +12,9 @@ type MailContextValue = {
   labelNames: Map<string, string>;
   colorOfPath: (path: string) => string;
   colorOf: (labelId: string) => string | undefined;
-  reloadLabels: (added?: MailLabel) => void; // added: a label just made, shown straight away
+  // added: a label just made, shown straight away. fresh: the list changed (a label
+  // deleted or moved), so the server asks Gmail; removed: labels gone, taken off at once.
+  reloadLabels: (added?: MailLabel, change?: { fresh?: boolean; removed?: string[] }) => void;
   pinned: string[]; // label ids pinned to the top of the sidebar
   togglePin: (labelId: string) => void;
   setPins: (labelIds: string[]) => void; // a new order
@@ -40,14 +42,19 @@ export function MailProvider({ me, myName = "", children }: { me: string; myName
   const labelsKey = `${LABELS_KEY}:${me}`;
   const known = useRef<string[]>([]);
   const loadSeq = useRef(0);
-  const reloadLabels = useCallback((added?: MailLabel) => {
+  const reloadLabels = useCallback((added?: MailLabel, change?: { fresh?: boolean; removed?: string[] }) => {
+    const removed = new Set(change?.removed ?? []);
+    if (removed.size) {
+      known.current = known.current.filter((id) => !removed.has(id));
+      setLabels((prev) => prev.filter((l) => !removed.has(l.id)));
+    }
     if (added && !known.current.includes(added.id)) {
       known.current = [...known.current, added.id];
       setLabels((prev) => (prev.some((l) => l.id === added.id) ? prev : [...prev, added].sort((x, y) => x.name.localeCompare(y.name))));
     }
     // Only the latest answer counts: one asked before the label was made may come back after.
     const seq = ++loadSeq.current;
-    void fetchLabels(known.current).then((r) => {
+    void fetchLabels(known.current, !!change?.fresh).then((r) => {
       if (seq !== loadSeq.current) return;
       if (!r.labels.length && r.error) return; // keep what's shown rather than blank it
       known.current = r.labels.map((l) => l.id);
