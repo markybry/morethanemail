@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { createWorkspace, moveLabel } from "@/app/actions";
+import { createWorkspace, deleteLabel, moveLabel } from "@/app/actions";
 import type { MailLabel } from "@/lib/mail";
 import { useMail } from "./MailContext";
 import { ThemeIcon, useTheme } from "./ThemeContext";
@@ -69,6 +69,17 @@ export function MailNav() {
     const res = await moveLabel(labelId, to);
     if (res.error) return setCreateError(res.error);
     reloadLabels();
+    router.refresh();
+  };
+  // Delete a label, and those under it, in Gmail. If it's open, go back to All.
+  const remove = async (labelId: string) => {
+    setCreateError("");
+    const name = labels.find((l) => l.id === labelId)?.name;
+    const res = await deleteLabel(labelId);
+    if (res.error) return setCreateError(res.error);
+    reloadLabels();
+    reloadPins();
+    if (name && activePath && (activePath === name || activePath.startsWith(`${name}/`))) router.push(hrefFor("INBOX"));
     router.refresh();
   };
   const [filter, setFilter] = useState("");
@@ -231,15 +242,16 @@ export function MailNav() {
               onOpenLevel={setLevel}
               onNavigate={() => setFilter("")}
               onMove={move}
+              onDelete={remove}
             />
           ))}
           {matches.length === 0 && <p className="px-5 py-1 text-sm text-side-muted">No labels match.</p>}
         </div>
       ) : (
         <div key={shown} className="animate-fade-in">
-          {levelNode && <LabelRow node={{ ...levelNode, children: [] }} heading activeId={activeId} onOpenLevel={setLevel} onMove={move} />}
+          {levelNode && <LabelRow node={{ ...levelNode, children: [] }} heading activeId={activeId} onOpenLevel={setLevel} onMove={move} onDelete={remove} />}
           {rows.map((n) => (
-            <LabelRow key={n.path} node={n} activeId={activeId} onOpenLevel={setLevel} onMove={move} />
+            <LabelRow key={n.path} node={n} activeId={activeId} onOpenLevel={setLevel} onMove={move} onDelete={remove} />
           ))}
         </div>
       )}
@@ -270,12 +282,14 @@ function LabelRow({
   heading,
   fullPath,
   onMove,
+  onDelete,
 }: {
   node: Node;
   activeId: string | null;
   onOpenLevel: (path: string) => void;
   onNavigate?: () => void;
   onMove: (labelId: string, parentPath: string) => void; // a label dropped on this one goes inside it
+  onDelete: (labelId: string) => Promise<void>; // delete it in Gmail, with the labels under it
   heading?: boolean;
   fullPath?: boolean;
 }) {
@@ -287,6 +301,10 @@ function LabelRow({
   const topLevel = !node.path.includes("/");
   const hasChildren = node.children.length > 0;
   const name = fullPath ? node.path.split("/").join(" › ") : node.segment;
+  // Deleting asks first, under the row: it can't be undone.
+  const [confirming, setConfirming] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const under = labels.filter((l) => l.name.startsWith(`${node.path}/`)).length;
 
   const content = (
     <>
@@ -309,6 +327,21 @@ function LabelRow({
           </span>
         )}
         {node.label && !pinned.includes(node.label.id) && <PinButton pinned={false} onToggle={() => togglePin(node.label!.id)} />}
+        {node.label && (
+          <span
+            role="button"
+            aria-label={`Delete ${node.segment}`}
+            title="Delete this label"
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              setConfirming(true);
+            }}
+            className="hidden w-6 text-center text-xs text-side-muted group-hover:inline hover:text-red-400 max-md:inline"
+          >
+            <span className="glyph">🗑</span>
+          </span>
+        )}
         {hasChildren && (
           <span
             role="button"
@@ -346,7 +379,38 @@ function LabelRow({
       {content}
     </NavRow>
   );
-  return heading ? <div className="mb-1 border-b border-side-strong/10 pb-1">{row}</div> : row;
+  const confirm = confirming && node.label && (
+    <div className="mx-2 mb-1 rounded-xl bg-black/20 p-2 text-xs text-side-strong ring-1 ring-red-400/40">
+      <p>
+        Delete <b>{node.path.split("/").join(" › ")}</b>
+        {under > 0 && ` and the ${under} label${under === 1 ? "" : "s"} under it`} in Gmail? The mail stays, without the label. This can&apos;t be undone.
+      </p>
+      <div className="mt-2 flex gap-2">
+        <button
+          disabled={deleting}
+          onClick={async () => {
+            setDeleting(true);
+            await onDelete(node.label!.id);
+            setDeleting(false);
+            setConfirming(false);
+          }}
+          className="btn btn-danger"
+        >
+          {deleting ? "Deleting…" : "Delete"}
+        </button>
+        <button disabled={deleting} onClick={() => setConfirming(false)} className="btn">
+          Keep it
+        </button>
+      </div>
+    </div>
+  );
+  const withConfirm = (
+    <>
+      {row}
+      {confirm}
+    </>
+  );
+  return heading ? <div className="mb-1 border-b border-side-strong/10 pb-1">{withConfirm}</div> : withConfirm;
 }
 
 function NavRow({

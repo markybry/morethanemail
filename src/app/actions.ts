@@ -12,6 +12,7 @@ import {
   listLabels,
   modifyThreadLabels,
   moveLabelTo,
+  deleteLabelTree,
   listThreads,
   mailErrorMessage,
   summarizeThreads,
@@ -350,6 +351,30 @@ export async function moveLabel(labelId: string, parentPath: string): Promise<{ 
     return {};
   } catch (e) {
     console.error("moveLabel failed", e);
+    return { error: mailErrorMessage(e) };
+  }
+}
+
+// Delete a label (and the labels under it) in Gmail. The mail stays; the app
+// forgets the label too: off pins, cards with no email and chats.
+export async function deleteLabel(labelId: string): Promise<{ error?: string }> {
+  const user = await requireUser();
+  if (!labelId.startsWith("Label_")) return { error: "That label can't be deleted here." };
+  try {
+    const res = await deleteLabelTree(user, labelId);
+    if (res.error || !res.ids) return { error: res.error ?? "Couldn't delete the label." };
+    const gone = new Set(res.ids);
+    const keep = (ids: string[]) => ids.filter((id) => !gone.has(id));
+    await db.user.update({ where: { id: user.id }, data: { pinnedLabels: keep(user.pinnedLabels) } });
+    const emails = await db.email.findMany({ where: { userId: user.id, labelIds: { hasSome: res.ids } }, select: { id: true, labelIds: true } });
+    for (const e of emails) await db.email.update({ where: { id: e.id }, data: { labelIds: keep(e.labelIds) } });
+    const chats = await db.chat.findMany({ where: { userId: user.id, labelIds: { hasSome: res.ids } }, select: { id: true, labelIds: true } });
+    for (const c of chats) await db.chat.update({ where: { id: c.id }, data: { labelIds: keep(c.labelIds) } });
+    revalidateBoards();
+    revalidatePath("/", "layout");
+    return {};
+  } catch (e) {
+    console.error("deleteLabel failed", e);
     return { error: mailErrorMessage(e) };
   }
 }

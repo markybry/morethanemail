@@ -112,6 +112,12 @@ export function demoRenameLabel(id: string, name: string) {
   LABELS.sort((a, b) => a.name.localeCompare(b.name));
 }
 
+export function demoDeleteLabel(id: string) {
+  const i = LABELS.findIndex((l) => l.id === id);
+  if (i >= 0) LABELS.splice(i, 1);
+  for (const d of DEMO) d.labels = d.labels?.filter((l) => l !== id);
+}
+
 export function demoThreadDetail(threadId: string): ThreadDetail | null {
   const d = DEMO.find((x) => x.id === threadId);
   if (!d) return null;

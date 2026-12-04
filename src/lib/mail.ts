@@ -3,7 +3,7 @@ import type { User } from "@prisma/client";
 import type { gmail_v1 } from "googleapis";
 import { gmailFor } from "./google";
 import { parseMessageParts, type Attachment } from "./mime";
-import { demoCreateLabel, demoLabels, demoModifyLabels, demoRenameLabel, demoThreadDetail, demoThreads } from "./demo-mail";
+import { demoCreateLabel, demoDeleteLabel, demoLabels, demoModifyLabels, demoRenameLabel, demoThreadDetail, demoThreads } from "./demo-mail";
 
 export type ThreadSummary = {
   threadId: string;
@@ -368,6 +368,25 @@ export async function moveLabelTo(user: User, labelId: string, parentPath: strin
   }
   forgetLabels(user.id);
   return null;
+}
+
+// Delete a label in Gmail, with the labels under it. The mail itself stays
+// (Gmail only takes the label off it). Returns the ids deleted.
+export async function deleteLabelTree(user: User, labelId: string): Promise<{ ids?: string[]; error?: string }> {
+  forgetLabels(user.id);
+  const all = user.isDemo ? demoLabels() : (await gmailLabels(user)).filter((l) => l.type === "user");
+  const me = all.find((l) => l.id === labelId);
+  if (!me) return { error: "That label no longer exists." };
+  // The deepest first, so a parent never goes while a label under it is left.
+  const going = all.filter((l) => l.name === me.name || l.name.startsWith(`${me.name}/`)).sort((a, b) => b.name.length - a.name.length);
+  const ids: string[] = [];
+  for (const l of going) {
+    if (user.isDemo) demoDeleteLabel(l.id);
+    else await withBackoff(() => gmailFor(user).users.labels.delete({ userId: "me", id: l.id }));
+    ids.push(l.id);
+  }
+  forgetLabels(user.id);
+  return { ids };
 }
 
 export async function getThread(user: User, threadId: string): Promise<ThreadDetail | null> {
