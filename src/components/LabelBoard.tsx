@@ -66,7 +66,7 @@ import { NewCardForm } from "./NewCard";
 import { ListView } from "./ListView";
 import { burstAtCard, Bursts, Visitor } from "./Celebrate";
 import { DOCK_ID } from "./TriageDock";
-import { setTriageCount, unfoldTriage, useRightOpen } from "@/lib/panels";
+import { useRightOpen } from "@/lib/panels";
 import { SidePanel } from "./SidePanel";
 import { ChatList, ChatPanel } from "./ChatPanel";
 import { ChatImport } from "./ChatImport";
@@ -829,15 +829,7 @@ export function LabelBoard({
 
   // Primary first, then the tray, so triage keys step on into the tray.
   const firstList = [...triageIds, ...inboxTray];
-  // No triage panel: new mail is on the board, in the first list.
-  const hasDock = false;
   const wide = useMedia("(min-width: 768px)", true);
-  const showDock = view === "lanes" && hasDock;
-  // For the toggle in the top bar.
-  useEffect(() => {
-    setTriageCount(view === "lanes" && hasDock ? triageIds.length : null);
-    return () => setTriageCount(null);
-  }, [view, hasDock, triageIds.length]);
   // The sidebar shows its File area beside the lanes and the Inbox view: mail and
   // cards are dragged from either onto it, or onto a label.
   useEffect(() => {
@@ -1712,17 +1704,6 @@ export function LabelBoard({
           onImport={() => setImportFor("")}
         />
       }
-      triage={
-        showDock
-          ? null
-          : {
-              count: triageIds.length,
-              go: () => {
-                unfoldTriage();
-                changeView("lanes");
-              },
-            }
-      }
     />
   );
   const selectedEmail = selected ? emails[selected] : undefined;
@@ -1760,7 +1741,7 @@ export function LabelBoard({
           view={view}
           onView={changeView}
           columns={[
-            { id: "side", name: showDock ? "Triage" : "Tasks", count: showDock ? triageIds.length : null },
+            { id: "side", name: "Today", count: null },
             ...(view !== "lanes"
               ? [{ id: view, name: view === "emails" ? "Inbox" : "Calendar", count: null }]
               : [...shownLanes.map((l, i) => ({ id: l.id, name: l.name, count: (i === 0 ? withNew(l) : l).threadIds.length })), { id: "add", name: "+ Status", count: null }]),
@@ -1970,7 +1951,7 @@ export function LabelBoard({
         {!wide && (
           <section
             id="col-side"
-            aria-label="Triage, tasks and summary"
+            aria-label="Today"
             className="paper w-[calc(100vw-1.5rem)] shrink-0 snap-start overflow-y-auto border-l border-line-strong md:hidden"
           >
             {sidePanel}
@@ -1983,7 +1964,7 @@ export function LabelBoard({
       {wide && sideOpen && (
         <aside
           data-side-panel
-          aria-label="Triage, tasks and summary"
+          aria-label="Today"
           className="paper relative z-10 flex min-h-0 shrink-0 flex-col border-l border-line-strong shadow-(--elev-dock) max-md:hidden md:w-[var(--w)] md:max-w-[50%]"
           style={widthVar(sideWidth.width)}
         >

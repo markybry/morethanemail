@@ -76,6 +76,5 @@ export function LeftToggle() {
 export function BoardToggles() {
   const [right, toggleRight] = useRightOpen();
   const count = useTriageCount();
-  // Triage is in the right panel: hidden, the toggle says how much is waiting there.
-  return <Toggle side="right" open={right} onToggle={toggleRight} name="triage and tasks" badge={!right && count ? count : undefined} />;
+  return <Toggle side="right" open={right} onToggle={toggleRight} name="Today" badge={!right && count ? count : undefined} />;
 }

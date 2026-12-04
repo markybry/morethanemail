@@ -21,8 +21,6 @@ export function SidePanel({
   onOpen,
   labelName,
   onCreateTask,
-  triage,
-  triageList,
   chats,
 }: {
   onBoard: OnBoard[]; // cards in a status, already filtered to the label
@@ -33,9 +31,7 @@ export function SidePanel({
   onOpen: (threadId: string) => void;
   labelName: string | null; // null on All
   onCreateTask: (title: string, due: Due) => Promise<unknown>;
-  triage: { count: number; go: () => void } | null; // mail to triage, when it's out of sight
-  triageList?: React.ReactNode; // the mail to triage itself, on the lanes
-  chats?: React.ReactNode; // instant-message chats (WhatsApp), after triage
+  chats?: React.ReactNode; // instant-message chats (WhatsApp) with messages to sort
 }) {
   const tasks = useTaskRows(onBoard, live, gone, inLensIds);
   const late = lateCount(tasks.rows);
@@ -43,15 +39,9 @@ export function SidePanel({
 
   return (
     <div className="divide-y divide-dashed divide-line-strong">
-      {triageList}
+      {/* What needs you now: chats to sort, tasks, new replies. */}
+      <h2 className="px-3 pt-3 pb-2 font-display text-xl leading-tight font-bold text-ink">Today</h2>
       {chats}
-      {!triageList && triage && triage.count > 0 && (
-        <div className="px-3 py-2">
-          <button onClick={triage.go} className="btn">
-            {triage.count} to triage ›
-          </button>
-        </div>
-      )}
       <Section id="tasks" keep title="Tasks" count={tasks.rows.length} alert={late ? `${late} overdue` : undefined}>
         <TaskList
           rows={tasks.rows}
