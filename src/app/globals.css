@@ -4,6 +4,15 @@
 @theme inline {
   --font-sans: var(--theme-sans);
   --font-display: var(--theme-display);
+  /* Tailwind's shadow sizes are the app's depth levels (see "Depth" below), so
+     every shadow-sm/md/lg/2xl in the app is one of four, tinted by the theme. */
+  --shadow-2xs: var(--elev-1);
+  --shadow-xs: var(--elev-1);
+  --shadow-sm: var(--elev-1);
+  --shadow-md: var(--elev-2);
+  --shadow-lg: var(--elev-3);
+  --shadow-xl: var(--elev-3);
+  --shadow-2xl: var(--elev-4);
 }
 
 /*
@@ -250,6 +259,58 @@ html[data-scale="xl"] {
   }
 }
 
+/* ---------- Depth ----------
+   Four heights, used the same way everywhere, so what's on top reads at a glance:
+   sunken  a well set into the board (lists)
+   1 rest  sections, row headings, controls lying on a surface
+   2 raised cards and anything picked out (hover lifts a level)
+   3 float menus, pickers, popovers
+   4 over  drawers, the open card, dialogs: above everything
+   Each theme tints them (--shadow-tint, an "r g b" triplet) and sets their
+   strength (--shadow-k); Pixel draws hard offset shadows instead. */
+:root {
+  --shadow-tint: 80 55 25;
+  --shadow-k: 1;
+  --elev-sunken: inset 0 2px 6px rgb(var(--shadow-tint) / calc(0.09 * var(--shadow-k)));
+  --elev-1: 0 1px 2px rgb(var(--shadow-tint) / calc(0.07 * var(--shadow-k))), 0 1px 3px -1px rgb(var(--shadow-tint) / calc(0.06 * var(--shadow-k)));
+  --elev-2: 0 1px 2px rgb(var(--shadow-tint) / calc(0.06 * var(--shadow-k))), 0 5px 12px -4px rgb(var(--shadow-tint) / calc(0.2 * var(--shadow-k)));
+  --elev-3: 0 2px 6px -1px rgb(var(--shadow-tint) / calc(0.1 * var(--shadow-k))), 0 14px 30px -8px rgb(var(--shadow-tint) / calc(0.3 * var(--shadow-k)));
+  --elev-4: 0 4px 10px -2px rgb(var(--shadow-tint) / calc(0.12 * var(--shadow-k))), 0 28px 60px -12px rgb(var(--shadow-tint) / calc(0.38 * var(--shadow-k)));
+  /* A panel docked at the right edge, casting onto the board beside it. */
+  --elev-dock: -10px 0 24px -16px rgb(var(--shadow-tint) / calc(0.4 * var(--shadow-k)));
+}
+html[data-theme="beach"] {
+  --shadow-tint: 30 62 78;
+}
+html[data-theme="georgian"] {
+  --shadow-tint: 62 38 18;
+  --shadow-k: 1.1;
+}
+html[data-theme="pixel"] {
+  --elev-sunken: inset 2px 2px 0 rgb(27 27 47 / 0.14);
+  --elev-1: 2px 2px 0 var(--color-ink);
+  --elev-2: 4px 4px 0 var(--color-ink);
+  --elev-3: 6px 6px 0 var(--color-ink);
+  --elev-4: 8px 8px 0 var(--color-ink);
+  --elev-dock: -3px 0 0 var(--color-ink);
+}
+html[data-theme="dev"] {
+  --shadow-tint: 31 35 40;
+  --shadow-k: 0.9;
+}
+html[data-theme="dark"] {
+  --shadow-tint: 0 0 0;
+  --shadow-k: 3;
+}
+html[data-theme="light"] {
+  --shadow-tint: 29 33 40;
+  --shadow-k: 0.9;
+}
+html[data-theme="studio"] {
+  --shadow-tint: 30 30 60;
+  --shadow-k: 0.9;
+}
+
 /* ---------- Woodland (default) ---------- */
 :root {
   --theme-sans: var(--font-nunito);
@@ -304,6 +365,14 @@ h3,
   background-image: var(--grain);
 }
 
+/* A section rests on what it sits on (level 1). In a layer, so a shadow-* on the
+   same element still wins. */
+@layer components {
+  .paper {
+    box-shadow: var(--elev-1);
+  }
+}
+
 /* The sidebar surface. */
 .felt {
   background-color: var(--color-walnut);
@@ -326,13 +395,13 @@ h3,
   box-shadow:
     inset 0 1px 0 #fff,
     0 2px 0 var(--color-card-edge),
-    0 6px 14px -6px rgb(80 55 25 / 0.25);
+    0 6px 14px -6px rgb(var(--shadow-tint) / calc(0.25 * var(--shadow-k)));
 }
 .card-tactile:hover {
   box-shadow:
     inset 0 1px 0 #fff,
     0 3px 0 var(--color-card-edge),
-    0 12px 22px -8px rgb(80 55 25 / 0.3);
+    0 12px 22px -8px rgb(var(--shadow-tint) / calc(0.3 * var(--shadow-k)));
 }
 
 /* A card left untouched for days yellows like paper on a desk: a wash, browned
@@ -408,7 +477,7 @@ html[data-theme="dark"] .card-tactile[data-aged="old"]::after {
 .field {
   background: color-mix(in srgb, var(--color-cream) 70%, white);
   border: 1px solid var(--color-line);
-  box-shadow: inset 0 2px 3px rgb(80 55 25 / 0.08);
+  box-shadow: inset 0 2px 3px rgb(var(--shadow-tint) / calc(0.08 * var(--shadow-k)));
 }
 .field:focus {
   border-color: var(--color-terracotta);

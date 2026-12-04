@@ -1974,7 +1974,7 @@ export function LabelBoard({
         <aside
           data-side-panel
           aria-label="Triage, tasks and summary"
-          className="paper relative flex min-h-0 shrink-0 flex-col border-l border-line-strong max-md:hidden md:w-[var(--w)] md:max-w-[50%]"
+          className="paper relative flex min-h-0 shrink-0 flex-col border-l border-line-strong shadow-(--elev-dock) max-md:hidden md:w-[var(--w)] md:max-w-[50%]"
           style={widthVar(sideWidth.width)}
         >
           <ResizeHandle edge="left" width={sideWidth.width} onResize={sideWidth.setWidth} onDone={sideWidth.save} onReset={sideWidth.reset} label="Resize side panel" />
@@ -2234,7 +2234,7 @@ function Lane({
   return (
     <div
       id={`col-${lane.id}`}
-      className={`lane animate-rise relative flex max-h-full shrink-0 snap-start flex-col overflow-visible rounded-3xl shadow-[inset_0_2px_6px_rgb(80_55_25/0.08)] ring-1 transition max-md:w-[calc(100vw-1.5rem)] md:w-[var(--w)] ${colors.box} ${
+      className={`lane animate-rise relative flex max-h-full shrink-0 snap-start flex-col overflow-visible rounded-3xl shadow-(--elev-sunken) ring-1 transition max-md:w-[calc(100vw-1.5rem)] md:w-[var(--w)] ${colors.box} ${
         over ? "lane-over shadow-lg" : ""
       }`}
       style={width.width ? widthVar(width.width) : fitWidth(laneCount)}

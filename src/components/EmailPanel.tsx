@@ -751,7 +751,7 @@ function Notes({ email, onChange }: { email: BoardEmail; onChange: (e: BoardEmai
       </form>
       <ul className="mt-2 space-y-2">
         {email.notes.map((n) => (
-          <li key={n.id} className="group animate-rise -rotate-[0.4deg] rounded-xl border border-note-line bg-note px-3 py-2 shadow-[0_2px_0_var(--color-note-edge),0_6px_12px_-6px_rgb(80_55_25/0.3)] even:rotate-[0.4deg]">
+          <li key={n.id} className="group animate-rise -rotate-[0.4deg] rounded-xl border border-note-line bg-note px-3 py-2 shadow-[0_2px_0_var(--color-note-edge),0_6px_12px_-6px_rgb(var(--shadow-tint)/0.3)] even:rotate-[0.4deg]">
             <p className="text-sm whitespace-pre-wrap text-walnut">{n.body}</p>
             <div className="mt-1 flex text-xs text-muted">
               <span>{new Date(n.createdAt).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}</span>
