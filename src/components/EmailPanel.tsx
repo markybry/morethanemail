@@ -27,6 +27,7 @@ import { Meetings } from "./CardMeetings";
 import { ConfirmButton, FoldSection, InlineEdit, Section } from "./ui";
 import { Chevron } from "./PanelToggle";
 import { useMail } from "./MailContext";
+import { LabelPicker } from "./LabelPicker";
 
 export const UNSORTED = "__unsorted";
 
@@ -464,9 +465,8 @@ function Labels({
   here: string;
   onLabelsChange: (byThread: Record<string, string[]>) => void;
 }) {
-  const { labels, labelNames, reloadLabels, recentLabels, noteLabelUsed, colorOf } = useMail();
+  const { labelNames, reloadLabels, noteLabelUsed } = useMail();
   const router = useRouter();
-  const [query, setQuery] = useState("");
   // "New label for this card": nested under the label being looked through.
   const parent = here === "INBOX" ? "" : (labelNames.get(here) ?? "");
   const [ownName, setOwnName] = useState<string | null>(null);
@@ -477,14 +477,6 @@ function Labels({
   // The card's labels, from all its emails.
   const onCard = cardLabelIds(email);
   const current = onCard.filter((id) => nameOf(id));
-  const q = query.replace(/\\/g, "/").trim().toLowerCase(); // a backslash nests too
-  const options = [{ id: "INBOX", name: "Inbox" }, ...labels]
-    .filter((l) => !onCard.includes(l.id))
-    .filter((l) => !q || l.name.toLowerCase().includes(q))
-    .slice(0, 8);
-  const exact = [{ name: "Inbox" }, ...labels].some((l) => l.name.toLowerCase() === q);
-
-  const recent = recentLabels.filter((id) => !onCard.includes(id)).slice(0, 6);
 
   async function run(fn: () => Promise<{ labelIds?: string[]; error?: string; label?: MailLabel }>, used?: string) {
     setBusy(true);
@@ -494,7 +486,6 @@ function Labels({
     if (res.error) return setError(res.error);
     if (used ?? res.label?.id) noteLabelUsed((used ?? res.label?.id)!);
     if (res.labelIds) onLabelsChange({ [email.threadId]: res.labelIds });
-    setQuery("");
     reloadLabels(res.label);
   }
 
@@ -545,59 +536,22 @@ function Labels({
         ))}
         {current.length === 0 && <span className="text-sm text-muted">No labels.</span>}
       </div>
-      {recent.length > 0 && (
-        <div className="mt-2 flex flex-wrap items-center gap-1.5">
-          <span className="text-xs text-muted">Recent:</span>
-          {recent.map((id) => (
-            <button
-              key={id}
-              disabled={busy}
-              onClick={() => run(() => setEmailLabels(email.threadId, [id], []), id)}
-              className="btn btn-add rounded-full"
-              title="Add this label"
-            >
-              <span className="inline-block h-1.5 w-1.5 rounded-full" style={{ background: colorOf(id) }} />+ {labelNames.get(id)!.split("/").join(" › ")}
-            </button>
-          ))}
-        </div>
-      )}
-      <div className="relative mt-2">
-        <input
-          value={query}
-          disabled={busy}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="Add a label… (L; type to search or create, Clients/JR makes a sub-label)"
-          className="w-full field rounded-xl px-2.5 py-1.5 text-sm"
+      <div className="mt-2">
+        <LabelPicker
+          collapsed
+          busy={busy}
+          exclude={onCard}
+          placeholder="Add a label… (L): search, browse or create"
+          onPick={(l) =>
+            "id" in l
+              ? void run(() => setEmailLabels(email.threadId, [l.id], []), l.id)
+              : void run(() =>
+                  email.local
+                    ? createWorkspace(l.name).then(async (made) => (made.label ? { label: made.label, ...(await setEmailLabels(email.threadId, [made.label.id], [])) } : { error: made.error }))
+                    : createLabelForEmail(email.threadId, l.name),
+                )
+          }
         />
-        {q && (
-          <div className="absolute z-10 mt-1 w-full rounded-md border border-line bg-cream py-1 shadow-lg">
-            {options.map((l) => (
-              <div key={l.id} className="flex items-center hover:bg-oat">
-                <button
-                  onClick={() => run(() => setEmailLabels(email.threadId, [l.id], []), l.id)}
-                  className="min-w-0 flex-1 truncate px-3 py-1 text-left text-sm"
-                >
-                  {l.name.split("/").join(" › ")}
-                </button>
-                <button
-                  onClick={() => setQuery(`${l.name}/`)}
-                  className="btn btn-add shrink-0"
-                  title={`Make a new label inside ${l.name.split("/").join(" › ")}`}
-                >
-                  + sub-label
-                </button>
-              </div>
-            ))}
-            {!exact && (
-              <button
-                onClick={() => run(() => createLabelForEmail(email.threadId, query))}
-                className="block w-full truncate px-3 py-1 text-left text-sm text-terracotta hover:bg-oat"
-              >
-                + Create label “{query.replace(/\\/g, "/").split("/").map((x) => x.trim()).filter(Boolean).join(" › ")}”
-              </button>
-            )}
-          </div>
-        )}
       </div>
       {ownName === null ? (
         <button

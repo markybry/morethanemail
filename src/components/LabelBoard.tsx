@@ -1101,6 +1101,13 @@ export function LabelBoard({
     // Which row it was dropped in: the row itself, or the row of the card it landed on.
     const row = rows && target !== UNSORTED ? (overId.startsWith(LANE) || overId.startsWith(SEC) ? overId.split("#")[1] : rowOf(emails[fromId(overId)])) : undefined;
     const placed = persist(id, snap.from, containerOf(id, next) ?? target, next, snap);
+    // On All, a card with no label moved into a list (out of Triage, or to another
+    // list) is asked for one: that's what sorts it. Cancelling leaves it unlabelled.
+    if (!lens && target !== UNSORTED && emails[id] && !hasOwnLabel(emails[id]) && !labelAsk && !fileAsk) {
+      // Dropped on a label's row: that label first; on a folder's row: browsing starts in it.
+      setLabelHint(row?.startsWith("Label_") ? { suggest: [row] } : row?.startsWith("top:") ? { level: row.slice(4) } : null);
+      setLabelAsk([id]);
+    }
     await Promise.all([placed, target !== UNSORTED && labelForRow(id, row, placed)]);
   }
 
@@ -1530,6 +1537,8 @@ export function LabelBoard({
   const [fileAsk, setFileAsk] = useState<string[] | null>(null);
   // Quick label: add a label to an email without filing it.
   const [labelAsk, setLabelAsk] = useState<string[] | null>(null);
+  // Where it was dropped, when that's a label's row: offered first in the picker.
+  const [labelHint, setLabelHint] = useState<{ suggest?: string[]; level?: string } | null>(null);
   const file = (threadId: string, filed: boolean) => fileMany([threadId], filed);
   // Dropped on All in the sidebar: back to triage (in Gmail's inbox, not filed),
   // out of its status if it's in one.
@@ -1575,6 +1584,7 @@ export function LabelBoard({
     if (andFile) settleWaitingFile(ids, true);
     setFileAsk(null);
     setLabelAsk(null);
+    setLabelHint(null);
     return undefined;
   };
 
@@ -1646,6 +1656,7 @@ export function LabelBoard({
       const fromFirst = !lanes.some((l) => l.threadIds.includes(target));
       if (key === "l") {
         ev.preventDefault();
+        setLabelHint(null);
         setLabelAsk([target]);
       } else if (ev.key === "#" && !emails[target]?.local) {
         ev.preventDefault();
@@ -1851,8 +1862,10 @@ export function LabelBoard({
               onNew={async (t) => void (await newCard(t, { laneId: lane.id }))}
               // On All the rows only group cards by label: a drop goes in the list, so the
               // list lights up, not a row, and empty rows don't open up as places to drop.
-              rowsRelabel={!!lens}
-              showEmptyRows={!!lens && !!activeId && overLane === lane.id}
+              // ...except for a card with no label yet: dropped on a label's row, it's asked
+              // for a label with that one first.
+              rowsRelabel={!!lens || (!!activeId && !!emails[activeId] && !hasOwnLabel(emails[activeId]))}
+              showEmptyRows={(!!lens || (!!activeId && !!emails[activeId] && !hasOwnLabel(emails[activeId]))) && !!activeId && overLane === lane.id}
               over={!!activeId && overLane === lane.id}
               width={laneWidth}
               laneCount={shownLanes.length}
@@ -2138,7 +2151,17 @@ export function LabelBoard({
         />
       )}
       {labelAsk && (
-        <FileUnder count={labelAsk.length} labelOnly onPick={(label) => fileUnder(labelAsk, label, false)} onClose={() => setLabelAsk(null)} />
+        <FileUnder
+          count={labelAsk.length}
+          labelOnly
+          suggest={labelHint?.suggest}
+          startLevel={labelHint?.level}
+          onPick={(label) => fileUnder(labelAsk, label, false)}
+          onClose={() => {
+            setLabelAsk(null);
+            setLabelHint(null);
+          }}
+        />
       )}
     </DndContext>
     </CardBoardContext.Provider>
