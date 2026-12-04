@@ -1035,7 +1035,7 @@ function EntryEditor({
     return () => document.removeEventListener("keydown", key);
   }, [onClose]);
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/25 p-4" onClick={onClose}>
+    <div className="dialog-backdrop animate-fade-in fixed inset-0 z-50 flex items-center justify-center p-4" onClick={onClose}>
       <form
         role="dialog"
         aria-label={`Edit: ${title}`}
@@ -1044,7 +1044,7 @@ function EntryEditor({
           e.preventDefault();
           onSave(name.trim() || title, canClearDay ? date : date || day);
         }}
-        className="card-tactile animate-pop w-full max-w-sm space-y-3 rounded-2xl p-4 text-sm text-ink"
+        className="dialog animate-zoom-in w-full max-w-sm space-y-3 rounded-3xl p-4 text-sm text-ink"
       >
         <div>
           <p className="text-xs font-bold tracking-wide text-muted uppercase">{what}</p>

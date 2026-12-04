@@ -15,11 +15,11 @@ export function Drawer({ onClose, children }: { onClose: () => void; children: R
     // Centred over the board (full screen on phones), on the card surface colour so
     // the sections and emails read cleanly in every theme.
     <div className="fixed inset-0 z-40 flex items-center justify-center md:p-6">
-      <div className="animate-fade-in absolute inset-0 bg-shadow/40 backdrop-blur-[2px]" onClick={onClose} />
+      <div className="dialog-backdrop animate-fade-in absolute inset-0" onClick={onClose} />
       <div
         role="dialog"
         aria-modal="true"
-        className="animate-zoom-in relative flex h-full flex-col bg-cream shadow-2xl shadow-shadow/40 max-md:w-full md:h-[calc(100vh-3rem)] md:max-h-[60rem] md:w-[var(--w)] md:max-w-[calc(100vw-3rem)] md:overflow-hidden md:rounded-3xl md:border md:border-line"
+        className="dialog animate-zoom-in relative flex h-full flex-col max-md:w-full max-md:border-0 md:h-[calc(100vh-3rem)] md:max-h-[60rem] md:w-[var(--w)] md:max-w-[calc(100vw-3rem)] md:overflow-hidden md:rounded-3xl md:border md:border-line"
         style={widthVar(w.width)}
       >
         <ResizeHandle width={w.width} onResize={w.setWidth} onDone={w.save} onReset={w.reset} edge="right" label="Resize card" />

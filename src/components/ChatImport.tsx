@@ -54,7 +54,7 @@ export function ChatImport({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/25 p-4" onClick={onClose}>
+    <div className="dialog-backdrop animate-fade-in fixed inset-0 z-50 flex items-center justify-center p-4" onClick={onClose}>
       <form
         role="dialog"
         aria-label="Import WhatsApp messages"
@@ -71,7 +71,7 @@ export function ChatImport({
           const skipped = "skipped" in res ? (res.skipped ?? 0) : 0;
           onDone(res.chatId, `${added} new message${added === 1 ? "" : "s"}${skipped ? `, ${skipped} already there` : ""}.`);
         }}
-        className="card-tactile animate-pop flex max-h-[90vh] w-full max-w-lg flex-col gap-3 overflow-y-auto rounded-2xl p-4 text-sm text-ink"
+        className="dialog animate-zoom-in flex max-h-[90vh] w-full max-w-lg flex-col gap-3 overflow-y-auto rounded-3xl p-4 text-sm text-ink"
       >
         <div>
           <h2 className="font-display text-lg font-semibold text-walnut">💬 Import WhatsApp messages</h2>

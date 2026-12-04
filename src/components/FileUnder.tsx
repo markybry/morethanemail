@@ -44,8 +44,8 @@ export function FileUnder({
 
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center p-4 pt-[15vh]">
-      <div className="animate-fade-in absolute inset-0 bg-shadow/40 backdrop-blur-[2px]" onClick={onClose} />
-      <div role="dialog" aria-modal="true" aria-label={labelOnly ? "Add a label" : "Remove from board, under a label"} className="animate-zoom-in relative w-full max-w-md rounded-3xl border border-line bg-cream p-4 shadow-2xl shadow-shadow/40">
+      <div className="dialog-backdrop animate-fade-in absolute inset-0" onClick={onClose} />
+      <div role="dialog" aria-modal="true" aria-label={labelOnly ? "Add a label" : "Remove from board, under a label"} className="dialog animate-zoom-in relative w-full max-w-md rounded-3xl p-4">
         <h2 className="text-base font-bold text-walnut">{labelOnly ? "Add a label" : "Remove from board, under…"}</h2>
         <p className="mt-0.5 text-xs text-muted">
           {labelOnly

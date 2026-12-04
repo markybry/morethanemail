@@ -373,6 +373,20 @@ h3,
   .paper {
     box-shadow: var(--elev-1);
   }
+  /* Every dialog: a cream panel over everything (level 4), on a dimmed, softly
+     blurred backdrop. */
+  .dialog {
+    background-color: var(--color-cream);
+    border: 1px solid var(--color-line);
+    box-shadow: var(--elev-4);
+  }
+  .dialog-backdrop {
+    background-color: color-mix(in srgb, var(--color-shadow) 40%, transparent);
+    backdrop-filter: blur(2px);
+  }
+}
+html[data-theme="pixel"] .dialog {
+  border: 2px solid var(--color-ink);
 }
 
 /* The sidebar surface. */
