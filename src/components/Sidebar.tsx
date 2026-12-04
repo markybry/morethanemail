@@ -30,7 +30,8 @@ export function Sidebar({ user, mobileOpen, onClose }: Props) {
         style={widthVar(w.width)}
       >
         <ResizeHandle width={w.width} onResize={w.setWidth} onDone={w.save} onReset={w.reset} label="Resize sidebar" />
-        <div className="flex items-center gap-2 px-4 py-4">
+        {/* On a desktop the logo is in the top bar; here it heads the phone menu. */}
+        <div className="flex items-center gap-2 px-4 py-4 md:hidden">
           <Logo size={28} className="animate-pop shrink-0 hover:animate-wiggle" />
           <span className="font-display text-lg font-semibold tracking-tight text-side-strong">More Than Email</span>
           <button onClick={onClose} className="btn btn-icon btn-side ml-auto text-xl md:hidden" aria-label="Close menu">
