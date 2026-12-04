@@ -9,7 +9,7 @@ import type { MailLabel } from "@/lib/mail";
 import { useMail } from "./MailContext";
 import { ThemeIcon, useTheme } from "./ThemeContext";
 import { makeLabelIcon } from "@/lib/labelColors";
-import { useFileDragging, useFileOver } from "@/lib/fileDrop";
+import { DELETE_DROP, useFileDragging, useFileOver } from "@/lib/fileDrop";
 
 type Node = { segment: string; path: string; label?: MailLabel; children: Node[] };
 
@@ -160,7 +160,7 @@ export function MailNav() {
 
   return (
     <div>
-      <InboxDrop />
+      <DeleteDrop />
       {pinned.length > 0 && (
         <>
           <p className="mt-3 px-5 pb-1 text-xs font-bold tracking-widest text-side-muted uppercase">Pinned</p>
@@ -237,7 +237,7 @@ export function MailNav() {
         href={hrefFor("INBOX")}
         active={activeId === "INBOX"}
         onLabelDrop={(id) => move(id, "")}
-        dropHint="Drop mail or a card here to put it back in triage, or a label to move it to the top level"
+        dropHint="Drop a label here to move it to the top level"
       >
         <ThemeIcon icon={theme.icons.workspace} size={16} className="mx-0.5 shrink-0" />
         <span className="font-semibold text-side-strong">All</span>
@@ -467,8 +467,8 @@ function NavRow({
   activeColor?: string;
   children: React.ReactNode;
 }) {
-  // A label files what's dropped on it; All takes it back to triage.
-  const drop = labelId?.startsWith("Label_") || labelId === "INBOX" ? labelId : undefined;
+  // A label files what's dropped on it (All takes nothing: deleting has its own target).
+  const drop = labelId?.startsWith("Label_") ? labelId : undefined;
   const fileOver = useFileOver(drop);
   const [labelOver, setLabelOver] = useState(false);
   const over = fileOver || labelOver;
@@ -522,21 +522,21 @@ function NavRow({
 }
 
 // While a card or email is dragged from the board: a target at the top of the
-// sidebar (kept in sight as it scrolls) to send it back to the Inbox, out of any
-// list, the same as dropping it on All. Labels below file it under them.
-function InboxDrop() {
+// sidebar (kept in sight as it scrolls) to delete it. Labels below take it off
+// the board under them.
+function DeleteDrop() {
   const dragging = useFileDragging();
-  const over = useFileOver("INBOX");
+  const over = useFileOver(DELETE_DROP);
   if (!dragging) return null;
   return (
     <div className="sticky top-0 z-10 px-2 pt-2 pb-1">
       <div
-        data-file-drop="INBOX"
+        data-file-drop={DELETE_DROP}
         className={`animate-fade-in flex items-center justify-center gap-2 rounded-xl border-2 border-dashed px-3 py-3 text-sm font-bold transition ${
-          over ? "border-side-accent bg-side-accent/30 text-side-strong" : "border-side-strong/40 bg-black/25 text-side-strong"
+          over ? "border-bad-ink bg-bad-bg text-bad-ink" : "border-side-strong/40 bg-black/25 text-side-strong"
         }`}
       >
-        <span className="glyph">↩</span> Inbox
+        <span className="glyph">🗑</span> Delete
       </div>
       <p className="mt-1 px-1 text-center text-[0.6875rem] text-side-muted">or drop on a label to remove it from the board, under that label</p>
     </div>

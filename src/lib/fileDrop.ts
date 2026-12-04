@@ -4,6 +4,7 @@ import { useSyncExternalStore } from "react";
 // drag area, so the board finds what's under the pointer from the page
 // (data-file-drop), and the sidebar follows this to show where it would land.
 export const FILE_AREA = "area"; // the File area; anything else is a label's id
+export const DELETE_DROP = "delete"; // the Delete target at the top while dragging
 
 type State = { ready: boolean; dragging: boolean; over: string | null };
 let state: State = { ready: false, dragging: false, over: null };

@@ -77,7 +77,7 @@ import { FileUnder } from "./FileUnder";
 import type { Due } from "./DuePicker";
 import { cached, isFresh, remember } from "@/lib/clientCache";
 import { columnMap, EMPTY_CUSTOM, isEmptyCustom, resolveLanes, sectionMap, withDescendants, type BoardLane } from "@/lib/lanes";
-import { fileTargetAt, setFileDrop } from "@/lib/fileDrop";
+import { DELETE_DROP, fileTargetAt, setFileDrop } from "@/lib/fileDrop";
 
 // A label's list fetched this recently is shown without asking Gmail again.
 const LIST_FRESH_MS = 3 * 60_000;
@@ -117,6 +117,7 @@ const fitWidth = (count: number) => {
 };
 const T = "t:"; // draggable email ids
 const LANE = "lane:"; // droppable column ids; "lane:<id>#<row>" for one row of a column
+const UNDO_MS = 8000; // how long an Undo stays offered
 const VIEW_DROP = "view:lanes"; // the Lanes tab, as somewhere to drag a row from the Inbox view
 const LANES_TAB_HOLD_MS = 350; // held over it this long, the lanes open under the card
 const SEC = "sec:"; // droppable section ids (a status sitting in a column); "sec:<id>#<row>" within a row
@@ -949,15 +950,17 @@ export function LabelBoard({
 
   // Put in a list on a label's board: a card from outside the label (mail with no
   // label yet, dragged in from the Inbox view) gets the label, so it stays on this
-  // board. Nothing else: dropping never swaps a card's labels (rows only group);
+  // board; on All, an unlabelled card dropped in a label's row gets that label.
+  // Nothing else: dropping never swaps a card's labels (rows only group);
   // labels change through the picker (L), never by where a card lands.
   // `placed`: the save of its list. Gmail's labels are written after it, or that
   // save (which carries the card's labels as they were) could land last and put
   // the old ones back.
-  async function labelForRow(threadId: string, _rowKey: string | undefined, placed: Promise<boolean>) {
+  async function labelForRow(threadId: string, _rowKey: string | undefined, placed: Promise<boolean>, give?: string) {
     const e = emails[threadId];
-    if (!e || !lens || inLens(e)) return;
-    const add = lens.labelId;
+    // give: on All, an unlabelled card dropped in a label's row takes that label.
+    if (!e || (!give && (!lens || inLens(e)))) return;
+    const add = give ?? lens!.labelId;
     const was = new Map(e.threads.map((t) => [t.threadId, t.labelIds]));
     was.set(e.threadId, e.labelIds);
     // Shown with the label straight away, or it would drop out of sight until Gmail answers.
@@ -1067,7 +1070,7 @@ export function LabelBoard({
     const filing = fileTargetOf(collisions);
     if (filing !== null) {
       if (snap) apply(snap);
-      if (filing === "INBOX") await toTriage(id);
+      if (filing === DELETE_DROP) await dropDelete(id);
       else if (filing) await fileInto(id, filing);
       return;
     }
@@ -1113,12 +1116,15 @@ export function LabelBoard({
     const placed = persist(id, snap.from, containerOf(id, next) ?? target, next, snap);
     // On All, a card with no label moved into a list (out of Triage, or to another
     // list) is asked for one: that's what sorts it. Cancelling leaves it unlabelled.
+    // Dropped in a label's row, it's safe to give it that label straight away: the
+    // picker still opens, showing it, to change or add to.
+    const giveRow = !lens && target !== UNSORTED && emails[id] && !hasOwnLabel(emails[id]) && row?.startsWith("Label_") ? row : undefined;
     if (!lens && target !== UNSORTED && emails[id] && !hasOwnLabel(emails[id]) && !labelAsk && !fileAsk) {
       // Dropped on a label's row: that label first; on a folder's row: browsing starts in it.
       setLabelHint(row?.startsWith("Label_") ? { suggest: [row] } : row?.startsWith("top:") ? { level: row.slice(4) } : null);
       setLabelAsk([id]);
     }
-    await Promise.all([placed, target !== UNSORTED && labelForRow(id, row, placed)]);
+    await Promise.all([placed, target !== UNSORTED && labelForRow(id, row, placed, giveRow)]);
   }
 
   // ----- lanes -----
@@ -1410,7 +1416,7 @@ export function LabelBoard({
   const [undo, setUndo] = useState<{ text: string; run: () => void } | null>(null);
   useEffect(() => {
     if (!undo) return;
-    const t = setTimeout(() => setUndo(null), 8000);
+    const t = setTimeout(() => setUndo(null), UNDO_MS);
     return () => clearTimeout(t);
   }, [undo]);
 
@@ -1536,18 +1542,6 @@ export function LabelBoard({
   // Where it was dropped, when that's a label's row: offered first in the picker.
   const [labelHint, setLabelHint] = useState<{ suggest?: string[]; level?: string } | null>(null);
   const file = (threadId: string, filed: boolean) => fileMany([threadId], filed);
-  // Dropped on All in the sidebar: back to triage (in Gmail's inbox, not filed),
-  // out of its status if it's in one.
-  const toTriage = async (threadId: string) => {
-    const e = emails[threadId];
-    if (!e) return;
-    acted.current = Date.now();
-    if (lanes.some((l) => l.threadIds.includes(threadId))) return place(threadId, UNSORTED);
-    setRecentIds((prev) => (prev.includes(threadId) ? prev : [threadId, ...prev]));
-    setUnsorted((prev) => (prev.includes(threadId) ? prev : byDate([...prev, threadId])));
-    if (e.hidden) file(threadId, false); // unfiling puts it back in the inbox
-    else await backToInbox(threadId);
-  };
   const fileMany = (ids: string[], filed = true) => {
     const known = ids.filter((id) => emails[id]);
     if (!filed) return void known.forEach((id) => void fileNow(id, false));
@@ -1598,6 +1592,35 @@ export function LabelBoard({
     setCardLabels(cardId, after);
     boardChanged();
     return undefined;
+  };
+
+  // Dropped on Delete in the sidebar, with Undo: mail goes to Gmail's Trash; a
+  // ticket with no email is deleted once the Undo has gone (until then it's only
+  // out of sight, so Undo has nothing to put back but the board).
+  const dropDelete = async (id: string) => {
+    const e = emailsRef.current[id] ?? emails[id];
+    if (!e) return;
+    if (!e.local) return void (await trash(id));
+    acted.current = Date.now();
+    if (selected === id) setSelected(null);
+    const before = { lanes, unsorted };
+    markGone(id, true);
+    apply({ lanes: lanes.map((l) => ({ ...l, threadIds: l.threadIds.filter((x) => x !== id) })), unsorted: unsorted.filter((x) => x !== id) });
+    const timer = setTimeout(() => {
+      void save(() => deleteTicket(id), () => {
+        markGone(id, false);
+        apply(before);
+      });
+    }, UNDO_MS);
+    setUndo({
+      text: `Deleted “${e.title}”.`,
+      run: () => {
+        clearTimeout(timer);
+        setUndo(null);
+        markGone(id, false);
+        apply(before);
+      },
+    });
   };
 
   // Dropped on a label in the sidebar: labelled and filed, with Undo.
