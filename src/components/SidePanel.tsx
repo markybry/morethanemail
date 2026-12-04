@@ -18,8 +18,8 @@ import { FoldHeader } from "./PanelToggle";
 import { Loading, Spinner } from "./Loading";
 
 // Beside every view (a column of its own on phones), seen through the open
-// label: overdue tasks, today's calendar, tasks, opened today, new replies, sent
-// mail waiting for a reply, then WhatsApp chats. Each part folds, and stays
+// label: overdue tasks, today's calendar, tasks, new replies, sent mail waiting
+// for a reply, then opened today and WhatsApp chats. Each part folds, and stays
 // folded; one with nothing in it doesn't show.
 export function SidePanel({
   onBoard,
@@ -86,7 +86,7 @@ export function SidePanel({
 
   return (
     <div className="divide-y divide-dashed divide-line-strong">
-      {/* What needs you now: overdue, today's calendar, tasks, opened today, new replies, waiting, then WhatsApp chats (the least pressing). */}
+      {/* What needs you now: overdue, today's calendar, tasks, new replies, waiting, then opened today and WhatsApp chats (alike, and the least pressing). */}
       <div className="flex items-center gap-2 px-3 pt-3 pb-2">
         <h2 className="font-display text-xl leading-tight font-bold text-ink">Today</h2>
         {loading && <Spinner label="Catching up" />}
@@ -113,6 +113,12 @@ export function SidePanel({
       <Section id="tasks" keep title="Tasks" count={notLate.length}>
         <TaskList rows={notLate} labelName={labelName} onCreate={onCreateTask} onDone={doneTask} onOpen={onOpen} />
       </Section>
+      <Section id="replies" title="New replies" count={replies.length}>
+        <CardRows rows={replies.map(({ card, status }) => ({ card, right: status }))} onOpen={onOpen} empty="No new replies on these cards." />
+      </Section>
+      <Section id="waiting" title="Waiting for a reply" count={waiting} hint="Emails you sent that nobody has answered yet">
+        <WaitingForReplies compact className="" keep={(w) => inLensIds(w.labelIds)} onOpen={onOpen} onCount={setWaiting} />
+      </Section>
       <Section id="opened" title="Opened today" count={openedToday.length} hint="Tickets you've opened today, under this label">
         <ul className="space-y-1.5">
           {openedToday.map((r) => (
@@ -126,12 +132,6 @@ export function SidePanel({
             />
           ))}
         </ul>
-      </Section>
-      <Section id="replies" title="New replies" count={replies.length}>
-        <CardRows rows={replies.map(({ card, status }) => ({ card, right: status }))} onOpen={onOpen} empty="No new replies on these cards." />
-      </Section>
-      <Section id="waiting" title="Waiting for a reply" count={waiting} hint="Emails you sent that nobody has answered yet">
-        <WaitingForReplies compact className="" keep={(w) => inLensIds(w.labelIds)} onOpen={onOpen} onCount={setWaiting} />
       </Section>
       {chats}
     </div>
