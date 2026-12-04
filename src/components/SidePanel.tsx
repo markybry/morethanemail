@@ -16,8 +16,7 @@ import { FoldHeader } from "./PanelToggle";
 import { Loading, Spinner } from "./Loading";
 
 // Beside every view (a column of its own on phones), seen through the open
-// label: triage first (on the lanes, where most of the reading happens), then
-// WhatsApp chats, tasks and new replies. Each part folds, and stays folded; one
+// label: tasks, opened today, new replies, then WhatsApp chats. Each part folds, and stays folded; one
 // with nothing in it doesn't show. (Sent mail awaiting an answer, and cards
 // waiting too long, move to Waiting and Blocked by themselves.)
 export function SidePanel({
@@ -78,12 +77,21 @@ export function SidePanel({
 
   return (
     <div className="divide-y divide-dashed divide-line-strong">
-      {/* What needs you now: opened today, new replies, tasks, then WhatsApp chats (the least pressing). */}
+      {/* What needs you now: tasks, opened today, new replies, then WhatsApp chats (the least pressing). */}
       <div className="flex items-center gap-2 px-3 pt-3 pb-2">
         <h2 className="font-display text-xl leading-tight font-bold text-ink">Today</h2>
         {loading && <Spinner label="Catching up" />}
       </div>
       {loading && opened === null && <Loading text="Loading today" />}
+      <Section id="tasks" keep title="Tasks" count={tasks.rows.length} alert={late ? `${late} overdue` : undefined}>
+        <TaskList
+          rows={tasks.rows}
+          labelName={labelName}
+          onCreate={onCreateTask}
+          onDone={(cardId, taskId) => (live[cardId] ? toggleTask(cardId, taskId, true) : tasks.finish(cardId, taskId))}
+          onOpen={onOpen}
+        />
+      </Section>
       <Section id="opened" title="Opened today" count={openedToday.length} hint="Tickets you've opened today, under this label">
         <ul className="space-y-1.5">
           {openedToday.map((r) => (
@@ -100,15 +108,6 @@ export function SidePanel({
       </Section>
       <Section id="replies" title="New replies" count={replies.length}>
         <CardRows rows={replies.map(({ card, status }) => ({ card, right: status }))} onOpen={onOpen} empty="No new replies on these cards." />
-      </Section>
-      <Section id="tasks" keep title="Tasks" count={tasks.rows.length} alert={late ? `${late} overdue` : undefined}>
-        <TaskList
-          rows={tasks.rows}
-          labelName={labelName}
-          onCreate={onCreateTask}
-          onDone={(cardId, taskId) => (live[cardId] ? toggleTask(cardId, taskId, true) : tasks.finish(cardId, taskId))}
-          onOpen={onOpen}
-        />
       </Section>
       {chats}
     </div>

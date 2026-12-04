@@ -273,8 +273,9 @@ const time = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "2-di
 
 // In the side panel, after triage: the chats with messages to sort, newest
 // first. Sorted ones are out of the way behind "N sorted", to open one again.
-// Folded, it's just its header.
-export function ChatList({ chats, onOpen, onImport }: { chats: ChatDTO[]; onOpen: (chat: ChatDTO) => void; onImport: () => void }) {
+// Folded, it's just its header. Nothing imported yet: it doesn't show (importing
+// is in Settings).
+export function ChatList({ chats, onOpen }: { chats: ChatDTO[]; onOpen: (chat: ChatDTO) => void }) {
   const [open, toggle] = useStoredFlag("mte.side.chats", true);
   const [showSorted, setShowSorted] = useState(false);
   const toSort = chats.reduce((n, c) => n + c.toSort, 0);
@@ -282,19 +283,14 @@ export function ChatList({ chats, onOpen, onImport }: { chats: ChatDTO[]; onOpen
   const pending = chats.filter((c) => c.toSort > 0).sort(newest);
   const sorted = chats.filter((c) => c.toSort === 0).sort(newest);
   const shown = showSorted ? [...pending, ...sorted] : pending;
+  if (chats.length === 0) return null;
   return (
     <section aria-label="WhatsApp chats" className={`px-3 ${open ? "py-2.5" : "py-1.5"}`}>
-      <div className="flex items-center gap-2">
-        <FoldHeader title="WhatsApp" open={open} onToggle={toggle} hint="Chats imported from WhatsApp: split their messages out onto cards">
-          <span className="text-xs font-semibold text-muted">{toSort ? `${toSort} to sort` : ""}</span>
-        </FoldHeader>
-        <button onClick={onImport} className="btn btn-add ml-auto" title="Paste messages copied in WhatsApp, or load an exported chat">
-          + Import
-        </button>
-      </div>
+      <FoldHeader title="WhatsApp" open={open} onToggle={toggle} hint="Chats imported from WhatsApp (in Settings): split their messages out onto cards">
+        <span className="text-xs font-semibold text-muted">{toSort ? `${toSort} to sort` : ""}</span>
+      </FoldHeader>
       {open && (
         <ul className="mt-2 space-y-1.5">
-          {chats.length === 0 && <li className="text-sm text-muted">Import a chat to sort its messages onto cards, like email.</li>}
           {shown.map((c) => (
             <li key={c.id} className="list-row">
               <button onClick={() => onOpen(c)} className="flex w-full items-baseline gap-2 px-3 py-2 text-left">

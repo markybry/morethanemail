@@ -1,7 +1,7 @@
 import { requireUser } from "@/lib/session";
 import { CloseSettings, SettingsForm } from "@/components/SettingsForm";
 
-// Settings: appearance, ignored senders, pinned labels and the account.
+// Settings: appearance, senders, pinned labels, WhatsApp import and the account.
 export default async function SettingsPage() {
   const user = await requireUser();
   return (

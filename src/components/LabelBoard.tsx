@@ -272,7 +272,7 @@ export function LabelBoard({
   // ----- instant messages (WhatsApp chats): a source like the inbox -----
   const [chats, setChats] = useState<ChatDTO[]>([]);
   const [openChatId, setOpenChatId] = useState<string | null>(null);
-  const [importFor, setImportFor] = useState<string | null>(null); // "" for a new chat, else that chat's name
+  const [importFor, setImportFor] = useState<string | null>(null); // importing more into this chat (new chats come in from Settings)
   const [chatNote, setChatNote] = useState("");
   const reloadChats = useCallback(() => void fetchChats().then(setChats, () => {}), []);
   useEffect(reloadChats, [reloadChats]);
@@ -1709,7 +1709,6 @@ export function LabelBoard({
             setChatNote("");
             setOpenChatId(c.id);
           }}
-          onImport={() => setImportFor("")}
         />
       }
     />

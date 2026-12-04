@@ -3,7 +3,9 @@
 import { useEffect, useState } from "react";
 import { startNavigation } from "./NavProgress";
 import { useRouter } from "next/navigation";
-import { forgetSender, unallowSender, unignoreSender } from "@/app/actions";
+import { fetchChats, forgetSender, unallowSender, unignoreSender } from "@/app/actions";
+import type { ChatDTO } from "@/lib/types";
+import { ChatImport } from "./ChatImport";
 import { THEME_IDS, THEMES, type ThemeId } from "@/lib/themes";
 import { useMail } from "./MailContext";
 import { useTheme } from "./ThemeContext";
@@ -23,6 +25,7 @@ export function SettingsForm({ user, ignoredSenders, allowedSenders, knownSender
       <Known initial={knownSenders} />
       <Ignored initial={ignoredSenders} />
       <Pinned />
+      <WhatsApp />
       <Card title="Account">
         <p className="text-sm text-walnut">{user.name}</p>
         <p className="text-sm text-muted">{user.isDemo ? "Demo mode · sample emails" : user.email}</p>
@@ -214,6 +217,41 @@ function Pinned() {
           Pin
         </button>
       </div>
+    </Card>
+  );
+}
+
+// Bring WhatsApp messages in, as chats to sort onto cards in Today.
+function WhatsApp() {
+  const [chats, setChats] = useState<ChatDTO[] | null>(null);
+  const [importing, setImporting] = useState(false);
+  const [note, setNote] = useState("");
+  const reload = () => void fetchChats().then(setChats, () => {});
+  useEffect(reload, []);
+  return (
+    <Card title="WhatsApp" hint="Paste messages copied in WhatsApp, or load an exported chat. Its messages wait under WhatsApp in Today, to sort onto cards. Importing the same chat again only adds new messages.">
+      <div className="flex flex-wrap items-center gap-2">
+        <button onClick={() => setImporting(true)} className="btn btn-add">
+          + Import messages
+        </button>
+        {chats && (
+          <span className="text-xs text-muted">
+            {chats.length === 0 ? "No chats yet." : `${chats.length} chat${chats.length === 1 ? "" : "s"}: ${chats.map((c) => c.name).join(", ")}`}
+          </span>
+        )}
+      </div>
+      {note && <p className="mt-2 rounded-lg bg-info-bg px-2 py-1.5 text-xs text-info-ink">{note}</p>}
+      {importing && (
+        <ChatImport
+          chats={chats ?? []}
+          onClose={() => setImporting(false)}
+          onDone={(chatId, msg) => {
+            setImporting(false);
+            setNote(`Imported: ${msg} Sort them under WhatsApp in Today.`);
+            reload();
+          }}
+        />
+      )}
     </Card>
   );
 }
