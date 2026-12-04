@@ -2320,13 +2320,13 @@ function Lane({
         )}
         {rows ? (
           // Empty ones go last, so showing them doesn't push the cards down. On All,
-          // the first list's unlabelled cards are Incoming, at the top: still to sort.
-          // Given a label, a card moves into that label's row: something to do.
+          // the first list's unlabelled cards are Triage, at the top: still to sort.
+          // Given a label, a card moves into that label's row: work to start.
           [...rows]
-            .map((r) => (isFirst && r.key === GENERAL && !r.path ? { ...r, name: "Incoming" } : r))
+            .map((r) => (isFirst && r.key === GENERAL && !r.path ? { ...r, name: "Triage" } : r))
             .sort(
               (a, b) =>
-                Number(b.name === "Incoming" && !b.path) - Number(a.name === "Incoming" && !a.path) ||
+                Number(b.name === "Triage" && !b.path) - Number(a.name === "Triage" && !a.path) ||
                 Number(!lane.threadIds.some((t) => rowOf(emails[t]) === a.key)) - Number(!lane.threadIds.some((t) => rowOf(emails[t]) === b.key)),
             )
             .map((r) => {
