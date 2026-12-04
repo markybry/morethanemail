@@ -1315,14 +1315,12 @@ html[data-theme="studio"] .lane {
 html[data-theme="studio"] .card-tactile,
 html[data-theme="studio"] .list-row {
   border: 1px solid var(--color-card-line);
-  box-shadow:
-    0 1px 2px rgb(22 22 29 / 0.04),
-    0 1px 1px rgb(22 22 29 / 0.02);
+  box-shadow: var(--elev-2);
 }
 html[data-theme="studio"] .card-tactile:hover,
 html[data-theme="studio"] .list-row:hover {
   border-color: #cfcfe8;
-  box-shadow: 0 6px 16px -6px rgb(91 91 214 / 0.22);
+  box-shadow: var(--elev-3);
 }
 html[data-theme="studio"] .btn-press,
 html[data-theme="studio"] .btn-press:active {
@@ -1580,7 +1578,7 @@ html[data-motion="off"] *::after {
     border-radius: 0.75rem;
     box-shadow:
       0 1px 0 var(--color-card-edge),
-      0 3px 8px -5px rgb(var(--shadow-tint) / calc(0.26 * var(--shadow-k)));
+      var(--elev-2);
     transition:
       transform 0.15s,
       box-shadow 0.15s;
@@ -1589,7 +1587,7 @@ html[data-motion="off"] *::after {
     transform: translateY(-1px);
     box-shadow:
       0 2px 0 var(--color-card-edge),
-      0 8px 16px -8px rgb(var(--shadow-tint) / calc(0.34 * var(--shadow-k)));
+      var(--elev-3);
   }
 
   /* Inside a cream section or dialog, rows and boxes take the row tint; one
@@ -1617,7 +1615,9 @@ html[data-motion="off"] *::after {
     border: 1px solid var(--color-line-strong);
     border-radius: var(--radius-lg);
     background: var(--color-oat);
-    box-shadow: 0 1px 0 var(--color-line-strong);
+    box-shadow:
+      0 1px 0 var(--color-line-strong),
+      var(--elev-1);
     color: var(--color-bark);
     font-size: 0.75rem;
     font-weight: 600;
@@ -1628,11 +1628,16 @@ html[data-motion="off"] *::after {
     transition:
       border-color 0.15s,
       color 0.15s,
-      opacity 0.15s;
+      opacity 0.15s,
+      box-shadow 0.15s,
+      transform 0.15s;
   }
   .btn:hover {
     border-color: var(--color-terracotta);
     color: var(--color-terracotta);
+    box-shadow:
+      0 1px 0 var(--color-line-strong),
+      var(--elev-2);
   }
   .btn:active {
     transform: translateY(1px);
@@ -1682,7 +1687,10 @@ html[data-motion="off"] *::after {
   .btn-side {
     border-color: color-mix(in srgb, var(--color-side-strong) 30%, transparent);
     background: color-mix(in srgb, var(--color-side-strong) 10%, transparent);
-    box-shadow: none;
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.08),
+      0 1px 0 rgb(0 0 0 / 0.3),
+      0 3px 6px -2px rgb(0 0 0 / 0.45);
     color: var(--color-side-strong);
   }
   .btn-side:hover {

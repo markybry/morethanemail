@@ -219,7 +219,7 @@ export function MailNav() {
             }}
             placeholder="Find a label"
             aria-label="Find a label"
-            className="w-full rounded-xl bg-black/15 px-3 py-1 text-sm text-side-strong outline-none ring-1 ring-side-strong/15 placeholder:text-side-muted/70 focus:ring-side-accent/50"
+            className="w-full rounded-xl bg-black/20 px-3 py-1 text-sm text-side-strong shadow-[inset_0_2px_4px_rgb(0_0_0/0.3)] outline-none ring-1 ring-side-strong/15 placeholder:text-side-muted/70 focus:ring-side-accent/50"
           />
         </div>
       )}
@@ -280,7 +280,7 @@ export function MailNav() {
         ) : (
           <button
             onClick={() => setCreating(true)}
-            className="mx-2 mt-2 w-[calc(100%-1rem)] truncate rounded-xl border-2 border-dashed border-side-strong/25 px-3 py-1 text-left text-sm font-semibold text-side-muted transition hover:border-side-accent/60 hover:bg-white/5 hover:text-side-accent"
+            className="btn btn-side mx-2 mt-2 w-[calc(100%-1rem)] justify-start truncate rounded-xl px-3 py-1 text-sm"
           >
             + New label{shown ? ` in ${lastOf(shown)}` : ""}
           </button>
