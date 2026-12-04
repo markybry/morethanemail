@@ -489,7 +489,11 @@ function NavRow({
   const className = `group mx-2 flex w-[calc(100%-1rem)] items-center gap-1.5 rounded-xl py-1 pr-3 pl-3 text-left text-sm transition hover:translate-x-0.5 hover:bg-white/10 ${
     active || over ? "text-side-strong" : ""
   } ${over ? "bg-side-accent/25 ring-2 ring-side-accent" : ""}`;
-  const style = active && activeColor ? { background: `${activeColor}33`, boxShadow: `inset 3px 0 0 ${activeColor}` } : undefined;
+  // The open label is raised off the felt: its colour, a lit top edge and a shadow under it.
+  const style =
+    active && activeColor
+      ? { background: `${activeColor}33`, boxShadow: `inset 3px 0 0 ${activeColor}, inset 0 1px 0 rgb(255 255 255 / 0.1), 0 3px 8px -3px rgb(0 0 0 / 0.45)` }
+      : undefined;
   return href ? (
     <Link href={href} onClick={onClick} className={className} style={style} data-file-drop={drop} title={dropHint} {...dnd}>
       {children}

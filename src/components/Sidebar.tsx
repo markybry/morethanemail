@@ -24,7 +24,7 @@ export function Sidebar({ user, mobileOpen, onClose }: Props) {
       {mobileOpen && <div className="animate-fade-in fixed inset-0 z-40 bg-shadow/40 md:hidden" onClick={onClose} />}
       <nav
         data-sidebar
-        className={`felt flex shrink-0 flex-col text-side-text transition-transform duration-300 max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:z-50 max-md:w-[82vw] max-md:max-w-xs max-md:shadow-2xl md:relative md:w-[var(--w)] ${open ? "" : "md:hidden"} ${
+        className={`felt flex shrink-0 flex-col text-side-text transition-transform duration-300 max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:z-50 max-md:w-[82vw] max-md:max-w-xs max-md:shadow-2xl md:relative md:z-20 md:shadow-(--elev-dock-right) md:w-[var(--w)] ${open ? "" : "md:hidden"} ${
           mobileOpen ? "max-md:translate-x-0" : "max-md:-translate-x-full"
         }`}
         style={widthVar(w.width)}

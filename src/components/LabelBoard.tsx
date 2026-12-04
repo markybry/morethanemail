@@ -1974,7 +1974,7 @@ export function LabelBoard({
         <aside
           data-side-panel
           aria-label="Triage, tasks and summary"
-          className="paper relative flex min-h-0 shrink-0 flex-col border-l border-line-strong shadow-(--elev-dock) max-md:hidden md:w-[var(--w)] md:max-w-[50%]"
+          className="paper relative z-10 flex min-h-0 shrink-0 flex-col border-l border-line-strong shadow-(--elev-dock) max-md:hidden md:w-[var(--w)] md:max-w-[50%]"
           style={widthVar(sideWidth.width)}
         >
           <ResizeHandle edge="left" width={sideWidth.width} onResize={sideWidth.setWidth} onDone={sideWidth.save} onReset={sideWidth.reset} label="Resize side panel" />
