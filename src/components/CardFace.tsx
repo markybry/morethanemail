@@ -235,12 +235,12 @@ export function CardFace({
             ))}
           </select>
           {(
-            <button onClick={() => board.label(email.threadId)} className="btn px-2.5 text-sm" title="Add a label" aria-label="Add a label">
+            <button onClick={() => board.label(email.threadId)} className="btn px-2.5 text-sm" title="Add a label (L, or point at the card and press L)" aria-label="Add a label">
               🏷️
             </button>
           )}
           {!email.hidden && !board.statusOf(email.threadId) && !email.local && (
-            <button onClick={() => board.remove(email.threadId)} className="btn btn-danger px-2.5 text-sm" title="Delete (move to Gmail's Trash)" aria-label="Delete">
+            <button onClick={() => board.remove(email.threadId)} className="btn btn-danger px-2.5 text-sm" title="Delete: move to Gmail's Trash (#)" aria-label="Delete">
               ❌
             </button>
           )}

@@ -1629,29 +1629,34 @@ export function LabelBoard({
     const onKey = (ev: KeyboardEvent) => {
       if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
       if ((ev.target as HTMLElement | null)?.closest?.("input, textarea, select, [contenteditable='true']")) return;
-      // L: label the open card; with none open, find a label in the sidebar.
-      if (!selected) {
+      if (labelAsk || fileAsk) return;
+      // The card the keys act on: the open one, or else the one under the pointer (as in Trello).
+      const hovered = document.querySelector<HTMLElement>("[data-card]:hover")?.dataset.card ?? null;
+      const target = selected ?? (hovered && emails[hovered] ? hovered : null);
+      const key = ev.key.toLowerCase();
+      // L: label it; with no card open or pointed at, find a label in the sidebar.
+      if (!target) {
         const find = document.querySelector<HTMLInputElement>('input[aria-label="Find a label"]');
-        if (ev.key.toLowerCase() === "l" && find && !labelAsk && !fileAsk) {
+        if (key === "l" && find) {
           ev.preventDefault();
           find.focus();
         }
         return;
       }
-      const fromFirst = !lanes.some((l) => l.threadIds.includes(selected));
-      if (ev.key.toLowerCase() === "l" && !labelAsk && !fileAsk) {
+      const fromFirst = !lanes.some((l) => l.threadIds.includes(target));
+      if (key === "l") {
         ev.preventDefault();
-        setLabelAsk([selected]);
-      } else if (ev.key === "#" && !emails[selected]?.local) {
+        setLabelAsk([target]);
+      } else if (ev.key === "#" && !emails[target]?.local) {
         ev.preventDefault();
-        void trash(selected);
-      } else if ((ev.key === "f" || ev.key === "h") && !emails[selected]?.hidden) {
+        void trash(target);
+      } else if ((key === "f" || key === "h") && !emails[target]?.hidden) {
         ev.preventDefault();
-        void file(selected, true);
+        void file(target, true);
       } else if (/^[1-9]$/.test(ev.key) && shownLanes[Number(ev.key) - 1]) {
         ev.preventDefault();
-        if (fromFirst) openNext(selected);
-        void place(selected, shownLanes[Number(ev.key) - 1].id);
+        if (fromFirst && target === selected) openNext(target);
+        void place(target, shownLanes[Number(ev.key) - 1].id);
       }
     };
     window.addEventListener("keydown", onKey);
