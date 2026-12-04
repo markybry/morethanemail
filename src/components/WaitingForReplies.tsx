@@ -170,8 +170,8 @@ export function WaitingForReplies({
                       onClick={() => void run(`file:${w.messageId}`, w, onFile)}
                       disabled={!!busy}
                       className="btn btn-file px-1.5"
-                      title="Dealt with: file it under a label (asks first if it has none) and stop waiting on it. Gmail is left alone."
-                      aria-label="File"
+                      title="Dealt with: put it away under its label (asks first if it has none) and stop waiting on it. Gmail is left alone."
+                      aria-label="Put away"
                     >
                       👍
                     </button>

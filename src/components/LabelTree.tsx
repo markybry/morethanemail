@@ -523,7 +523,7 @@ function InboxDrop() {
       >
         <span className="glyph">↩</span> Inbox
       </div>
-      <p className="mt-1 px-1 text-center text-[0.6875rem] text-side-muted">or drop on a label to file it there</p>
+      <p className="mt-1 px-1 text-center text-[0.6875rem] text-side-muted">or drop on a label to put it away there</p>
     </div>
   );
 }

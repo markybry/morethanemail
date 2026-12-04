@@ -238,7 +238,7 @@ function AllMail({
         </select>
       </form>
       {error && <p className="p-3 text-sm text-red-600">{error}</p>}
-      <List loading={!items && !error} empty={searched ? "Nothing found." : "Nothing filed here yet."}>
+      <List loading={!items && !error} empty={searched ? "Nothing found." : "Nothing here yet."}>
         {[...pinned.filter((e) => !searched || matchesText(e, searched)), ...(items ?? []).filter((e) => !pinned.some((p) => p.threadId === e.threadId))]
           .map((item) => emails[item.threadId] ?? item) // live state, so edits in the open card show here
           .sort(SORTS[sort].compare)
@@ -250,7 +250,7 @@ function AllMail({
                 i={i}
                 card={e}
                 hideLabelId={hideLabelId}
-                tag={statusOf(e.threadId) ?? (e.done ? (e.doneLaneId && doneStatus.get(e.doneLaneId)) || "Done" : e.hidden ? "Filed" : undefined)}
+                tag={statusOf(e.threadId) ?? (e.done ? (e.doneLaneId && doneStatus.get(e.doneLaneId)) || "Done" : e.hidden ? "Put away" : undefined)}
                 plain={isPlainEmail(e)}
                 when={e.date}
                 onOpen={onOpen}

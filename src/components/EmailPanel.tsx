@@ -67,8 +67,8 @@ export function EmailPanel(p: Props) {
   const emailCount = threads.length;
   const newest = threads[0];
   const fileButton = p.onFile && (
-    <button onClick={p.onFile} className="btn btn-file" title="Off the board and kept in Inbox, without being done. A new message brings it back to triage.">
-      File
+    <button onClick={p.onFile} className="btn btn-file" title="Off the board and kept under its label (found in the Inbox tab), without being done.">
+      Put away
     </button>
   );
   return (
