@@ -165,7 +165,7 @@ export function TaskList({
 // A task under the title of the card it belongs to (unless the card is just that task).
 function TaskLine({ row, i, onDone, onOpen }: { row: TaskRow; i: number; onDone: () => void; onOpen: (threadId: string) => void }) {
   const { task, card, status } = row;
-  const where = status ?? (card.hidden ? "Put away" : "");
+  const where = status ?? (card.hidden ? "Off board" : "");
   return (
     <li className="list-row animate-rise flex items-center gap-2.5 px-3 py-2" style={{ animationDelay: `${Math.min(i, 12) * 30}ms` }}>
       <input type="checkbox" checked={false} onChange={onDone} className="h-4 w-4 shrink-0 accent-moss" aria-label={`Done: ${task.title}`} />

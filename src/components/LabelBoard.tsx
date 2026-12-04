@@ -1526,7 +1526,7 @@ export function LabelBoard({
     );
     if (ok && home)
       setUndo({
-        text: `Put away “${e.title}”: off the board, kept in the Inbox tab.`,
+        text: `Removed “${e.title}” from the board: kept in the Inbox tab.`,
         run: async () => {
           setUndo(null);
           if (await fileNow(threadId, false)) await putBackSaved(threadId, home);
@@ -1597,7 +1597,7 @@ export function LabelBoard({
     acted.current = Date.now();
     const home = takeOff(id); // from the board, if it's on it
     hide(true); // gone straight away
-    const err = await fileUnder([id], { id: labelId }).catch(() => "Couldn't put that away. Check your connection and try again.");
+    const err = await fileUnder([id], { id: labelId }).catch(() => "Couldn't remove that from the board. Check your connection and try again.");
     if (err) {
       hide(false);
       if (home) putBack(id, home);
@@ -1606,7 +1606,7 @@ export function LabelBoard({
     noteLabelUsed(labelId);
     boardChanged();
     setUndo({
-      text: `Put away “${e.title}” under ${(labelNames.get(labelId) ?? "the label").split("/").join(" › ")}.`,
+      text: `Removed “${e.title}” from the board, under ${(labelNames.get(labelId) ?? "the label").split("/").join(" › ")}.`,
       run: async () => {
         setUndo(null);
         let labelIds: string[] | undefined;

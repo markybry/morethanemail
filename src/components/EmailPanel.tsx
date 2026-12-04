@@ -68,7 +68,7 @@ export function EmailPanel(p: Props) {
   const newest = threads[0];
   const fileButton = p.onFile && (
     <button onClick={p.onFile} className="btn btn-file" title="Off the board and kept under its label (found in the Inbox tab), without being done.">
-      Put away
+      Remove from board
     </button>
   );
   return (

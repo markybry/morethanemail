@@ -242,7 +242,7 @@ export function CardFace({
             </button>
           )}
           {board.canFile(email.threadId) && (
-            <button onClick={() => board.file(email.threadId)} className="btn btn-file px-2.5 text-sm" title="Put away: off the board, kept under its label" aria-label="Put away">
+            <button onClick={() => board.file(email.threadId)} className="btn btn-file px-2.5 text-sm" title="Remove from board (kept under its label, in the Inbox tab)" aria-label="Remove from board">
               👍
             </button>
           )}
