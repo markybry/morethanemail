@@ -253,6 +253,30 @@ export function LabelBoard({
   );
   const columns = useMemo(() => columnMap(lanes), [lanes]);
   const columnOf = (id: string | undefined) => (id && id !== UNSORTED ? (columns.get(id) ?? id) : id);
+  // What this label's board (or one above it) changes about All's lists: a badge
+  // by the title, since using a template on All leaves these alone.
+  const customisedHere = useMemo(() => {
+    const exists = new Set(lanes.map((l) => l.id));
+    const nameOf = (id: string) => lanes.find((l) => l.id === id)?.name ?? "";
+    const changes = (labelId: string) => {
+      const c = custom[labelId];
+      const out: string[] = [];
+      for (const [id, to] of Object.entries(c?.names ?? {})) if (exists.has(id) && nameOf(id) !== to) out.push(`${nameOf(id)} renamed ${to}`);
+      const hidden = Object.entries(c?.hidden ?? {}).filter(([id, h]) => h && exists.has(id));
+      if (hidden.length) out.push(`hides ${hidden.map(([id]) => nameOf(id)).join(", ")}`);
+      if (c?.order.some((id) => exists.has(id))) out.push("own order");
+      const own = lanes.filter((l) => l.labelId === labelId && l.parentId);
+      if (own.length) out.push(`own sections: ${own.map((l) => l.name).join(", ")}`);
+      return out;
+    };
+    const chain = workspace.chain.map((c) => c.labelId);
+    for (let i = chain.length - 1; i >= 0; i--) {
+      const list = changes(chain[i]);
+      if (list.length) return { from: i === chain.length - 1 ? null : workspace.chain[i].name.split("/").pop()!, changes: list };
+    }
+    return null;
+  }, [lanes, custom, workspace.chain]);
+
   // Statuses sitting in a column are its sections (Waiting › Needs assessment).
   const sections = useMemo(() => sectionMap(lanes, board, columns), [lanes, board, columns]);
   const sectionOf = (id: string | undefined) => (id && id !== UNSORTED ? (sections.get(id) ?? id) : id);
@@ -1763,7 +1787,11 @@ export function LabelBoard({
         {/* The view switch, and in the middle where you are: All, or the label's path. */}
         <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3 px-4 pt-3 max-md:hidden">
           <ViewSwitch view={view} onView={changeView} />
-          <BoardTitle path={lens ? (labelNames.get(lens.labelId) ?? lens.name) : null} color={lens ? colorOf(lens.labelId) : undefined} />
+          <BoardTitle
+            path={lens ? (labelNames.get(lens.labelId) ?? lens.name) : null}
+            color={lens ? colorOf(lens.labelId) : undefined}
+            customised={customisedHere}
+          />
           <span />
         </div>
         {/* Kept (out of sight) while a row dragged from it is carried over to the lanes. */}
@@ -2417,7 +2445,7 @@ type CellProps = {
 // One row (sub-label) within a status. Dropping a card here gives it that sub-label.
 // Where you are, in the middle above the board: "All", or a label's path with
 // the parents quiet and the label itself strong, in its colour.
-function BoardTitle({ path, color }: { path: string | null; color?: string }) {
+function BoardTitle({ path, color, customised }: { path: string | null; color?: string; customised: { from: string | null; changes: string[] } | null }) {
   const parts = path ? path.split("/") : ["All"];
   const last = parts.pop()!;
   return (
@@ -2425,6 +2453,15 @@ function BoardTitle({ path, color }: { path: string | null; color?: string }) {
       {path && <span className="h-3 w-3 shrink-0 rounded-full ring-2 ring-black/10" style={{ background: color }} aria-hidden />}
       {parts.length > 0 && <span className="truncate text-base font-semibold text-muted">{parts.join(" › ")} ›</span>}
       <span className="truncate font-bold">{last}</span>
+      {customised && (
+        <a
+          href="/settings"
+          className="shrink-0 rounded-full border border-dashed border-line-strong bg-warn-bg px-2 py-0.5 font-sans text-[0.6875rem] font-semibold text-warn-ink hover:border-terracotta"
+          title={`${customised.from ? `Follows ${customised.from}'s changes to the lists` : "This board changes the lists it gets from above"}: ${customised.changes.join("; ")}. Using a template on your board leaves these alone (see Settings).`}
+        >
+          {customised.from ? `Customised via ${customised.from}` : "Customised lists"}
+        </a>
+      )}
     </h1>
   );
 }
