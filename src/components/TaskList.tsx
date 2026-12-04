@@ -28,6 +28,7 @@ function useOffBoardCards(
   inLensIds: (labelIds: string[]) => boolean,
 ) {
   const [all, setAll] = useState<BoardEmail[]>(() => cached<BoardEmail[]>(OFF_KEY) ?? []);
+  const [loading, setLoading] = useState(true);
   useEffect(() => {
     let on = true;
     const t = setTimeout(() => {
@@ -36,7 +37,8 @@ function useOffBoardCards(
           remember(OFF_KEY, cards, true);
           if (on) setAll(cards);
         })
-        .catch(() => {});
+        .catch(() => {})
+        .finally(() => on && setLoading(false));
     }, SIDE_DELAY_MS);
     return () => {
       on = false;
@@ -57,7 +59,7 @@ function useOffBoardCards(
     done(true);
     void updateTask(taskId, { done: true }).catch(() => done(false));
   }, []);
-  return { cards, finish };
+  return { cards, finish, loading };
 }
 
 const byDue = (a: TaskRow, b: TaskRow) => (a.task.dueDate ?? "9999").localeCompare(b.task.dueDate ?? "9999");
@@ -78,7 +80,7 @@ export function useTaskRows(
       ].sort(byDue),
     [onBoard, off.cards],
   );
-  return { rows, finish: off.finish };
+  return { rows, finish: off.finish, loading: off.loading };
 }
 
 const isLate = (r: TaskRow) => !!r.task.dueDate && isOverdue(r.task.dueDate, r.task.dueTime);

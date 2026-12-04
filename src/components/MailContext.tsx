@@ -9,6 +9,7 @@ type MailContextValue = {
   me: string; // the signed-in user's address, to tell their own messages apart
   myName: string; // their name, to tell their own messages apart in a pasted chat
   labels: MailLabel[];
+  labelsLoading: boolean; // asking the server for the labels now
   labelNames: Map<string, string>;
   colorOfPath: (path: string) => string;
   colorOf: (labelId: string) => string | undefined;
@@ -36,6 +37,7 @@ const MailContext = createContext<MailContextValue | null>(null);
 // The user's Gmail labels, shared by the sidebar tree and the email cards' label chips.
 export function MailProvider({ me, myName = "", children }: { me: string; myName?: string; children: React.ReactNode }) {
   const [labels, setLabels] = useState<MailLabel[]>([]);
+  const [labelsLoading, setLabelsLoading] = useState(true);
 
   // Last time's labels show straight away (kept in this browser, per account);
   // the server's copy replaces them.
@@ -54,15 +56,21 @@ export function MailProvider({ me, myName = "", children }: { me: string; myName
     }
     // Only the latest answer counts: one asked before the label was made may come back after.
     const seq = ++loadSeq.current;
-    void fetchLabels(known.current, !!change?.fresh).then((r) => {
-      if (seq !== loadSeq.current) return;
-      if (!r.labels.length && r.error) return; // keep what's shown rather than blank it
-      known.current = r.labels.map((l) => l.id);
-      setLabels(r.labels);
-      try {
-        localStorage.setItem(labelsKey, JSON.stringify(r.labels));
-      } catch {}
-    });
+    setLabelsLoading(true);
+    void fetchLabels(known.current, !!change?.fresh)
+      .then((r) => {
+        if (seq !== loadSeq.current) return;
+        if (!r.labels.length && r.error) return; // keep what's shown rather than blank it
+        known.current = r.labels.map((l) => l.id);
+        setLabels(r.labels);
+        try {
+          localStorage.setItem(labelsKey, JSON.stringify(r.labels));
+        } catch {}
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (seq === loadSeq.current) setLabelsLoading(false);
+      });
   }, [labelsKey]);
 
   useEffect(() => {
@@ -152,7 +160,7 @@ export function MailProvider({ me, myName = "", children }: { me: string; myName
   );
 
   return (
-    <MailContext.Provider value={{ me, myName, labels, labelNames, colorOfPath, colorOf, reloadLabels, pinned, togglePin, setPins, openCount, reloadPins, boardChanged, changeTick, recentLabels, noteLabelUsed }}>
+    <MailContext.Provider value={{ me, myName, labels, labelsLoading, labelNames, colorOfPath, colorOf, reloadLabels, pinned, togglePin, setPins, openCount, reloadPins, boardChanged, changeTick, recentLabels, noteLabelUsed }}>
       {children}
     </MailContext.Provider>
   );

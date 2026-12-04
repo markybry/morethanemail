@@ -13,6 +13,7 @@ import { lateCount, SIDE_DELAY_MS, TaskList, useTaskRows, type OnBoard } from ".
 
 const OPENED_KEY = "recentlyOpened";
 import { FoldHeader } from "./PanelToggle";
+import { Loading, Spinner } from "./Loading";
 
 // Beside every view (a column of its own on phones), seen through the open
 // label: triage first (on the lanes, where most of the reading happens), then
@@ -49,22 +50,27 @@ export function SidePanel({
   // Tickets opened today, under the open label, newest first: fetched again each
   // time a card is closed (opening one is what puts it here).
   const [opened, setOpened] = useState<RecentOpen[] | null>(() => cached<RecentOpen[]>(OPENED_KEY) ?? null);
+  const [openedLoading, setOpenedLoading] = useState(true);
   useEffect(() => {
     if (openId) return;
     let on = true;
+    setOpenedLoading(true);
     const t = setTimeout(() => {
       void fetchRecentlyOpened()
         .then((list) => {
           remember(OPENED_KEY, list, true);
           if (on) setOpened(list);
         })
-        .catch(() => {});
+        .catch(() => {})
+        .finally(() => on && setOpenedLoading(false));
     }, SIDE_DELAY_MS);
     return () => {
       on = false;
       clearTimeout(t);
     };
   }, [openId]);
+  // Still asking the server: a spinner by the heading, and a line while there's nothing yet.
+  const loading = openedLoading || tasks.loading;
   const midnight = new Date();
   midnight.setHours(0, 0, 0, 0);
   const openedToday = (opened ?? []).filter((r) => new Date(r.at) >= midnight && !gone.has(r.threadId) && inLensIds(r.labelIds));
@@ -73,7 +79,11 @@ export function SidePanel({
   return (
     <div className="divide-y divide-dashed divide-line-strong">
       {/* What needs you now: opened today, new replies, tasks, then WhatsApp chats (the least pressing). */}
-      <h2 className="px-3 pt-3 pb-2 font-display text-xl leading-tight font-bold text-ink">Today</h2>
+      <div className="flex items-center gap-2 px-3 pt-3 pb-2">
+        <h2 className="font-display text-xl leading-tight font-bold text-ink">Today</h2>
+        {loading && <Spinner label="Catching up" />}
+      </div>
+      {loading && opened === null && <Loading text="Loading today" />}
       <Section id="opened" title="Opened today" count={openedToday.length} hint="Tickets you've opened today, under this label">
         <ul className="space-y-1.5">
           {openedToday.map((r) => (

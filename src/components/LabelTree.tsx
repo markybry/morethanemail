@@ -52,7 +52,7 @@ const LABEL_DRAG = "application/x-mte-label";
 // A label is a lens: opening it shows the workflow filtered to that label.
 export function MailNav() {
   const { theme } = useTheme();
-  const { labels, reloadLabels, pinned, togglePin, openCount, reloadPins, colorOf, recentLabels } = useMail();
+  const { labels, labelsLoading, reloadLabels, pinned, togglePin, openCount, reloadPins, colorOf, recentLabels } = useMail();
   // Labels applied lately (on this device), below the pinned ones.
   const recent = recentLabels.filter((id) => !pinned.includes(id)).slice(0, 5);
   const pathname = usePathname();
@@ -241,7 +241,15 @@ export function MailNav() {
       >
         <ThemeIcon icon={theme.icons.workspace} size={16} className="mx-0.5 shrink-0" />
         <span className="font-semibold text-side-strong">All</span>
+        {/* Asking Gmail for the labels (they may have changed): a spinner while it does. */}
+        {labelsLoading && labels.length > 0 && <SideSpinner className="ml-auto" label="Checking labels" />}
       </NavRow>
+      {labelsLoading && !labels.length && (
+        <p role="status" className="flex items-center gap-2 px-5 py-2 text-sm text-side-muted">
+          <SideSpinner label="Loading labels" />
+          Loading labels…
+        </p>
+      )}
       {q ? (
         <div key="filter" className="animate-fade-in">
           {matches.map((l) => (
@@ -539,7 +547,18 @@ function InboxDrop() {
 function LinkPending() {
   const { pending } = useLinkStatus();
   if (!pending) return null;
-  return <span aria-label="Loading" className="ml-1.5 h-3.5 w-3.5 shrink-0 animate-spin rounded-full border-2 border-side-strong/25 border-t-side-accent" />;
+  return <SideSpinner className="ml-1.5" />;
+}
+
+function SideSpinner({ className = "", label = "Loading" }: { className?: string; label?: string }) {
+  return (
+    <span
+      role="status"
+      aria-label={label}
+      title={label}
+      className={`inline-block h-3.5 w-3.5 shrink-0 animate-spin rounded-full border-2 border-side-strong/25 border-t-side-accent ${className}`}
+    />
+  );
 }
 
 // Pin a label to the top of the sidebar, or unpin it.

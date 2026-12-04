@@ -18,3 +18,15 @@ export function Loading({ text, className = "", big = false }: { text?: string; 
     </div>
   );
 }
+
+// A small turning ring, for a panel that's catching up while showing what it has.
+export function Spinner({ label = "Loading", className = "" }: { label?: string; className?: string }) {
+  return (
+    <span
+      role="status"
+      aria-label={label}
+      title={label}
+      className={`inline-block h-3.5 w-3.5 shrink-0 animate-spin rounded-full border-2 border-line-strong border-t-terracotta ${className}`}
+    />
+  );
+}
