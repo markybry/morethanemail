@@ -779,7 +779,6 @@ export function LabelBoard({
     [triageInbox, emails, lanes, allowed, isKnown],
   );
   const inboxMain = useMemo(() => shownInbox.filter((t) => !inTray(t)), [shownInbox, inTray]);
-  const inboxTray = useMemo(() => shownInbox.filter(inTray), [shownInbox, inTray]);
   // Learn senders from what the user does with mail: put it in a status, filed it
   // or gave it a label (here or in Gmail). The server leaves out their own address.
   useEffect(() => {
