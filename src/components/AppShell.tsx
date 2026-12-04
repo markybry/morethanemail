@@ -9,6 +9,7 @@ import { RefreshButton } from "./RefreshButton";
 import { Sidebar } from "./Sidebar";
 import { ThemeProvider } from "./ThemeContext";
 import { Logo } from "./Logo";
+import { NavProgress } from "./NavProgress";
 import { BoardToggles, LeftToggle } from "./PanelToggle";
 
 type User = { name: string; email: string; isDemo: boolean };
@@ -34,6 +35,9 @@ function Frame({ user, children }: { user: User; children: React.ReactNode }) {
   return (
     // One bar across the top (desktop), with both sidebars below it at the same height.
     <div className="flex h-full flex-col">
+      <Suspense>
+        <NavProgress />
+      </Suspense>
       <header className="felt flex shrink-0 items-center gap-2 px-3 py-2 text-side-strong md:hidden">
         <button onClick={() => setMenuOpen(true)} className="btn btn-icon btn-side px-2 py-1 text-xl" aria-label="Open menu">
           ☰

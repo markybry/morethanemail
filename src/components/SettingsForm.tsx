@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { startNavigation } from "./NavProgress";
 import { useRouter } from "next/navigation";
 import { forgetSender, unallowSender, unignoreSender } from "@/app/actions";
 import { THEME_IDS, THEMES, type ThemeId } from "@/lib/themes";
@@ -36,7 +37,12 @@ export function SettingsForm({ user, ignoredSenders, allowedSenders, knownSender
 // Back to where you were (or the Inbox if Settings was opened directly). Esc too.
 export function CloseSettings() {
   const router = useRouter();
-  const close = () => (window.history.length > 1 ? router.back() : router.push("/l/INBOX"));
+  // Moving to another page shows the loading bar at once.
+  const go = (href: string) => {
+    startNavigation();
+    router.push(href);
+  };
+  const close = () => (window.history.length > 1 ? (startNavigation(), router.back()) : go("/l/INBOX"));
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape" && !(e.target as HTMLElement | null)?.closest?.("input, textarea, select")) close();

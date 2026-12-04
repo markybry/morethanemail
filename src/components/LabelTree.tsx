@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import Link from "next/link";
+import { startNavigation } from "./NavProgress";
+import Link, { useLinkStatus } from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { createWorkspace, deleteLabel, moveLabel } from "@/app/actions";
 import type { MailLabel } from "@/lib/mail";
@@ -58,6 +59,11 @@ export function MailNav() {
   // Counts change as cards move; refresh them when moving between pages.
   useEffect(() => reloadPins(), [pathname, reloadPins]);
   const router = useRouter();
+  // Moving to another page shows the loading bar at once.
+  const go = (href: string) => {
+    startNavigation();
+    router.push(href);
+  };
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState("");
   // Drag a label onto another to put it inside, or onto All for the top. Gmail renames it.
@@ -79,7 +85,7 @@ export function MailNav() {
     if (res.error) return setCreateError(res.error);
     reloadLabels(undefined, { fresh: true, removed: res.deleted });
     reloadPins();
-    if (name && activePath && (activePath === name || activePath.startsWith(`${name}/`))) router.push(hrefFor("INBOX"));
+    if (name && activePath && (activePath === name || activePath.startsWith(`${name}/`))) go(hrefFor("INBOX"));
     router.refresh();
   };
   const [filter, setFilter] = useState("");
@@ -116,7 +122,7 @@ export function MailNav() {
     const res = await createWorkspace(shown ? `${shown}/${name}` : name);
     if (res.error || !res.label) return setCreateError(res.error ?? "Couldn't create the label.");
     reloadLabels(res.label);
-    router.push(hrefFor(res.label.id));
+    go(hrefFor(res.label.id));
   };
 
   // Back up a level, inside the open top-level label. A label dropped here moves up to that level.
@@ -215,7 +221,7 @@ export function MailNav() {
               if (e.key === "Escape") setFilter("");
               if (e.key === "Enter" && matches[0]) {
                 setFilter("");
-                router.push(hrefFor(matches[0].id));
+                go(hrefFor(matches[0].id));
               }
             }}
             placeholder="Find a label (L)"
@@ -498,6 +504,7 @@ function NavRow({
   return href ? (
     <Link href={href} onClick={onClick} className={className} style={style} data-file-drop={drop} title={dropHint} {...dnd}>
       {children}
+      <LinkPending />
     </Link>
   ) : (
     <button onClick={onClick} className={className} style={style} {...dnd}>
@@ -526,6 +533,13 @@ function InboxDrop() {
       <p className="mt-1 px-1 text-center text-[0.6875rem] text-side-muted">or drop on a label to remove it from the board, under that label</p>
     </div>
   );
+}
+
+// A small spinner on the label just clicked, until its board is there.
+function LinkPending() {
+  const { pending } = useLinkStatus();
+  if (!pending) return null;
+  return <span aria-label="Loading" className="ml-1.5 h-3.5 w-3.5 shrink-0 animate-spin rounded-full border-2 border-side-strong/25 border-t-side-accent" />;
 }
 
 // Pin a label to the top of the sidebar, or unpin it.

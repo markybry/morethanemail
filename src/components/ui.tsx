@@ -135,7 +135,7 @@ export function KebabMenu({
     <div ref={box} className="relative">
       <button
         onClick={() => setOpen((v) => !v)}
-        className={round ? "btn btn-add h-8 w-8 justify-center rounded-full! p-0" : "btn btn-icon justify-center"}
+        className={round ? "btn btn-add h-8 w-8 justify-center rounded-full! p-0" : "btn h-6 w-6 shrink-0 justify-center p-0"}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={label}
@@ -146,7 +146,7 @@ export function KebabMenu({
       {open && (
         <div
           role="menu"
-          className={`absolute z-30 flex ${narrow ? "w-44" : "w-56"} flex-col gap-1 rounded-xl border border-line-strong bg-cream p-1.5 shadow-lg ${up ? "bottom-full mb-1" : "top-full mt-1"} ${round ? "left-0" : "right-0"}`}
+          className={`absolute z-30 flex ${narrow ? "w-44" : "w-56"} flex-col gap-0.5 rounded-xl border border-line-strong bg-cream p-1 shadow-lg ${up ? "bottom-full mb-1" : "top-full mt-1"} ${round ? "left-0" : "right-0"}`}
         >
           {items.map((it) => (
             <button
@@ -159,9 +159,14 @@ export function KebabMenu({
                 setOpen(false);
                 void it.run();
               }}
-              className={`btn w-full justify-start text-left text-sm disabled:opacity-40 ${it.tone ? `btn-${it.tone}` : ""} ${
-                armed === it.label ? "border-(--act)! bg-(--act)! text-cream!" : ""
+              // Plain rows, as in any menu: the colour of a risky one is in its text, and
+              // asked to confirm it fills with that colour.
+              className={`flex w-full items-center rounded-lg px-2.5 py-1.5 text-left text-sm font-semibold transition-colors disabled:cursor-default disabled:opacity-40 ${
+                armed === it.label
+                  ? "bg-[var(--act,var(--color-terracotta))] text-cream"
+                  : `${it.tone ? "text-[var(--act)]" : "text-ink"} hover:bg-oat enabled:active:bg-line`
               }`}
+              style={it.tone ? ({ "--act": `var(--color-act-${it.tone})` } as React.CSSProperties) : undefined}
             >
               {it.checked !== undefined && <span className="glyph mr-1 inline-block w-3">{it.checked ? "✓" : ""}</span>}
               {armed === it.label ? it.confirm : it.label}

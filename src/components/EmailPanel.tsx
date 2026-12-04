@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { startNavigation } from "./NavProgress";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -467,6 +468,11 @@ function Labels({
 }) {
   const { labelNames, reloadLabels, noteLabelUsed } = useMail();
   const router = useRouter();
+  // Moving to another page shows the loading bar at once.
+  const go = (href: string) => {
+    startNavigation();
+    router.push(href);
+  };
   // "New label for this card": nested under the label being looked through.
   const parent = here === "INBOX" ? "" : (labelNames.get(here) ?? "");
   const [ownName, setOwnName] = useState<string | null>(null);
@@ -579,7 +585,7 @@ function Labels({
             if (res.error || !res.label) return setError(res.error ?? "Couldn't create the label.");
             if (res.labelIds) onLabelsChange({ [email.threadId]: res.labelIds });
             reloadLabels(res.label);
-            router.push(`/l/${encodeURIComponent(res.label.id)}?thread=${email.threadId}`);
+            go(`/l/${encodeURIComponent(res.label.id)}?thread=${email.threadId}`);
           }}
         >
           <span className="shrink-0 text-sm text-muted">{parent ? `${parent.split("/").join(" › ")} ›` : "New label:"}</span>

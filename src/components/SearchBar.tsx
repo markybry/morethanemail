@@ -1,11 +1,17 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { startNavigation } from "./NavProgress";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
 // Search all mail from any page, like Gmail's bar. "/" jumps to it.
 export function SearchBar({ className = "" }: { className?: string }) {
   const router = useRouter();
+  // Moving to another page shows the loading bar at once.
+  const go = (href: string) => {
+    startNavigation();
+    router.push(href);
+  };
   const pathname = usePathname();
   const params = useSearchParams();
   const current = pathname === "/search" ? (params.get("q") ?? "") : "";
@@ -35,7 +41,7 @@ export function SearchBar({ className = "" }: { className?: string }) {
       onSubmit={(e) => {
         e.preventDefault();
         const v = q.trim();
-        if (v) router.push(`/search?q=${encodeURIComponent(v)}`);
+        if (v) go(`/search?q=${encodeURIComponent(v)}`);
       }}
     >
       <span className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted" aria-hidden>
