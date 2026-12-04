@@ -692,6 +692,7 @@ export function LabelBoard({
     return () => clearTimeout(t);
   }, [justLinked]);
   const [overSide, setOverSide] = useState(false); // dragging it over the sidebar, to file it
+  const [grabAt, setGrabAt] = useState({ x: 0, y: 0 }); // where on the card it was picked up
   const laneWidth = useStoredWidth("mte.w.lanes", 0, 200, 720); // 0: fitted to the screen, until dragged to a width
   const snapshot = useRef<(Columns & { from?: string }) | null>(null);
 
@@ -872,11 +873,10 @@ export function LabelBoard({
   // A triage row is as wide as the board: while dragged it's a card under the pointer.
   const dockCardWidth = Math.min(laneWidth.width || 300, 300);
   const cardUnderPointer: Modifier = ({ activatorEvent, draggingNodeRect, transform }) => {
-    const at = (fromDock || overSide) && activatorEvent ? getEventCoordinates(activatorEvent) : null;
+    // (Over the sidebar it stays where it is under the pointer, and shrinks: see the overlay.)
+    const at = fromDock && activatorEvent ? getEventCoordinates(activatorEvent) : null;
     if (!at || !draggingNodeRect) return transform;
-    // Over the sidebar it hangs off the pointer, so the label under it can be read.
-    const [dx, dy] = overSide ? [12, 22] : [-dockCardWidth / 2, -24];
-    return { ...transform, x: transform.x + at.x - draggingNodeRect.left + dx, y: transform.y + at.y - draggingNodeRect.top + dy };
+    return { ...transform, x: transform.x + at.x - draggingNodeRect.left - dockCardWidth / 2, y: transform.y + at.y - draggingNodeRect.top - 24 };
   };
 
   const collision: CollisionDetection = (args) => {
@@ -993,11 +993,15 @@ export function LabelBoard({
     setSaveError(res?.error ?? "It's out of its status, but couldn't go back in Gmail's inbox, so triage may not show it. Check your connection and try again.");
   }
 
-  function onDragStart({ active }: DragStartEvent) {
+  function onDragStart({ active, activatorEvent }: DragStartEvent) {
     const id = fromId(String(active.id));
     setActiveId(id);
     const from = lanes.find((l) => l.threadIds.includes(id))?.id ?? UNSORTED;
     setFromDock(from === UNSORTED);
+    // The point it shrinks towards over the sidebar: under the pointer.
+    const at = getEventCoordinates(activatorEvent);
+    const rect = active.rect.current.initial;
+    setGrabAt(from === UNSORTED ? { x: dockCardWidth / 2, y: 24 } : at && rect ? { x: at.x - rect.left, y: at.y - rect.top } : { x: 0, y: 0 });
     setListDrag(view === "emails");
     setFileDrop({ dragging: true });
     snapshot.current = { lanes, unsorted, from };
@@ -2066,7 +2070,11 @@ export function LabelBoard({
       <Bursts />
       <DragOverlay dropAnimation={null} style={fromDock ? { width: dockCardWidth, height: "auto" } : undefined}>
         {activeEmail ? (
-          <div className={`origin-top transition-[transform,opacity] duration-200 ${linkOver ? "scale-75 opacity-75" : ""}`}>
+          // Over the sidebar it shrinks towards the pointer (no jump), so the labels show past it.
+          <div
+            style={{ transformOrigin: `${grabAt.x}px ${grabAt.y}px` }}
+            className={`transition-[transform,opacity] duration-200 ${overSide ? "scale-[0.4] opacity-80" : linkOver ? "scale-75 opacity-75" : ""}`}
+          >
             <CardFace email={activeEmail} hideLabelId={sourceLabelId} dragging />
           </div>
         ) : null}
