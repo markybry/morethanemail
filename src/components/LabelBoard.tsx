@@ -925,39 +925,27 @@ export function LabelBoard({
       };
     });
 
-  // Put in a status on a label's board: a card from outside the label (mail with
-  // no label yet, from the Inbox) gets it, or the sub-label of the row it was
-  // dropped in, so it stays on this board. One moved to another row swaps its
-  // sub-label. In Gmail, on every thread; labelling also archives, as ever.
-  // `placed`: the save of its status. Gmail's labels are written after it, or that
+  // Put in a list on a label's board: a card from outside the label (mail with no
+  // label yet, dragged in from the Inbox view) gets the label, so it stays on this
+  // board. Nothing else: dropping never swaps a card's labels (rows only group);
+  // labels change through the picker (L), never by where a card lands.
+  // `placed`: the save of its list. Gmail's labels are written after it, or that
   // save (which carries the card's labels as they were) could land last and put
-  // the old ones back, so the card dropped off this board until the next check.
-  async function labelForRow(threadId: string, rowKey: string | undefined, placed: Promise<boolean>) {
+  // the old ones back.
+  async function labelForRow(threadId: string, _rowKey: string | undefined, placed: Promise<boolean>) {
     const e = emails[threadId];
-    if (!e || !lens) return;
-    const fresh = !inLens(e);
-    const to = rows?.find((r) => r.key === rowKey);
-    const from = fresh ? undefined : rows?.find((r) => r.key === rowOf(e));
-    if (!fresh && (!to || !from || to === from)) return;
-    const inside = (id: string, path: string) => {
-      const n = labelNames.get(id);
-      return !!n && (n === path || n.startsWith(`${path}/`));
-    };
-    const add = to?.labelId ?? lens.labelId;
+    if (!e || !lens || inLens(e)) return;
+    const add = lens.labelId;
     const was = new Map(e.threads.map((t) => [t.threadId, t.labelIds]));
     was.set(e.threadId, e.labelIds);
-    // New here: shown with the label straight away, or it would drop out of sight until Gmail answers.
-    if (fresh) setCardLabels(threadId, new Map([...was].map(([t, ids]) => [t, [...ids.filter((x) => x !== "INBOX"), add]])));
-    if (!(await placed)) {
-      if (fresh) setCardLabels(threadId, was);
-      return;
-    }
+    // Shown with the label straight away, or it would drop out of sight until Gmail answers.
+    setCardLabels(threadId, new Map([...was].map(([t, ids]) => [t, [...ids.filter((x) => x !== "INBOX"), add]])));
+    if (!(await placed)) return setCardLabels(threadId, was);
     const updated = new Map<string, string[]>();
-    for (const [t, ids] of was) {
-      const remove = from && from.key !== GENERAL ? ids.filter((id) => inside(id, from.path)) : [];
-      const res = await setEmailLabels(t, [add], remove);
+    for (const [t] of was) {
+      const res = await setEmailLabels(t, [add], []);
       if (res.error || !res.labelIds) {
-        setSaveError(res.error ?? "Couldn't change the label.");
+        setSaveError(res.error ?? "Couldn't add the label.");
         break;
       }
       updated.set(t, res.labelIds);
@@ -1860,12 +1848,12 @@ export function LabelBoard({
               cheer={justDone === lane.id}
               onArchive={() => archiveDone(lane.id, lane.threadIds)}
               onNew={async (t) => void (await newCard(t, { laneId: lane.id }))}
-              // On All the rows only group cards by label: a drop goes in the list, so the
+              // Rows only group cards by label (on All and on a label's board): a drop goes in the list, so the
               // list lights up, not a row, and empty rows don't open up as places to drop.
               // ...except for a card with no label yet: dropped on a label's row, it's asked
               // for a label with that one first.
-              rowsRelabel={!!lens || (!!activeId && !!emails[activeId] && !hasOwnLabel(emails[activeId]))}
-              showEmptyRows={(!!lens || (!!activeId && !!emails[activeId] && !hasOwnLabel(emails[activeId]))) && !!activeId && overLane === lane.id}
+              rowsRelabel={!lens && !!activeId && !!emails[activeId] && !hasOwnLabel(emails[activeId])}
+              showEmptyRows={!lens && !!activeId && !!emails[activeId] && !hasOwnLabel(emails[activeId]) && overLane === lane.id}
               over={!!activeId && overLane === lane.id}
               width={laneWidth}
               laneCount={shownLanes.length}
@@ -2222,7 +2210,7 @@ function Lane({
   rows: Row[] | null;
   over: boolean; // a card is being dragged over it
   showEmptyRows: boolean; // empty sub-labels stay hidden except while a card is being dragged
-  rowsRelabel: boolean; // dropping in a row gives the card that row's label (a label's board), or only groups (All)
+  rowsRelabel: boolean; // a card with no label is being dragged on All: dropped in a row, that row's label is offered first
   rowOf: (e: BoardEmail | undefined) => string;
   sections: BoardLane[]; // statuses sitting in this one: kinds of it (Waiting › Needs assessment)
   sectionOfCard: (threadId: string) => string; // the section a card is in, or this status's own id
