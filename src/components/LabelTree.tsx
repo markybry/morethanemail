@@ -61,9 +61,12 @@ export function MailNav() {
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState("");
   // Drag a label onto another to put it inside, or onto All for the top. Gmail renames it.
+  // Dropped back on the label it's already in, it comes out of it, one level up.
   const move = async (labelId: string, parentPath: string) => {
     setCreateError("");
-    const res = await moveLabel(labelId, parentPath);
+    const name = labels.find((l) => l.id === labelId)?.name;
+    const to = name && parentPath && parentOf(name) === parentPath ? parentOf(parentPath) : parentPath;
+    const res = await moveLabel(labelId, to);
     if (res.error) return setCreateError(res.error);
     reloadLabels();
     router.refresh();
@@ -72,6 +75,7 @@ export function MailNav() {
   const tree = useMemo(() => buildTree(labels), [labels]);
   // The level being shown: "" for the top, else the parent label's path.
   const [level, setLevel] = useState("");
+  const [backOver, setBackOver] = useState(false);
 
   const activeId = pathname.startsWith("/l/") ? decodeURIComponent(pathname.slice(3)) : null;
   const activePath = labels.find((l) => l.id === activeId)?.name;
@@ -189,8 +193,25 @@ export function MailNav() {
         <div className="mt-1 px-3 pb-1">
           <button
             onClick={() => setLevel(parentOf(shown))}
-            className="flex max-w-full min-w-0 items-center gap-1 rounded-lg px-2 py-0.5 text-xs font-bold tracking-widest text-side-muted uppercase transition hover:bg-white/10 hover:text-side-accent"
-            title="Back"
+            // A label dropped here moves up to the level this goes back to.
+            onDragOver={(e) => {
+              if (!e.dataTransfer.types.includes(LABEL_DRAG)) return;
+              e.preventDefault();
+              e.dataTransfer.dropEffect = "move";
+              setBackOver(true);
+            }}
+            onDragLeave={() => setBackOver(false)}
+            onDrop={(e) => {
+              setBackOver(false);
+              const id = e.dataTransfer.getData(LABEL_DRAG);
+              if (!id) return;
+              e.preventDefault();
+              move(id, parentOf(shown));
+            }}
+            className={`flex max-w-full min-w-0 items-center gap-1 rounded-lg px-2 py-0.5 text-xs font-bold tracking-widest text-side-muted uppercase transition hover:bg-white/10 hover:text-side-accent ${
+              backOver ? "bg-side-accent/25 text-side-strong ring-2 ring-side-accent" : ""
+            }`}
+            title="Back (drop a label here to move it up a level)"
           >
             <span aria-hidden className="text-sm leading-none">
               <span className="glyph">‹</span>
@@ -315,7 +336,7 @@ function LabelRow({
       activeColor={color}
       dragLabel={node.label.id}
       onLabelDrop={(id) => onMove(id, node.path)}
-      dropHint="Drag onto another label to put it inside, or onto All for the top level"
+      dropHint="Drag onto another label to put it inside, back onto its own label to take it out, or onto All for the top level"
     >
       {content}
     </NavRow>
