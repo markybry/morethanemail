@@ -80,8 +80,8 @@ export function SidePanel({
   midnight.setHours(0, 0, 0, 0);
   const openedToday = (opened ?? []).filter((r) => new Date(r.at) >= midnight && !gone.has(r.threadId) && inLensIds(r.labelIds));
   const clock = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-  // Today's events: on a label, only meetings linked to cards under it.
-  const todayEvents = (events ?? []).filter((e) => labelName === null || (e.cardId && inLensIds(e.labelIds)));
+  // Today's events, all of them on every board: the day's plan isn't one label's.
+  const todayEvents = events ?? [];
   const span = (e: TodayEvent) => (e.allDay ? "All day" : e.end > e.start ? `${clock(e.start)}–${clock(e.end)}` : clock(e.start));
 
   return (
