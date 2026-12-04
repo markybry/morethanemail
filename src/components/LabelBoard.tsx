@@ -827,7 +827,7 @@ export function LabelBoard({
     () => (triageInbox ? inboxMain : triageUnsorted).filter((t) => !placed.has(t) && !emails[t]?.done),
     [triageInbox, inboxMain, triageUnsorted, placed, emails],
   );
-  const firstList = [...triageIds, ...inboxTray];
+
   const wide = useMedia("(min-width: 768px)", true);
   // The sidebar shows its File area beside the lanes and the Inbox view: mail and
   // cards are dragged from either onto it, or onto a label.
