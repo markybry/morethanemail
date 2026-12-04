@@ -49,7 +49,7 @@ export function SidePanel({
   const notLate = tasks.rows.filter((r) => !isLate(r));
   const doneTask = (cardId: string, taskId: string) => (live[cardId] ? toggleTask(cardId, taskId, true) : tasks.finish(cardId, taskId));
   const [waiting, setWaiting] = useState<number | null>(null);
-  const events = useTodayEvents();
+  const { events, error: eventsError } = useTodayEvents();
   const replies = onBoard.filter((x) => x.card.newReply);
 
   // Tickets opened today, under the open label, newest first: fetched again each
@@ -98,7 +98,15 @@ export function SidePanel({
       <Section id="overdue" title="Overdue" count={overdue.length} urgent>
         <TaskRows rows={overdue} onDone={doneTask} onOpen={onOpen} />
       </Section>
-      <Section id="calendar" title="Calendar" count={todayEvents.length} hint="Today on your Google Calendar, and the app's own entries for today">
+      <Section id="calendar" keep title="Calendar" count={events ? todayEvents.length : null} hint="Today on your Google Calendar, and the app's own entries for today">
+        {/* Always shown, so an empty day says so rather than looking missing. */}
+        {eventsError ? (
+          <p className="text-sm text-bad-ink">{eventsError}</p>
+        ) : events === null ? (
+          <p className="text-sm text-muted">Checking your calendar…</p>
+        ) : (
+          todayEvents.length === 0 && <p className="text-sm text-muted">Nothing on your calendar today.</p>
+        )}
         <ul className="space-y-1.5">
           {todayEvents.map((e) => (
             <Line
@@ -146,6 +154,7 @@ function useTodayEvents() {
     const c = cached<{ day: string; events: TodayEvent[] }>(EVENTS_KEY);
     return c?.day === day ? c.events : null;
   });
+  const [error, setError] = useState("");
   useEffect(() => {
     let on = true;
     const t = setTimeout(() => {
@@ -155,18 +164,20 @@ function useTodayEvents() {
       to.setDate(to.getDate() + 1);
       void fetchTodayEvents(from.toISOString(), to.toISOString())
         .then((res) => {
-          if (res.error) return;
+          if (!on) return;
+          if (res.error) return setError(res.error);
+          setError("");
           remember(EVENTS_KEY, { day: from.toDateString(), events: res.events }, true);
-          if (on) setEvents(res.events);
+          setEvents(res.events);
         })
-        .catch(() => {});
+        .catch(() => on && setError("Couldn't reach your calendar. Check your connection."));
     }, SIDE_DELAY_MS * 2);
     return () => {
       on = false;
       clearTimeout(t);
     };
   }, []);
-  return events;
+  return { events, error };
 }
 
 function Section({
