@@ -8,7 +8,7 @@ import type { MailLabel } from "@/lib/mail";
 import { useMail } from "./MailContext";
 import { ThemeIcon, useTheme } from "./ThemeContext";
 import { makeLabelIcon } from "@/lib/labelColors";
-import { useFileOver } from "@/lib/fileDrop";
+import { useFileDragging, useFileOver } from "@/lib/fileDrop";
 
 type Node = { segment: string; path: string; label?: MailLabel; children: Node[] };
 
@@ -154,6 +154,7 @@ export function MailNav() {
 
   return (
     <div>
+      <InboxDrop />
       {pinned.length > 0 && (
         <>
           <p className="mt-3 px-5 pb-1 text-xs font-bold tracking-widest text-side-muted uppercase">Pinned</p>
@@ -502,6 +503,28 @@ function NavRow({
     <button onClick={onClick} className={className} style={style} {...dnd}>
       {children}
     </button>
+  );
+}
+
+// While a card or email is dragged from the board: a target at the top of the
+// sidebar (kept in sight as it scrolls) to send it back to the Inbox, out of any
+// list, the same as dropping it on All. Labels below file it under them.
+function InboxDrop() {
+  const dragging = useFileDragging();
+  const over = useFileOver("INBOX");
+  if (!dragging) return null;
+  return (
+    <div className="sticky top-0 z-10 px-2 pt-2 pb-1">
+      <div
+        data-file-drop="INBOX"
+        className={`animate-fade-in flex items-center justify-center gap-2 rounded-xl border-2 border-dashed px-3 py-3 text-sm font-bold transition ${
+          over ? "border-side-accent bg-side-accent/30 text-side-strong" : "border-side-strong/40 bg-black/25 text-side-strong"
+        }`}
+      >
+        <span className="glyph">↩</span> Inbox
+      </div>
+      <p className="mt-1 px-1 text-center text-[0.6875rem] text-side-muted">or drop on a label to file it there</p>
+    </div>
   );
 }
 
