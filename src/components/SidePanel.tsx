@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { LabelEdge } from "./LabelEdge";
+import { cardLabelIds } from "@/lib/cards";
 import type { BoardEmail } from "@/lib/types";
 import { fetchRecentlyOpened, type RecentOpen } from "@/app/actions";
 import { senderName } from "@/lib/format";
@@ -70,9 +72,25 @@ export function SidePanel({
 
   return (
     <div className="divide-y divide-dashed divide-line-strong">
-      {/* What needs you now: chats to sort, tasks, new replies. */}
+      {/* What needs you now: opened today, new replies, tasks, then WhatsApp chats (the least pressing). */}
       <h2 className="px-3 pt-3 pb-2 font-display text-xl leading-tight font-bold text-ink">Today</h2>
-      {chats}
+      <Section id="opened" title="Opened today" count={openedToday.length} hint="Tickets you've opened today, under this label">
+        <ul className="space-y-1.5">
+          {openedToday.map((r) => (
+            <Line
+              key={r.threadId}
+              title={live[r.threadId]?.title ?? r.title}
+              from={r.from}
+              right={clock(r.at)}
+              labelIds={live[r.threadId] ? cardLabelIds(live[r.threadId]) : r.labelIds}
+              onClick={() => onOpen(r.threadId)}
+            />
+          ))}
+        </ul>
+      </Section>
+      <Section id="replies" title="New replies" count={replies.length}>
+        <CardRows rows={replies.map(({ card, status }) => ({ card, right: status }))} onOpen={onOpen} empty="No new replies on these cards." />
+      </Section>
       <Section id="tasks" keep title="Tasks" count={tasks.rows.length} alert={late ? `${late} overdue` : undefined}>
         <TaskList
           rows={tasks.rows}
@@ -82,16 +100,7 @@ export function SidePanel({
           onOpen={onOpen}
         />
       </Section>
-      <Section id="opened" title="Opened today" count={openedToday.length} hint="Tickets you've opened today, under this label">
-        <ul className="space-y-1.5">
-          {openedToday.map((r) => (
-            <Line key={r.threadId} title={live[r.threadId]?.title ?? r.title} from={r.from} right={clock(r.at)} onClick={() => onOpen(r.threadId)} />
-          ))}
-        </ul>
-      </Section>
-      <Section id="replies" title="New replies" count={replies.length}>
-        <CardRows rows={replies.map(({ card, status }) => ({ card, right: status }))} onOpen={onOpen} empty="No new replies on these cards." />
-      </Section>
+      {chats}
     </div>
   );
 }
@@ -135,16 +144,17 @@ function CardRows({ rows, onOpen, empty }: { rows: { card: BoardEmail; right: st
   return (
     <ul className="space-y-1.5">
       {rows.map(({ card, right }) => (
-        <Line key={card.threadId} title={card.title} from={(card.threads[0] ?? card).from} right={right} onClick={() => onOpen(card.threadId)} />
+        <Line key={card.threadId} title={card.title} from={(card.threads[0] ?? card).from} right={right} labelIds={cardLabelIds(card)} onClick={() => onOpen(card.threadId)} />
       ))}
     </ul>
   );
 }
 
-function Line({ title, from, right, onClick }: { title: string; from: string; right: string; onClick: () => void }) {
+function Line({ title, from, right, labelIds, onClick }: { title: string; from: string; right: string; labelIds: string[]; onClick: () => void }) {
   return (
-    <li className="list-row">
-      <button onClick={onClick} className="flex w-full items-baseline gap-2 px-3 py-2 text-left">
+    <li className="list-row relative overflow-hidden">
+      <LabelEdge labelIds={labelIds} />
+      <button onClick={onClick} className="flex w-full items-baseline gap-2 py-2 pr-3 pl-4 text-left">
         <div className="min-w-0 flex-1">
           <div className="truncate text-sm text-walnut">{title}</div>
           <div className="truncate text-xs text-muted">{senderName(from)}</div>

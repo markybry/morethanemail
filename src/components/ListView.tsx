@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { LabelEdge } from "./LabelEdge";
 import { useDraggable } from "@dnd-kit/core";
 import { fetchFiled, fetchLabelEmails } from "@/app/actions";
 import type { BoardEmail, FiledCard } from "@/lib/types";
@@ -355,7 +356,7 @@ export function Row({
     <li
       {...dragProps}
       // Laid out by its own width, not the screen's: in the side panel it's narrow even on a desktop.
-      className={`list-row group animate-rise @container cursor-pointer px-3 py-2 ${dragProps ? "touch-manipulation select-none" : ""} ${dragging ? "opacity-30" : ""}`}
+      className={`list-row group animate-rise @container relative cursor-pointer overflow-hidden py-2 pr-3 pl-4 ${dragProps ? "touch-manipulation select-none" : ""} ${dragging ? "opacity-30" : ""}`}
       style={{ animationDelay: `${Math.min(i, 15) * 25}ms` }}
       // A quick read: a click anywhere on it (its title too) unfolds the email
       // under it, and folds it again. A ticket with no email opens as a card.
@@ -364,6 +365,7 @@ export function Row({
       onDoubleClick={gmail ? toGmail : undefined}
       title={canRead ? `Click to ${reading ? "fold" : "read"} it here${gmail ? ", double-click to open in Gmail" : ""}` : undefined}
     >
+      <LabelEdge labelIds={cardLabelIds(card)} />
       {/* Wide (the Inbox view): what it is, then the first lines beside it. Narrow (triage): one under the other. */}
       <div className="relative flex flex-col gap-1 @xl:flex-row @xl:items-center @xl:gap-4">
         {/* Left: what it is. */}

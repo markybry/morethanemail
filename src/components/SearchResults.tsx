@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { LabelEdge } from "./LabelEdge";
 import Link from "next/link";
 import { searchEverything, type CardHit } from "@/app/actions";
 import type { BoardEmail } from "@/lib/types";
@@ -103,8 +104,9 @@ function EmailRow({ email: e, i }: { email: BoardEmail; i: number }) {
   const named = e.labelIds.map((id) => ({ id, name: labelNames.get(id) })).filter((l): l is { id: string; name: string } => !!l.name);
   const labels = named.filter((l) => !named.some((o) => o.name.startsWith(`${l.name}/`))).slice(0, 3);
   return (
-    <li className="list-row animate-rise" style={{ animationDelay: `${Math.min(i % 30, 15) * 25}ms` }}>
-      <Link href={cardLink(e.threadId)} className="group flex items-center gap-3 px-3 py-2">
+    <li className="list-row animate-rise relative overflow-hidden" style={{ animationDelay: `${Math.min(i % 30, 15) * 25}ms` }}>
+      <LabelEdge labelIds={e.labelIds} />
+      <Link href={cardLink(e.threadId)} className="group flex items-center gap-3 py-2 pr-3 pl-4">
         <span className="min-w-0 flex-1">
           <span className={`block truncate text-sm ${e.unread ? "font-bold text-walnut" : "text-ink"}`}>
             <span className="font-semibold">{senderName(e.from)}</span>

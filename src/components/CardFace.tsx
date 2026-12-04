@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useContext, type CSSProperties } from "react";
+import { LabelEdge } from "./LabelEdge";
 import type { BoardEmail } from "@/lib/types";
 import { dueLabel, isOverdue, senderName, shortDate, timeAgo } from "@/lib/format";
 import { useMail } from "./MailContext";
@@ -95,7 +96,6 @@ export function CardFace({
   const toggleTask = board?.toggleTask;
   const age = board?.ageOf(email.threadId) ?? null;
   const sub = board?.subStatus(email.threadId) ?? null;
-  const accent = (hideLabelId && colorOf(hideLabelId)) || "var(--color-terracotta)";
   const next = nextAction(email.tasks);
   const open = email.tasks.filter((t) => !t.done).length;
   const done = email.tasks.length - open;
@@ -128,7 +128,7 @@ export function CardFace({
         email.newReply ? "ring-2 ring-mustard/70" : age?.stale ? "ring-2 ring-bad-ink/40" : ""
       } ${dragging ? "w-68 rotate-2 cursor-grabbing" : ""}`}
     >
-      <span className="absolute inset-y-2 left-1.5 w-1 rounded-full transition-all group-hover/card:w-1.5" style={{ background: accent }} />
+      <LabelEdge labelIds={cardLabelIds(email)} className="w-1.5 transition-all group-hover/card:w-2" />
       <div className="flex items-baseline gap-2 text-xs">
         <span className={`min-w-0 flex-1 truncate ${email.unread ? "font-bold text-walnut" : "text-bark"}`}>
           {email.local && email.threads.length <= 1 ? "✎ Ticket" : senderName(latest.from)}

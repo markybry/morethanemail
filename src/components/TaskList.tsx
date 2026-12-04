@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { LabelEdge } from "./LabelEdge";
 import { fetchOffBoardTaskCards, updateTask } from "@/app/actions";
 import type { BoardEmail, TaskDTO } from "@/lib/types";
 import { cardLabelIds } from "@/lib/cards";
@@ -167,7 +168,8 @@ function TaskLine({ row, i, onDone, onOpen }: { row: TaskRow; i: number; onDone:
   const { task, card, status } = row;
   const where = status ?? (card.hidden ? "Off board" : "");
   return (
-    <li className="list-row animate-rise flex items-center gap-2.5 px-3 py-2" style={{ animationDelay: `${Math.min(i, 12) * 30}ms` }}>
+    <li className="list-row animate-rise relative flex items-center gap-2.5 overflow-hidden py-2 pr-3 pl-4" style={{ animationDelay: `${Math.min(i, 12) * 30}ms` }}>
+      <LabelEdge labelIds={cardLabelIds(card)} />
       <input type="checkbox" checked={false} onChange={onDone} className="h-4 w-4 shrink-0 accent-moss" aria-label={`Done: ${task.title}`} />
       <button onClick={() => onOpen(card.threadId)} className="min-w-0 flex-1 text-left">
         {card.title !== task.title && (

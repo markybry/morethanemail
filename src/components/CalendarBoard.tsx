@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { LabelEdge } from "./LabelEdge";
 import { createPortal } from "react-dom";
 import {
   DndContext,
@@ -19,7 +20,7 @@ import {
 import { getEventCoordinates } from "@dnd-kit/utilities";
 import { addCardEntry, deleteCardEntry, fetchCalendarEntries, fetchEmailsBetween, updateCardEntry } from "@/app/actions";
 import type { BoardEmail, CalendarEntryDTO, CalendarMeetingDTO, TaskDTO } from "@/lib/types";
-import { latestThread, nextAction } from "@/lib/cards";
+import { cardLabelIds, latestThread, nextAction } from "@/lib/cards";
 import { isOverdue, senderName } from "@/lib/format";
 import { cached, isFresh, remember } from "@/lib/clientCache";
 import { DuePicker, type Due } from "./DuePicker";
@@ -828,11 +829,12 @@ function CardChip({ item, roomy, lifted }: { item: Item; roomy?: boolean; lifted
   const time = task.dueDate && task.dueTime ? timeOf(task.dueDate) : null;
   return (
     <div
-      className={`card-tactile rounded-lg border-l-4 ${late ? "border-l-bad-ink" : "border-l-moss"} ${roomy ? "px-3 py-2" : "px-1.5 py-1"} ${
+      className={`card-tactile relative overflow-hidden rounded-lg ${late ? "ring-2 ring-bad-ink/60" : ""} ${roomy ? "py-2 pr-3 pl-4" : "py-1 pr-1.5 pl-3"} ${
         lifted ? "w-56 rotate-2 shadow-lg" : "hover:-translate-y-px hover:shadow-md"
       } transition`}
-      title={`${email.title}: ${task.title}`}
+      title={`${email.title}: ${task.title}${late ? " (overdue)" : ""}`}
     >
+      <LabelEdge labelIds={cardLabelIds(email)} className={roomy ? "w-1.5" : "w-1"} />
       {email.title !== task.title && (
         <div className={`mb-0.5 line-clamp-2 font-semibold break-words text-bark ${roomy ? "text-xs" : "text-[0.6875rem]"} leading-tight`}>
           {email.title || "(no subject)"}
