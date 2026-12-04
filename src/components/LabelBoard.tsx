@@ -1844,7 +1844,10 @@ export function LabelBoard({
               cheer={justDone === lane.id}
               onArchive={() => archiveDone(lane.id, lane.threadIds)}
               onNew={async (t) => void (await newCard(t, { laneId: lane.id }))}
-              showEmptyRows={!!activeId && overLane === lane.id}
+              // On All the rows only group cards by label: a drop goes in the list, so the
+              // list lights up, not a row, and empty rows don't open up as places to drop.
+              rowsRelabel={!!lens}
+              showEmptyRows={!!lens && !!activeId && overLane === lane.id}
               over={!!activeId && overLane === lane.id}
               width={laneWidth}
               laneCount={shownLanes.length}
@@ -2157,6 +2160,7 @@ function Lane({
   rows,
   over,
   showEmptyRows,
+  rowsRelabel,
   rowOf,
   sections,
   sectionOfCard,
@@ -2190,6 +2194,7 @@ function Lane({
   rows: Row[] | null;
   over: boolean; // a card is being dragged over it
   showEmptyRows: boolean; // empty sub-labels stay hidden except while a card is being dragged
+  rowsRelabel: boolean; // dropping in a row gives the card that row's label (a label's board), or only groups (All)
   rowOf: (e: BoardEmail | undefined) => string;
   sections: BoardLane[]; // statuses sitting in this one: kinds of it (Waiting › Needs assessment)
   sectionOfCard: (threadId: string) => string; // the section a card is in, or this status's own id
@@ -2304,7 +2309,7 @@ function Lane({
           )}
         </div>
       )}
-      <div ref={setNodeRef} className={`flex min-h-24 flex-1 flex-col gap-2.5 overflow-y-auto px-2.5 pb-2.5 ${over && !rows ? "rounded-2xl bg-cream/50" : ""}`}>
+      <div ref={setNodeRef} className={`flex min-h-24 flex-1 flex-col gap-2.5 overflow-y-auto px-2.5 pb-2.5 ${over && (!rows || !rowsRelabel) ? "rounded-2xl bg-cream/50" : ""}`}>
         {cheer && lane.threadIds.length === 0 && (
           <p key="cheer" className="animate-pop rounded-2xl border-2 border-moss/50 bg-ok-bg px-3 py-4 text-center text-xs font-bold text-ok-ink">
             <span className="animate-wiggle mr-1 inline-block">✓</span> Archived: they&apos;re in the Inbox view
@@ -2324,7 +2329,7 @@ function Lane({
             .map((r) => {
             const ids = lane.threadIds.filter((t) => rowOf(emails[t]) === r.key);
             if (!ids.length && !showEmptyRows) return null;
-            return <RowGroup key={r.key} row={r} threadIds={ids} cell={cell} showEmpty={showEmptyRows} />;
+            return <RowGroup key={r.key} row={r} threadIds={ids} cell={cell} showEmpty={showEmptyRows} target={rowsRelabel} />;
           })
         ) : (
           <Cell {...cell} threadIds={lane.threadIds} showEmpty />
@@ -2406,14 +2411,14 @@ function BoardTitle({ path, color }: { path: string | null; color?: string }) {
   );
 }
 
-function RowGroup({ row, threadIds, cell, showEmpty }: { row: Row; threadIds: string[]; cell: CellProps; showEmpty: boolean }) {
+function RowGroup({ row, threadIds, cell, showEmpty, target }: { row: Row; threadIds: string[]; cell: CellProps; showEmpty: boolean; target: boolean }) {
   const { setNodeRef, isOver } = useDroppable({ id: `${LANE}${cell.laneId}#${row.key}` });
   const { colorOf, colorOfPath } = useMail();
   const color = (row.labelId ? colorOf(row.labelId) : row.path ? colorOfPath(row.path) : undefined) || "var(--color-muted)";
   // Folded in every list at once (PAL put away while doing Personal), remembered in this browser.
   const [open, toggle] = useStoredFlag(`mte.rowOpen.${row.path || row.key}`, true);
   return (
-    <div ref={setNodeRef} className={`space-y-2 rounded-2xl p-1 transition-colors ${isOver ? "bg-cream/60" : ""}`}>
+    <div ref={setNodeRef} className={`space-y-2 rounded-2xl p-1 transition-colors ${isOver && target ? "bg-cream/60" : ""}`}>
       {/* A bar in the label's colour; it stays in sight while its cards scroll. */}
       <h4
         className="sticky top-0 z-10 flex items-center gap-2 rounded-lg border-l-[6px] px-2.5 py-1.5 font-display text-[0.9375rem] leading-tight font-bold text-ink shadow-sm"
