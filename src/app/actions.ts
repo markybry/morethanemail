@@ -1749,6 +1749,13 @@ export async function triageWaiting(threadIds: string[]): Promise<{ emails: Boar
   }
 }
 
+// A card was opened: noted for "Opened today", tickets with no email too (an
+// email's own opening is noted when it's read).
+export async function markOpened(threadId: string): Promise<void> {
+  const user = await requireUser();
+  await db.email.updateMany({ where: { userId: user.id, threadId }, data: { openedAt: new Date() } });
+}
+
 // Opened lately, wherever they are (a thread added to a card shows as the card),
 // with labels so Today can show just the open label's.
 export type RecentOpen = { threadId: string; title: string; from: string; at: string; labelIds: string[] };

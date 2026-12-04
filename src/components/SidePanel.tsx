@@ -1,10 +1,15 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import type { BoardEmail } from "@/lib/types";
+import { fetchRecentlyOpened, type RecentOpen } from "@/app/actions";
 import { senderName } from "@/lib/format";
 import { useStoredFlag } from "@/lib/stored";
+import { cached, remember } from "@/lib/clientCache";
 import type { Due } from "./DuePicker";
-import { lateCount, TaskList, useTaskRows, type OnBoard } from "./TaskList";
+import { lateCount, SIDE_DELAY_MS, TaskList, useTaskRows, type OnBoard } from "./TaskList";
+
+const OPENED_KEY = "recentlyOpened";
 import { FoldHeader } from "./PanelToggle";
 
 // Beside every view (a column of its own on phones), seen through the open
@@ -22,6 +27,7 @@ export function SidePanel({
   labelName,
   onCreateTask,
   chats,
+  openId,
 }: {
   onBoard: OnBoard[]; // cards in a status, already filtered to the label
   live: Record<string, BoardEmail>; // everything the board has loaded
@@ -32,10 +38,35 @@ export function SidePanel({
   labelName: string | null; // null on All
   onCreateTask: (title: string, due: Due) => Promise<unknown>;
   chats?: React.ReactNode; // instant-message chats (WhatsApp) with messages to sort
+  openId: string | null; // the card open now: "Opened today" catches up when it closes
 }) {
   const tasks = useTaskRows(onBoard, live, gone, inLensIds);
   const late = lateCount(tasks.rows);
   const replies = onBoard.filter((x) => x.card.newReply);
+
+  // Tickets opened today, under the open label, newest first: fetched again each
+  // time a card is closed (opening one is what puts it here).
+  const [opened, setOpened] = useState<RecentOpen[] | null>(() => cached<RecentOpen[]>(OPENED_KEY) ?? null);
+  useEffect(() => {
+    if (openId) return;
+    let on = true;
+    const t = setTimeout(() => {
+      void fetchRecentlyOpened()
+        .then((list) => {
+          remember(OPENED_KEY, list, true);
+          if (on) setOpened(list);
+        })
+        .catch(() => {});
+    }, SIDE_DELAY_MS);
+    return () => {
+      on = false;
+      clearTimeout(t);
+    };
+  }, [openId]);
+  const midnight = new Date();
+  midnight.setHours(0, 0, 0, 0);
+  const openedToday = (opened ?? []).filter((r) => new Date(r.at) >= midnight && !gone.has(r.threadId) && inLensIds(r.labelIds));
+  const clock = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
   return (
     <div className="divide-y divide-dashed divide-line-strong">
@@ -50,6 +81,13 @@ export function SidePanel({
           onDone={(cardId, taskId) => (live[cardId] ? toggleTask(cardId, taskId, true) : tasks.finish(cardId, taskId))}
           onOpen={onOpen}
         />
+      </Section>
+      <Section id="opened" title="Opened today" count={openedToday.length} hint="Tickets you've opened today, under this label">
+        <ul className="space-y-1.5">
+          {openedToday.map((r) => (
+            <Line key={r.threadId} title={live[r.threadId]?.title ?? r.title} from={r.from} right={clock(r.at)} onClick={() => onOpen(r.threadId)} />
+          ))}
+        </ul>
       </Section>
       <Section id="replies" title="New replies" count={replies.length}>
         <CardRows rows={replies.map(({ card, status }) => ({ card, right: status }))} onOpen={onOpen} empty="No new replies on these cards." />

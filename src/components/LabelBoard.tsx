@@ -32,6 +32,7 @@ import {
   deleteTicket,
   deleteLane,
   fetchLabelEmails,
+  markOpened,
   fetchSentStarted,
   linkCards,
   fetchChats,
@@ -1678,6 +1679,11 @@ export function LabelBoard({
     return () => window.removeEventListener("keydown", onKey);
   });
 
+  // Opening a card notes when, for Today's "Opened today".
+  useEffect(() => {
+    if (selected) void markOpened(selected).catch(() => {});
+  }, [selected]);
+
   // Opening a thread on a card marks that thread seen (Gmail itself is untouched).
   const seenThread = (cardId: string, threadId: string) => {
     setEmails((prev) => {
@@ -1714,6 +1720,7 @@ export function LabelBoard({
       onOpen={openAny}
       labelName={lens?.name ?? null}
       onCreateTask={(t, due) => newCard(t, { filed: true, task: true, ...due })}
+      openId={selected}
       chats={
         <ChatList
           chats={chats.filter((c) => inLensIds(c.labelIds))}
