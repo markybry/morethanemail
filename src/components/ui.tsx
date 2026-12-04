@@ -105,12 +105,14 @@ export function KebabMenu({
   glyph = "more",
   round = false,
   up = false,
+  narrow = false,
 }: {
   label: string;
   items: MenuItem[];
   glyph?: "more" | "add";
   round?: boolean;
   up?: boolean;
+  narrow?: boolean; // fits inside a list's width (a row's menu)
 }) {
   const [open, setOpen] = useState(false);
   const [armed, setArmed] = useState<string | null>(null);
@@ -144,7 +146,7 @@ export function KebabMenu({
       {open && (
         <div
           role="menu"
-          className={`absolute z-30 flex w-56 flex-col gap-1 rounded-xl border border-line-strong bg-cream p-1.5 shadow-lg ${up ? "bottom-full mb-1" : "top-full mt-1"} ${round ? "left-0" : "right-0"}`}
+          className={`absolute z-30 flex ${narrow ? "w-44" : "w-56"} flex-col gap-1 rounded-xl border border-line-strong bg-cream p-1.5 shadow-lg ${up ? "bottom-full mb-1" : "top-full mt-1"} ${round ? "left-0" : "right-0"}`}
         >
           {items.map((it) => (
             <button

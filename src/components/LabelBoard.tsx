@@ -1862,7 +1862,7 @@ export function LabelBoard({
               onDeleteSection={(x) => removeLane(x)}
               isOwnSection={(x) => isOwn(x)}
               cheer={justDone === lane.id}
-              onArchive={() => archiveDone(lane.id, lane.threadIds)}
+              onArchive={(ids) => archiveDone(lane.id, ids ?? lane.threadIds)}
               onNew={async (t) => void (await newCard(t, { laneId: lane.id }))}
               // Rows only group cards by label (on All and on a label's board): a drop goes in the list, so the
               // list lights up, not a row, and empty rows don't open up as places to drop.
@@ -2238,7 +2238,7 @@ function Lane({
   onDeleteSection: (section: BoardLane) => Promise<void>; // hides it, if inherited
   isOwnSection: (section: BoardLane) => boolean;
   cheer: boolean; // its cards were just archived
-  onArchive: () => void; // its ⋮ menu: archive all its cards (off the board, done)
+  onArchive: (ids?: string[]) => void; // archive its cards, or just these (one row's): off the board, done
   onNew: (title: string) => Promise<void>; // a new card with no email, in this status
   width: ReturnType<typeof useStoredWidth>;
   laneCount: number; // how many share the board's width
@@ -2307,7 +2307,7 @@ function Lane({
                 : []),
               {
                 label: lane.threadIds.length ? `Archive all cards (${lane.threadIds.length})` : "Archive all cards",
-                run: onArchive,
+                run: () => onArchive(),
                 tone: "file" as const,
                 disabled: lane.threadIds.length === 0,
                 confirm: `Archive ${lane.threadIds.length} card${lane.threadIds.length === 1 ? "" : "s"}?`,
@@ -2363,7 +2363,7 @@ function Lane({
             .map((r) => {
             const ids = lane.threadIds.filter((t) => rowOf(emails[t]) === r.key);
             if (!ids.length && !showEmptyRows) return null;
-            return <RowGroup key={r.key} row={r} threadIds={ids} cell={cell} showEmpty={showEmptyRows} target={rowsRelabel} />;
+            return <RowGroup key={r.key} row={r} threadIds={ids} cell={cell} showEmpty={showEmptyRows} target={rowsRelabel} onArchive={() => onArchive(ids)} />;
           })
         ) : (
           <Cell {...cell} threadIds={lane.threadIds} showEmpty />
@@ -2445,7 +2445,21 @@ function BoardTitle({ path, color }: { path: string | null; color?: string }) {
   );
 }
 
-function RowGroup({ row, threadIds, cell, showEmpty, target }: { row: Row; threadIds: string[]; cell: CellProps; showEmpty: boolean; target: boolean }) {
+function RowGroup({
+  row,
+  threadIds,
+  cell,
+  showEmpty,
+  target,
+  onArchive,
+}: {
+  row: Row;
+  threadIds: string[];
+  cell: CellProps;
+  showEmpty: boolean;
+  target: boolean;
+  onArchive: () => void; // archive this row's cards in this list
+}) {
   const { setNodeRef, isOver } = useDroppable({ id: `${LANE}${cell.laneId}#${row.key}` });
   const { colorOf, colorOfPath } = useMail();
   const color = (row.labelId ? colorOf(row.labelId) : row.path ? colorOfPath(row.path) : undefined) || "var(--color-muted)";
@@ -2472,6 +2486,22 @@ function RowGroup({ row, threadIds, cell, showEmpty, target }: { row: Row; threa
           </span>
         </button>
         <span className="rounded-full bg-cream px-2 text-xs font-bold text-bark">{threadIds.length}</span>
+        {/* Just this row's cards: archive them without touching the rest of the list. */}
+        {threadIds.length > 0 && (
+          <KebabMenu
+            narrow
+            label={`${row.name}: row actions`}
+            items={[
+              {
+                label: `Archive these (${threadIds.length})`,
+                run: onArchive,
+                tone: "file" as const,
+                confirm: `Archive ${threadIds.length} card${threadIds.length === 1 ? "" : "s"}?`,
+                hint: "Off the board and counted as done. They're kept in the Inbox view; Gmail is left alone.",
+              },
+            ]}
+          />
+        )}
       </h4>
       {/* Folded, it still takes a dropped card (shown again when unfolded). */}
       {open && <Cell {...cell} threadIds={threadIds} rowKey={row.key} showEmpty={showEmpty} />}
