@@ -32,6 +32,23 @@ export function useStoredFlag(key: string, initial: boolean) {
   return [on, () => setStoredFlag(key, !on)] as const;
 }
 
+// A short text choice remembered the same way (which label triage shows).
+export function useStoredText(key: string, initial: string) {
+  const v = useSyncExternalStore(subscribe, () => read(key), () => null);
+  const set = useCallback(
+    (next: string) => {
+      try {
+        localStorage.setItem(key, next);
+      } catch {
+        memory.set(key, next);
+      }
+      listeners.forEach((l) => l());
+    },
+    [key],
+  );
+  return [v ?? initial, set] as const;
+}
+
 // Does the screen match? `server` is the answer before the browser is known.
 export function useMedia(query: string, server: boolean) {
   const sub = useCallback(

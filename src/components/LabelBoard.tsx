@@ -73,7 +73,7 @@ import { SidePanel } from "./SidePanel";
 import { ChatList, ChatPanel } from "./ChatPanel";
 import { ChatImport } from "./ChatImport";
 import { Chevron } from "./PanelToggle";
-import { useMedia, useStoredFlag } from "@/lib/stored";
+import { useMedia, useStoredFlag, useStoredText } from "@/lib/stored";
 import { FileUnder } from "./FileUnder";
 import type { Due } from "./DuePicker";
 import { cached, isFresh, remember } from "@/lib/clientCache";
@@ -180,12 +180,16 @@ export function LabelBoard({
   const sourceLabelId = lens?.labelId ?? workspace.labelId;
   const isInbox = sourceLabelId === "INBOX";
   const title = lens?.name ?? workspace.name;
-  // Seen through a label, triage can show that label's mail or the whole Inbox
-  // (to drag mail with no label onto a card here). Remembered across labels.
-  const [dockInbox, toggleDockInbox] = useStoredFlag("mte.triageInbox", true);
-  const triageInbox = isInbox || dockInbox;
+  // Triage shows the whole Inbox, the label being looked through ("here"), or
+  // any label picked for the work in hand (PAL now, Personal later). Remembered
+  // across boards; a label that's gone falls back to the Inbox.
+  const [triageChoice, setTriageChoice] = useStoredText("mte.triageSource", "INBOX");
+  const picked = triageChoice === "here" ? sourceLabelId : triageChoice;
+  // (Until the labels have loaded, the pick is trusted.)
+  const triageLabelId = picked === "INBOX" || labelNames.size === 0 || labelNames.has(picked) || picked === sourceLabelId ? picked : "INBOX";
+  const triageInbox = triageLabelId === "INBOX";
   // The Gmail label whose mail fills triage.
-  const listLabelId = triageInbox ? "INBOX" : sourceLabelId;
+  const listLabelId = triageLabelId;
 
   // Does a card belong in this view? With a lens: it carries the label or one of its sub-labels.
   const inLens = useCallback(
@@ -425,6 +429,29 @@ export function LabelBoard({
     if (prefsReady) void load();
   }, [prefsReady, load]);
 
+  // Triage on a label also looks through the Inbox, for mail from that label's
+  // senders (see triageUnsorted). The Inbox list kept from last time does, if fresh.
+  const [inboxPool, setInboxPool] = useState<string[]>([]);
+  useEffect(() => {
+    if (!prefsReady || triageInbox) return setInboxPool([]);
+    let live = true;
+    const key = "list:INBOX";
+    const take = (list: BoardEmail[]) => {
+      if (!live) return;
+      mergeEmails(list.filter((e) => !emailsRef.current[e.threadId]));
+      setInboxPool(list.filter((e) => !e.partOf).map((e) => e.threadId));
+    };
+    const hit = cached<{ list: { emails: BoardEmail[] } }>(key);
+    if (hit) take(hit.list.emails);
+    if (!hit || !isFresh(key, LIST_FRESH_MS))
+      void fetchLabelEmails("INBOX", { primaryOnly }).then((res) => {
+        if (!res.error) take(res.emails);
+      });
+    return () => {
+      live = false;
+    };
+  }, [prefsReady, triageInbox, primaryOnly, mergeEmails]);
+
   // Emails sorted into lanes may be far down the label; refresh them directly
   // so new replies show. Also fetch an email linked to directly (?thread=).
   const [refreshIds] = useState(() => [
@@ -657,6 +684,46 @@ export function LabelBoard({
     (e: BoardEmail | undefined) => triageInbox && !!e && !e.local && ignored.has(senderAddress(e.from)),
     [triageInbox, ignored],
   );
+  // Mail in triage when it's a label's: that label or one under it (the board's own
+  // label is the board's test, so its tickets with no email count too).
+  const inTriageLabel = useCallback(
+    (e: BoardEmail | undefined) => {
+      if (triageLabelId === sourceLabelId) return inLens(e);
+      if (!e) return false;
+      const prefix = `${labelNames.get(triageLabelId) ?? ""}/`;
+      return cardLabelIds(e).some((id) => id === triageLabelId || !!labelNames.get(id)?.startsWith(prefix));
+    },
+    [triageLabelId, sourceLabelId, inLens, labelNames],
+  );
+  // A label's senders: who its mail is from (as far as the app has seen it),
+  // so Inbox mail from them can show when triage is on that label.
+  const labelSenders = useMemo(() => {
+    const out = new Set<string>();
+    if (triageInbox) return out;
+    const mine = me ? senderKey(me) : null;
+    for (const e of Object.values(emails)) {
+      if (e.local || !inTriageLabel(e)) continue;
+      for (const from of [e.from, ...e.threads.map((t) => t.from)]) {
+        const k = senderKey(from);
+        if (k && k !== mine) out.add(k);
+      }
+    }
+    return out;
+  }, [triageInbox, emails, inTriageLabel, me]);
+  const triageUnsorted = useMemo(
+    () =>
+      [
+        ...unsorted.filter((t) => inTriageLabel(emails[t])),
+        // Unlabelled Inbox mail from this label's senders (mail with another of your labels is that label's).
+        ...inboxPool.filter((t) => {
+          const e = emails[t];
+          return !!e && !unsorted.includes(t) && !placed.has(t) && !e.done && !hasOwnLabel(e) && labelSenders.has(senderKey(e.from) ?? "");
+        }),
+      ]
+        .filter((t) => !emails[t]?.hidden && !isIgnored(emails[t]))
+        .sort((a, b) => Number(!!emails[b]?.local) - Number(!!emails[a]?.local) || byCardDate(emails[a], emails[b])),
+    [unsorted, inboxPool, emails, inTriageLabel, isIgnored, placed, labelSenders],
+  );
   const shownUnsorted = useMemo(
     () =>
       inFirstColumn
@@ -780,15 +847,14 @@ export function LabelBoard({
   // What's in a status or Done has been dealt with, so it isn't listed even if
   // Gmail still has it in the inbox: dragged up, it leaves.
   const triageIds = useMemo(
-    () => (triageInbox ? inboxMain : shownUnsorted).filter((t) => !placed.has(t) && !emails[t]?.done),
-    [triageInbox, inboxMain, shownUnsorted, placed, emails],
+    () => (triageInbox ? inboxMain : triageUnsorted).filter((t) => !placed.has(t) && !emails[t]?.done),
+    [triageInbox, inboxMain, triageUnsorted, placed, emails],
   );
 
   // Primary first, then the tray, so triage keys step on into the tray.
   const firstList = [...triageIds, ...inboxTray];
-  // Collapsed away when there's nothing in it (kept until the drop while its last card is dragged out).
-  // Seen through a label it always stays, for its Label/Inbox switch.
-  const hasDock = triageIds.length > 0 || inboxTray.length > 0 || fromDock || !!lens;
+  // Always there, even with nothing in it, for its picker of what triage shows.
+  const hasDock = true;
   const wide = useMedia("(min-width: 768px)", true);
   const showDock = view === "lanes" && hasDock;
   // For the toggle in the top bar.
@@ -1645,10 +1711,15 @@ export function LabelBoard({
       trayIds={inboxTray}
       flagOf={trayFlag}
       emails={emails}
-      isInbox={isInbox}
-      hideLabelId={triageInbox ? undefined : sourceLabelId}
+      isInbox={triageInbox}
+      hideLabelId={triageInbox ? undefined : triageLabelId}
       holding={fromDock}
-      source={lens ? { label: title.split("/").pop() ?? title, inbox: dockInbox, onToggle: toggleDockInbox } : undefined}
+      source={{
+        labelId: triageLabelId,
+        choice: triageChoice,
+        here: lens ? { id: lens.labelId, name: title } : undefined,
+        onChoose: setTriageChoice,
+      }}
       triage={{
         file: (id) => file(id, true),
         trash: (id) => void trash(id),

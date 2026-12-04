@@ -8,6 +8,7 @@ import { useStoredFlag } from "@/lib/stored";
 import { useLeftOpen, useTriageOpen } from "@/lib/panels";
 import { FoldHeader } from "./PanelToggle";
 import { isPlainEmail, Row, type RowAction } from "./ListView";
+import { useMail } from "./MailContext";
 
 // Droppable id of the dock; the board reads it as "lane:" + the unsorted column.
 export const DOCK_ID = `lane:${UNSORTED}`;
@@ -59,8 +60,7 @@ export function TriageDock({
   isInbox: boolean;
   hideLabelId?: string;
   holding: boolean; // its last row is being dragged out
-  // Seen through a label: triage shows that label's mail, or the whole Inbox.
-  source?: { label: string; inbox: boolean; onToggle: () => void };
+  source?: TriageSource;
   triage: Triage;
   tagOf: (threadId: string) => string | undefined;
   onOpen: (threadId: string) => void;
@@ -112,13 +112,13 @@ export function TriageDock({
               {!open && trayIds.length > 0 && ` · ${trayIds.length} updates`}
             </span>
           </FoldHeader>
-          {source && <SourceSwitch {...source} />}
+          {source && <SourcePicker {...source} />}
         </div>
       )}
       {/* The last one being dragged out: the dock waits for the drop before it goes. */}
       {(open || !source) && ids.length === 0 && trayIds.length === 0 && (
         <p className="px-3 py-1.5 text-sm text-muted">
-          {holding || !source ? "Drop here to leave it in triage." : source.inbox ? "Nothing in the Inbox to triage." : `Nothing in ${source.label} to triage.`}
+          {holding || !source ? "Drop here to leave it in triage." : isInbox ? "Nothing in the Inbox to triage." : "Nothing for this label to triage."}
         </p>
       )}
       <SortableContext items={[...ids, ...trayIds].map((t) => `t:${t}`)} strategy={noShift}>
@@ -173,27 +173,50 @@ export function TriageDock({
 
 // Which mail triage shows on a label's board: the label's own, or the whole Inbox
 // (mail with no label yet, to drag onto a card here).
-function SourceSwitch({ label, inbox, onToggle }: { label: string; inbox: boolean; onToggle: () => void }) {
-  const choices = [
-    { name: label, on: !inbox, hint: `Mail labelled ${label} that isn't on the board yet` },
-    { name: "Inbox", on: inbox, hint: "Everything in the Inbox, labelled or not" },
-  ];
+// What triage shows: the whole Inbox, this board's label, or any label picked
+// for the work in hand (PAL now, Personal later). A label brings its own mail
+// not on the board yet, and Inbox mail from senders seen on that label.
+export type TriageSource = {
+  labelId: string; // the label shown, or INBOX
+  choice: string; // as stored: INBOX, "here" (this board's label) or a label id
+  here?: { id: string; name: string }; // the label this board is seen through
+  onChoose: (choice: string) => void;
+};
+
+function SourcePicker({ labelId, choice, here, onChoose }: TriageSource) {
+  const { labels, pinned } = useMail();
+  const pinnedLabels = pinned.map((id) => labels.find((l) => l.id === id)).filter((l) => !!l);
+  const show = (name: string) => name.split("/").join(" › ");
+  const value = choice === "here" && here ? "here" : labelId;
   return (
-    <div role="group" aria-label="Triage shows" className="inline-flex shrink-0 gap-0.5 rounded-full border border-line-strong bg-oat p-0.5">
-      {choices.map((c) => (
-        <button
-          key={c.name}
-          onClick={() => !c.on && onToggle()}
-          aria-pressed={c.on}
-          title={c.hint}
-          className={`max-w-[10rem] truncate rounded-full px-2.5 py-0.5 text-xs font-semibold whitespace-nowrap transition ${
-            c.on ? "bg-cream text-walnut shadow-sm ring-1 ring-line-strong" : "bg-row text-bark hover:text-terracotta"
-          }`}
-        >
-          {c.name}
-        </button>
-      ))}
-    </div>
+    <label className="inline-flex min-w-0 shrink items-center gap-1 text-xs text-muted" title="Which mail triage shows: the Inbox, or one label's (with Inbox mail from its senders)">
+      <span className="shrink-0">Showing</span>
+      <select
+        value={value}
+        onChange={(e) => onChoose(e.target.value)}
+        aria-label="Triage shows"
+        className="field max-w-[12rem] min-w-0 truncate rounded-full px-2 py-0.5 text-xs font-semibold text-walnut"
+      >
+        <option value="INBOX">Inbox (everything)</option>
+        {here && <option value="here">{show(here.name)} (this board)</option>}
+        {pinnedLabels.length > 0 && (
+          <optgroup label="Pinned">
+            {pinnedLabels.map((l) => (
+              <option key={`p:${l.id}`} value={l.id}>
+                {show(l.name)}
+              </option>
+            ))}
+          </optgroup>
+        )}
+        <optgroup label="Labels">
+          {labels.map((l) => (
+            <option key={l.id} value={l.id}>
+              {show(l.name)}
+            </option>
+          ))}
+        </optgroup>
+      </select>
+    </label>
   );
 }
 
