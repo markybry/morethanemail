@@ -2075,7 +2075,7 @@ export function LabelBoard({
           // Over the sidebar it shrinks towards the pointer (no jump), so the labels show past it.
           <div
             style={{ transformOrigin: `${grabAt.x}px ${grabAt.y}px` }}
-            className={`transition-[transform,opacity] duration-200 ${overSide ? "scale-[0.4] opacity-80" : linkOver ? "scale-75 opacity-75" : ""}`}
+            className={`transition-[transform,opacity] duration-200 ${overSide ? "scale-[0.7] opacity-80" : linkOver ? "scale-75 opacity-75" : ""}`}
           >
             <CardFace email={activeEmail} hideLabelId={sourceLabelId} dragging />
           </div>
