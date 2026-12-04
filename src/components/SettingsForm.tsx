@@ -8,6 +8,7 @@ import type { ChatDTO } from "@/lib/types";
 import { ChatImport } from "./ChatImport";
 import { TemplateSettings } from "./TemplateSettings";
 import type { LaneTemplateDTO } from "@/lib/types";
+import type { CustomisedBoard } from "@/lib/board";
 import { THEME_IDS, THEMES, type ThemeId } from "@/lib/themes";
 import { useMail } from "./MailContext";
 import { useTheme } from "./ThemeContext";
@@ -19,13 +20,14 @@ type Props = {
   knownSenders: string[];
   templates: LaneTemplateDTO[];
   defaultTemplateId: string | null;
+  customised: CustomisedBoard[];
 };
 
-export function SettingsForm({ user, ignoredSenders, allowedSenders, knownSenders, templates, defaultTemplateId }: Props) {
+export function SettingsForm({ user, ignoredSenders, allowedSenders, knownSenders, templates, defaultTemplateId, customised }: Props) {
   return (
     <div className="space-y-4">
       <Appearance />
-      <TemplateSettings initial={templates} initialDefault={defaultTemplateId} />
+      <TemplateSettings initial={templates} initialDefault={defaultTemplateId} initialCustomised={customised} />
       <Allowed initial={allowedSenders} />
       <Known initial={knownSenders} />
       <Ignored initial={ignoredSenders} />

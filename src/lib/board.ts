@@ -216,6 +216,35 @@ export async function resolveLabelView(
   return { workspaceId: main.id, lens: labelId === INBOX ? null : { labelId, name }, chain: await labelChain(user, labelId) };
 }
 
+// Label boards that change the lists they inherit: renamed, hidden or reordered
+// lists, and sections of their own. "Use on my board" changes All's lists only,
+// so these may need putting right by hand.
+export type CustomisedBoard = { labelId: string; renamed: { from: string; to: string }[]; hidden: string[]; reordered: boolean; sections: string[] };
+export async function customisedBoards(user: User): Promise<CustomisedBoard[]> {
+  const ws = await db.workspace.findUnique({ where: { userId_labelId: { userId: user.id, labelId: INBOX } }, select: { id: true } });
+  if (!ws) return [];
+  const [lanes, customs] = await Promise.all([
+    db.lane.findMany({ where: { workspaceId: ws.id }, select: { id: true, name: true, labelId: true, parentId: true }, orderBy: { position: "asc" } }),
+    db.laneCustom.findMany({ where: { workspaceId: ws.id } }),
+  ]);
+  const byId = new Map(lanes.map((l) => [l.id, l]));
+  const out = new Map<string, CustomisedBoard>();
+  const of = (labelId: string) => {
+    if (!out.has(labelId)) out.set(labelId, { labelId, renamed: [], hidden: [], reordered: false, sections: [] });
+    return out.get(labelId)!;
+  };
+  for (const c of customs) {
+    const custom = parseLaneCustom(c.names, c.hidden, c.laneOrder);
+    // Only what still points at a list (a deleted list's leftovers don't count).
+    const renamed = Object.entries(custom.names).flatMap(([id, to]) => (byId.has(id) && byId.get(id)!.name !== to ? [{ from: byId.get(id)!.name, to }] : []));
+    const hidden = Object.entries(custom.hidden).flatMap(([id, h]) => (h && byId.has(id) ? [byId.get(id)!.name] : []));
+    const reordered = custom.order.some((id) => byId.has(id));
+    if (renamed.length || hidden.length || reordered) Object.assign(of(c.labelId), { renamed, hidden, reordered });
+  }
+  for (const l of lanes) if (l.labelId && l.parentId) of(l.labelId).sections.push(`${byId.get(l.parentId)?.name ?? "?"} › ${l.name}`);
+  return [...out.values()];
+}
+
 // The user's lane templates, in order (the built-in ones copied in the first time).
 export async function loadLaneTemplates(user: User): Promise<LaneTemplateDTO[]> {
   await ensureTemplates(user);

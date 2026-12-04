@@ -30,7 +30,7 @@ import { parseTemplateLanes } from "@/lib/laneTemplates";
 import { isEmptyCustom, withDescendants } from "@/lib/lanes";
 import { isLocalThread, LOCAL_PREFIX } from "@/lib/format";
 import { createHash, randomUUID } from "crypto";
-import { boardEmailsFor, emailInclude, ensureMainWorkflow, ensureTemplates, eventDTO, laneDTO, parseLaneCustom, snapshotData, toBoardEmail, upsertEmail } from "@/lib/board";
+import { boardEmailsFor, customisedBoards, emailInclude, ensureMainWorkflow, ensureTemplates, type CustomisedBoard, eventDTO, laneDTO, parseLaneCustom, snapshotData, toBoardEmail, upsertEmail } from "@/lib/board";
 import { calendarErrorMessage, createEvent, getEvent, listEvents, listEventsBetween } from "@/lib/calendar";
 
 // ---------- ownership guards ----------
@@ -888,7 +888,7 @@ export async function deleteLaneTemplate(templateId: string) {
 // to a Done-type one first), so cards and sections stay put. Lists left over are
 // removed, their cards moving to the first list (a Done-type list's to the first
 // Done-type one). A label's own extra lists are left alone.
-export async function putTemplateOnBoard(templateId: string): Promise<{ moved?: number; removed?: string[]; error?: string }> {
+export async function putTemplateOnBoard(templateId: string): Promise<{ moved?: number; removed?: string[]; customised?: CustomisedBoard[]; error?: string }> {
   const user = await requireUser();
   const t = await db.laneTemplate.findFirst({ where: { id: templateId, userId: user.id } });
   if (!t) return { error: "That template can't be found." };
@@ -944,7 +944,7 @@ export async function putTemplateOnBoard(templateId: string): Promise<{ moved?: 
     ...(leftover.length ? [db.lane.deleteMany({ where: { id: { in: leftover.map((l) => l.id) } } })] : []),
   ]);
   revalidateBoards();
-  return { moved, removed: leftover.map((l) => l.name) };
+  return { moved, removed: leftover.map((l) => l.name), customised: await customisedBoards(user) };
 }
 
 // ---------- placing emails ----------

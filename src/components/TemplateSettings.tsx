@@ -3,12 +3,23 @@
 import { useState } from "react";
 import { deleteLaneTemplate, saveLaneTemplate, setDefaultLaneTemplate, updateLaneTemplate, putTemplateOnBoard } from "@/app/actions";
 import type { LaneTemplateDTO, TemplateLane } from "@/lib/types";
+import type { CustomisedBoard } from "@/lib/board";
 import { ConfirmButton } from "./ui";
+import { useMail } from "./MailContext";
 
 // Settings: the lane templates, every one editable. The starred one is what a new
 // board starts with; any can be put on the board now ("Use on my board").
-export function TemplateSettings({ initial, initialDefault }: { initial: LaneTemplateDTO[]; initialDefault: string | null }) {
+export function TemplateSettings({
+  initial,
+  initialDefault,
+  initialCustomised,
+}: {
+  initial: LaneTemplateDTO[];
+  initialDefault: string | null;
+  initialCustomised: CustomisedBoard[];
+}) {
   const [list, setList] = useState(initial);
+  const [customised, setCustomised] = useState(initialCustomised);
   const [def, setDef] = useState(initialDefault ?? initial[0]?.id ?? null);
   const [editing, setEditing] = useState<string | null>(null); // a template's id, or "new"
   const [note, setNote] = useState("");
@@ -89,6 +100,7 @@ export function TemplateSettings({ initial, initialDefault }: { initial: LaneTem
                       run(`use:${t.id}`, async () => {
                         const res = await putTemplateOnBoard(t.id);
                         if (res.error) return setError(res.error);
+                        if (res.customised) setCustomised(res.customised);
                         const gone = res.removed?.length ? ` Removed ${res.removed.join(", ")}` : "";
                         const moved = res.moved ? `, ${res.moved} card${res.moved === 1 ? "" : "s"} moved.` : gone ? "." : "";
                         setNote(`Your board now has ${t.lanes.map((l) => l.name).join(", ")}.${gone}${moved}`);
@@ -112,8 +124,14 @@ export function TemplateSettings({ initial, initialDefault }: { initial: LaneTem
         )}
       </ul>
       {list.length === 0 && <p className="text-sm text-muted">No templates. New boards start with Not started, Active, Waiting, Paused and Done.</p>}
-      {note && <p className="mt-2 rounded-lg bg-info-bg px-2 py-1.5 text-xs text-info-ink">{note}</p>}
+      {note && (
+        <p className="mt-2 rounded-lg bg-info-bg px-2 py-1.5 text-xs text-info-ink">
+          {note}
+          {customised.length > 0 && ` ${customised.length} label board${customised.length === 1 ? " has" : "s have"} changes of ${customised.length === 1 ? "its" : "their"} own: check below.`}
+        </p>
+      )}
       {error && <p className="mt-2 text-xs text-bad-ink">{error}</p>}
+      <Customised boards={customised} />
       <div className="mt-3">
         {editing === "new" ? (
           <TemplateEditor
@@ -135,6 +153,44 @@ export function TemplateSettings({ initial, initialDefault }: { initial: LaneTem
         )}
       </div>
     </section>
+  );
+}
+
+// Label boards that change the lists they inherit from All. "Use on my board"
+// leaves these changes as they are, so they may need putting right by hand.
+function Customised({ boards }: { boards: CustomisedBoard[] }) {
+  const { labelNames } = useMail();
+  if (boards.length === 0)
+    return <p className="mt-3 text-xs text-muted">No label board changes its lists: they all follow All&rsquo;s.</p>;
+  const name = (id: string) => labelNames.get(id)?.split("/").join(" › ") ?? "(label removed)";
+  const sorted = [...boards].sort((a, b) => name(a.labelId).localeCompare(name(b.labelId)));
+  return (
+    <div className="mt-4">
+      <h3 className="text-xs font-semibold tracking-wide text-bark uppercase">Customised label boards · {boards.length}</h3>
+      <p className="mb-2 text-xs text-muted">These change the lists they get from All. &ldquo;Use on my board&rdquo; leaves their changes alone, so check them by hand.</p>
+      <ul className="space-y-1.5">
+        {sorted.map((b) => (
+          <li key={b.labelId} className="list-row flex items-start gap-2 px-3 py-2 text-sm">
+            <div className="min-w-0 flex-1">
+              <div className="font-semibold text-walnut">{name(b.labelId)}</div>
+              <ul className="text-xs text-muted">
+                {b.renamed.map((r) => (
+                  <li key={`r:${r.from}`}>
+                    Renamed: {r.from} → {r.to}
+                  </li>
+                ))}
+                {b.hidden.length > 0 && <li>Hidden: {b.hidden.join(", ")}</li>}
+                {b.reordered && <li>Lists in its own order</li>}
+                {b.sections.length > 0 && <li>Own sections: {b.sections.join(", ")}</li>}
+              </ul>
+            </div>
+            <a href={`/l/${encodeURIComponent(b.labelId)}`} className="btn shrink-0">
+              Open
+            </a>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 

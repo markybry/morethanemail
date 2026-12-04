@@ -1,12 +1,12 @@
 import { requireUser } from "@/lib/session";
 import { db } from "@/lib/db";
-import { loadLaneTemplates } from "@/lib/board";
+import { customisedBoards, loadLaneTemplates } from "@/lib/board";
 import { CloseSettings, SettingsForm } from "@/components/SettingsForm";
 
 // Settings: appearance, lists and templates, senders, pinned labels, WhatsApp import and the account.
 export default async function SettingsPage() {
   const user = await requireUser();
-  const templates = await loadLaneTemplates(user);
+  const [templates, customised] = await Promise.all([loadLaneTemplates(user), customisedBoards(user)]);
   const defaultTemplateId = (await db.user.findUnique({ where: { id: user.id }, select: { defaultTemplateId: true } }))?.defaultTemplateId ?? null;
   return (
     <div className="h-full overflow-y-auto">
@@ -22,6 +22,7 @@ export default async function SettingsPage() {
           knownSenders={user.knownSenders}
           templates={templates}
           defaultTemplateId={defaultTemplateId}
+          customised={customised}
         />
       </div>
     </div>
