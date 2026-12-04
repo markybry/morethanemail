@@ -99,6 +99,8 @@ export function MailNav() {
   // A level that no longer exists (label renamed or deleted) falls back to the top.
   const shown = levelNode ? level : "";
   const rows = levelNode?.children ?? tree;
+  // A label's › opens its level; on the level already open, it folds it back up.
+  const openLevel = (path: string) => setLevel((cur) => (cur === path ? parentOf(path) : path));
 
   const q = filter.trim().toLowerCase();
   const matches = useMemo(
@@ -116,6 +118,39 @@ export function MailNav() {
     reloadLabels(res.label);
     router.push(hrefFor(res.label.id));
   };
+
+  // Back up a level, inside the open top-level label. A label dropped here moves up to that level.
+  const back = (
+    <div className="mt-1 px-3 pb-1">
+      <button
+        onClick={() => setLevel(parentOf(shown))}
+        // A label dropped here moves up to the level this goes back to.
+        onDragOver={(e) => {
+          if (!e.dataTransfer.types.includes(LABEL_DRAG)) return;
+          e.preventDefault();
+          e.dataTransfer.dropEffect = "move";
+          setBackOver(true);
+        }}
+        onDragLeave={() => setBackOver(false)}
+        onDrop={(e) => {
+          setBackOver(false);
+          const id = e.dataTransfer.getData(LABEL_DRAG);
+          if (!id) return;
+          e.preventDefault();
+          move(id, parentOf(shown));
+        }}
+        className={`flex max-w-full min-w-0 items-center gap-1 rounded-lg px-2 py-0.5 text-xs font-bold tracking-widest text-side-muted uppercase transition hover:bg-white/10 hover:text-side-accent ${
+          backOver ? "bg-side-accent/25 text-side-strong ring-2 ring-side-accent" : ""
+        }`}
+        title="Back (drop a label here to move it up a level)"
+      >
+        <span aria-hidden className="text-sm leading-none">
+          <span className="glyph">‹</span>
+        </span>
+        <span className="truncate">{shown.includes("/") ? lastOf(parentOf(shown)) : "All labels"}</span>
+      </button>
+    </div>
+  );
 
   return (
     <div>
@@ -200,37 +235,6 @@ export function MailNav() {
         <ThemeIcon icon={theme.icons.workspace} size={16} className="mx-0.5 shrink-0" />
         <span className="font-semibold text-side-strong">All</span>
       </NavRow>
-      {shown && !q && (
-        <div className="mt-1 px-3 pb-1">
-          <button
-            onClick={() => setLevel(parentOf(shown))}
-            // A label dropped here moves up to the level this goes back to.
-            onDragOver={(e) => {
-              if (!e.dataTransfer.types.includes(LABEL_DRAG)) return;
-              e.preventDefault();
-              e.dataTransfer.dropEffect = "move";
-              setBackOver(true);
-            }}
-            onDragLeave={() => setBackOver(false)}
-            onDrop={(e) => {
-              setBackOver(false);
-              const id = e.dataTransfer.getData(LABEL_DRAG);
-              if (!id) return;
-              e.preventDefault();
-              move(id, parentOf(shown));
-            }}
-            className={`flex max-w-full min-w-0 items-center gap-1 rounded-lg px-2 py-0.5 text-xs font-bold tracking-widest text-side-muted uppercase transition hover:bg-white/10 hover:text-side-accent ${
-              backOver ? "bg-side-accent/25 text-side-strong ring-2 ring-side-accent" : ""
-            }`}
-            title="Back (drop a label here to move it up a level)"
-          >
-            <span aria-hidden className="text-sm leading-none">
-              <span className="glyph">‹</span>
-            </span>
-            <span className="truncate">{shown.includes("/") ? lastOf(parentOf(shown)) : "All labels"}</span>
-          </button>
-        </div>
-      )}
       {q ? (
         <div key="filter" className="animate-fade-in">
           {matches.map((l) => (
@@ -248,10 +252,24 @@ export function MailNav() {
           {matches.length === 0 && <p className="px-5 py-1 text-sm text-side-muted">No labels match.</p>}
         </div>
       ) : (
-        <div key={shown} className="animate-fade-in">
-          {levelNode && <LabelRow node={{ ...levelNode, children: [] }} heading activeId={activeId} onOpenLevel={setLevel} onMove={move} onDelete={remove} />}
-          {rows.map((n) => (
-            <LabelRow key={n.path} node={n} activeId={activeId} onOpenLevel={setLevel} onMove={move} onDelete={remove} />
+        // The top-level labels always show; the one being looked into opens
+        // under itself, one level at a time.
+        <div className="animate-fade-in">
+          {tree.map((top) => (
+            <div key={top.path}>
+              <LabelRow node={top} activeId={activeId} onOpenLevel={openLevel} onMove={move} onDelete={remove} />
+              {shown && top.path === shown.split("/")[0] && (
+                <div key={shown} className="animate-fade-in ml-5 border-l border-side-strong/15">
+                  {shown.includes("/") && back}
+                  {shown.includes("/") && levelNode && (
+                    <LabelRow node={{ ...levelNode, children: [] }} heading activeId={activeId} onOpenLevel={openLevel} onMove={move} onDelete={remove} />
+                  )}
+                  {rows.map((n) => (
+                    <LabelRow key={n.path} node={n} activeId={activeId} onOpenLevel={openLevel} onMove={move} onDelete={remove} />
+                  ))}
+                </div>
+              )}
+            </div>
           ))}
         </div>
       )}

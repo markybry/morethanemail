@@ -135,7 +135,8 @@ const GENERAL = "__general"; // the row for cards with no sub-label
 const STALE_DAYS = 7; // a card waiting this long for a reply is flagged
 const REFRESH_MS = 2 * 60_000; // how often cards in a status are checked for new replies
 
-// A row of the board: one sub-label of the label being looked through.
+// A row of the board: one sub-label of the label being looked through, or on All
+// one top-level label (PAL, Personal…), so a big list splits by area.
 type Row = { key: string; labelId: string | null; name: string; path: string };
 
 type Columns = { lanes: LaneDTO[]; unsorted: string[] };
@@ -213,11 +214,24 @@ export function LabelBoard({
   // A label with sub-labels splits each status into one row per sub-label, plus
   // "General" for cards with only the label itself.
   const rows = useMemo<Row[] | null>(() => {
-    if (!lens) return null;
+    if (!lens) {
+      // All: one row per top-level label (whether or not it's a label itself), then "No label".
+      const tops = [...new Set(labels.map((l) => l.name.split("/")[0]))].sort((a, b) => a.localeCompare(b));
+      const byName = new Map(labels.map((l) => [l.name, l.id]));
+      const top = tops.map((name) => ({ key: byName.get(name) ?? `top:${name}`, labelId: byName.get(name) ?? null, name, path: name }));
+      return top.length ? [...top, { key: GENERAL, labelId: null, name: "No label", path: "" }] : null;
+    }
     const base = labelNames.get(lens.labelId) ?? lens.name;
-    const kids = labels
-      .filter((l) => l.name.startsWith(`${base}/`) && !l.name.slice(base.length + 1).includes("/"))
-      .map((l) => ({ key: l.id, labelId: l.id, name: l.name.slice(base.length + 1), path: l.name }));
+    // Only the next level down; deeper labels sit in their parent's row (even a
+    // parent that's only a folder in Gmail, not a label of its own).
+    const byName = new Map(labels.map((l) => [l.name, l.id]));
+    const kidNames = [
+      ...new Set(labels.filter((l) => l.name.startsWith(`${base}/`)).map((l) => l.name.slice(base.length + 1).split("/")[0])),
+    ].sort((a, b) => a.localeCompare(b));
+    const kids = kidNames.map((name) => {
+      const path = `${base}/${name}`;
+      return { key: byName.get(path) ?? `top:${path}`, labelId: byName.get(path) ?? null, name, path };
+    });
     return kids.length ? [...kids, { key: GENERAL, labelId: null, name: "General", path: base }] : null;
   }, [lens, labels, labelNames]);
   const rowOf = useCallback(
@@ -226,7 +240,7 @@ export function LabelBoard({
       const names = cardLabelIds(e)
         .map((id) => labelNames.get(id))
         .filter((n): n is string => !!n);
-      return rows.find((r) => r.labelId && names.some((n) => n === r.path || n.startsWith(`${r.path}/`)))?.key ?? GENERAL;
+      return rows.find((r) => r.key !== GENERAL && names.some((n) => n === r.path || n.startsWith(`${r.path}/`)))?.key ?? GENERAL;
     },
     [rows, labelNames],
   );
@@ -986,7 +1000,7 @@ export function LabelBoard({
     }
     const updated = new Map<string, string[]>();
     for (const [t, ids] of was) {
-      const remove = from?.labelId ? ids.filter((id) => inside(id, from.path)) : [];
+      const remove = from && from.key !== GENERAL ? ids.filter((id) => inside(id, from.path)) : [];
       const res = await setEmailLabels(t, [add], remove);
       if (res.error || !res.labelIds) {
         setSaveError(res.error ?? "Couldn't change the label.");
@@ -2439,8 +2453,10 @@ type CellProps = {
 // One row (sub-label) within a status. Dropping a card here gives it that sub-label.
 function RowGroup({ row, threadIds, cell, showEmpty }: { row: Row; threadIds: string[]; cell: CellProps; showEmpty: boolean }) {
   const { setNodeRef, isOver } = useDroppable({ id: `${LANE}${cell.laneId}#${row.key}` });
-  const { colorOf } = useMail();
-  const color = (row.labelId && colorOf(row.labelId)) || "var(--color-muted)";
+  const { colorOf, colorOfPath } = useMail();
+  const color = (row.labelId ? colorOf(row.labelId) : row.path ? colorOfPath(row.path) : undefined) || "var(--color-muted)";
+  // Folded in every list at once (PAL put away while doing Personal), remembered in this browser.
+  const [open, toggle] = useStoredFlag(`mte.rowOpen.${row.path || row.key}`, true);
   return (
     <div ref={setNodeRef} className={`space-y-2 rounded-2xl p-1 transition-colors ${isOver ? "bg-cream/60" : ""}`}>
       {/* A bar in the label's colour; it stays in sight while its cards scroll. */}
@@ -2448,13 +2464,24 @@ function RowGroup({ row, threadIds, cell, showEmpty }: { row: Row; threadIds: st
         className="sticky top-0 z-10 flex items-center gap-2 rounded-lg border-l-[6px] px-2.5 py-1.5 font-display text-[0.9375rem] leading-tight font-bold text-ink shadow-sm"
         style={{ borderColor: color, background: `color-mix(in srgb, ${color} 32%, var(--color-cream))` }}
       >
-        <span className="min-w-0 flex-1 truncate" title={row.path}>
-          {row.name}
-        </span>
+        <button
+          onClick={toggle}
+          aria-expanded={open}
+          title={open ? `Fold ${row.name} away in every list` : `Show ${row.name}`}
+          className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
+        >
+          <span aria-hidden className="w-3 shrink-0 text-xs text-bark">
+            <span className="glyph">{open ? "▾" : "▸"}</span>
+          </span>
+          <span className="min-w-0 flex-1 truncate" title={row.path.split("/").join(" › ")}>
+            {row.name}
+          </span>
+        </button>
         <span className="rounded-full bg-cream px-2 text-xs font-bold text-bark">{threadIds.length}</span>
       </h4>
-      <Cell {...cell} threadIds={threadIds} rowKey={row.key} showEmpty={showEmpty} />
-      {threadIds.length === 0 && !cell.sections.length && <div className="h-8 rounded-xl border border-dashed border-line" />}
+      {/* Folded, it still takes a dropped card (shown again when unfolded). */}
+      {open && <Cell {...cell} threadIds={threadIds} rowKey={row.key} showEmpty={showEmpty} />}
+      {open && threadIds.length === 0 && !cell.sections.length && <div className="h-8 rounded-xl border border-dashed border-line" />}
     </div>
   );
 }
