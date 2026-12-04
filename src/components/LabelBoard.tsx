@@ -2319,8 +2319,17 @@ function Lane({
           </p>
         )}
         {rows ? (
-          // Empty ones go last, so showing them doesn't push the cards down.
-          [...rows].sort((a, b) => Number(!lane.threadIds.some((t) => rowOf(emails[t]) === a.key)) - Number(!lane.threadIds.some((t) => rowOf(emails[t]) === b.key))).map((r) => {
+          // Empty ones go last, so showing them doesn't push the cards down. On All,
+          // the first list's unlabelled cards are Incoming, at the top: still to sort.
+          // Given a label, a card moves into that label's row: something to do.
+          [...rows]
+            .map((r) => (isFirst && r.key === GENERAL && !r.path ? { ...r, name: "Incoming" } : r))
+            .sort(
+              (a, b) =>
+                Number(b.name === "Incoming" && !b.path) - Number(a.name === "Incoming" && !a.path) ||
+                Number(!lane.threadIds.some((t) => rowOf(emails[t]) === a.key)) - Number(!lane.threadIds.some((t) => rowOf(emails[t]) === b.key)),
+            )
+            .map((r) => {
             const ids = lane.threadIds.filter((t) => rowOf(emails[t]) === r.key);
             if (!ids.length && !showEmptyRows) return null;
             return <RowGroup key={r.key} row={r} threadIds={ids} cell={cell} showEmpty={showEmptyRows} />;
