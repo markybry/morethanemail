@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { fetchWaiting, notWaiting, type Waiting } from "@/app/actions";
 import { senderName, timeAgo } from "@/lib/format";
 import { Loading } from "./Loading";
+import { LabelEdge } from "./LabelEdge";
 import { cached, isFresh, remember } from "@/lib/clientCache";
 
 const NUDGE_DAYS = 3;
@@ -128,9 +129,10 @@ export function WaitingForReplies({
           return (
             <li
               key={w.messageId}
-              className={`list-row group animate-rise flex px-3 py-2 ${compact ? "flex-col gap-1.5" : "items-center gap-3"} ${nudge ? "border-l-4 border-l-mustard" : ""}`}
+              className={`list-row group animate-rise relative flex overflow-hidden py-2 pr-3 pl-4 ${compact ? "flex-col gap-1.5" : "items-center gap-3"}`}
               style={{ animationDelay: `${Math.min(i, 12) * 30}ms` }}
             >
+              <LabelEdge labelIds={w.labelIds} />
               <div className="min-w-0 flex-1">
                 {onOpen ? (
                   <button

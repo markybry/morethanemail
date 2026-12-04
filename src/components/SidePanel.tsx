@@ -4,21 +4,23 @@ import { useEffect, useState } from "react";
 import { LabelEdge } from "./LabelEdge";
 import { cardLabelIds } from "@/lib/cards";
 import type { BoardEmail } from "@/lib/types";
-import { fetchRecentlyOpened, type RecentOpen } from "@/app/actions";
+import { fetchRecentlyOpened, fetchTodayEvents, type RecentOpen, type TodayEvent } from "@/app/actions";
 import { senderName } from "@/lib/format";
 import { useStoredFlag } from "@/lib/stored";
 import { cached, remember } from "@/lib/clientCache";
 import type { Due } from "./DuePicker";
-import { lateCount, SIDE_DELAY_MS, TaskList, useTaskRows, type OnBoard } from "./TaskList";
+import { isLate, SIDE_DELAY_MS, TaskList, TaskRows, useTaskRows, type OnBoard } from "./TaskList";
+import { WaitingForReplies } from "./WaitingForReplies";
 
 const OPENED_KEY = "recentlyOpened";
+const EVENTS_KEY = "todayEvents";
 import { FoldHeader } from "./PanelToggle";
 import { Loading, Spinner } from "./Loading";
 
 // Beside every view (a column of its own on phones), seen through the open
-// label: tasks, opened today, new replies, then WhatsApp chats. Each part folds, and stays folded; one
-// with nothing in it doesn't show. (Sent mail awaiting an answer, and cards
-// waiting too long, move to Waiting and Blocked by themselves.)
+// label: overdue tasks, today's calendar, tasks, opened today, new replies, sent
+// mail waiting for a reply, then WhatsApp chats. Each part folds, and stays
+// folded; one with nothing in it doesn't show.
 export function SidePanel({
   onBoard,
   live,
@@ -43,7 +45,11 @@ export function SidePanel({
   openId: string | null; // the card open now: "Opened today" catches up when it closes
 }) {
   const tasks = useTaskRows(onBoard, live, gone, inLensIds);
-  const late = lateCount(tasks.rows);
+  const overdue = tasks.rows.filter(isLate);
+  const notLate = tasks.rows.filter((r) => !isLate(r));
+  const doneTask = (cardId: string, taskId: string) => (live[cardId] ? toggleTask(cardId, taskId, true) : tasks.finish(cardId, taskId));
+  const [waiting, setWaiting] = useState<number | null>(null);
+  const events = useTodayEvents();
   const replies = onBoard.filter((x) => x.card.newReply);
 
   // Tickets opened today, under the open label, newest first: fetched again each
@@ -74,23 +80,38 @@ export function SidePanel({
   midnight.setHours(0, 0, 0, 0);
   const openedToday = (opened ?? []).filter((r) => new Date(r.at) >= midnight && !gone.has(r.threadId) && inLensIds(r.labelIds));
   const clock = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  // Today's events: on a label, only meetings linked to cards under it.
+  const todayEvents = (events ?? []).filter((e) => labelName === null || (e.cardId && inLensIds(e.labelIds)));
+  const span = (e: TodayEvent) => (e.allDay ? "All day" : e.end > e.start ? `${clock(e.start)}–${clock(e.end)}` : clock(e.start));
 
   return (
     <div className="divide-y divide-dashed divide-line-strong">
-      {/* What needs you now: tasks, opened today, new replies, then WhatsApp chats (the least pressing). */}
+      {/* What needs you now: overdue, today's calendar, tasks, opened today, new replies, waiting, then WhatsApp chats (the least pressing). */}
       <div className="flex items-center gap-2 px-3 pt-3 pb-2">
         <h2 className="font-display text-xl leading-tight font-bold text-ink">Today</h2>
         {loading && <Spinner label="Catching up" />}
       </div>
       {loading && opened === null && <Loading text="Loading today" />}
-      <Section id="tasks" keep title="Tasks" count={tasks.rows.length} alert={late ? `${late} overdue` : undefined}>
-        <TaskList
-          rows={tasks.rows}
-          labelName={labelName}
-          onCreate={onCreateTask}
-          onDone={(cardId, taskId) => (live[cardId] ? toggleTask(cardId, taskId, true) : tasks.finish(cardId, taskId))}
-          onOpen={onOpen}
-        />
+      <Section id="overdue" title="Overdue" count={overdue.length} urgent>
+        <TaskRows rows={overdue} onDone={doneTask} onOpen={onOpen} />
+      </Section>
+      <Section id="calendar" title="Calendar" count={todayEvents.length} hint="Today on your Google Calendar, and the app's own entries for today">
+        <ul className="space-y-1.5">
+          {todayEvents.map((e) => (
+            <Line
+              key={e.id}
+              title={e.title}
+              sub={e.cardId ? "On a card" : "Google Calendar"}
+              right={span(e)}
+              labelIds={e.labelIds}
+              faded={!e.allDay && new Date(e.end > e.start ? e.end : e.start) < new Date()}
+              onClick={() => (e.cardId ? onOpen(e.cardId) : e.htmlLink && window.open(e.htmlLink, "_blank", "noopener"))}
+            />
+          ))}
+        </ul>
+      </Section>
+      <Section id="tasks" keep title="Tasks" count={notLate.length}>
+        <TaskList rows={notLate} labelName={labelName} onCreate={onCreateTask} onDone={doneTask} onOpen={onOpen} />
       </Section>
       <Section id="opened" title="Opened today" count={openedToday.length} hint="Tickets you've opened today, under this label">
         <ul className="space-y-1.5">
@@ -98,7 +119,7 @@ export function SidePanel({
             <Line
               key={r.threadId}
               title={live[r.threadId]?.title ?? r.title}
-              from={r.from}
+              sub={senderName(r.from)}
               right={clock(r.at)}
               labelIds={live[r.threadId] ? cardLabelIds(live[r.threadId]) : r.labelIds}
               onClick={() => onOpen(r.threadId)}
@@ -109,16 +130,50 @@ export function SidePanel({
       <Section id="replies" title="New replies" count={replies.length}>
         <CardRows rows={replies.map(({ card, status }) => ({ card, right: status }))} onOpen={onOpen} empty="No new replies on these cards." />
       </Section>
+      <Section id="waiting" title="Waiting for a reply" count={waiting} hint="Emails you sent that nobody has answered yet">
+        <WaitingForReplies compact className="" keep={(w) => inLensIds(w.labelIds)} onOpen={onOpen} onCount={setWaiting} />
+      </Section>
       {chats}
     </div>
   );
+}
+
+// Today's calendar (the user's own midnight to midnight), fetched once a visit;
+// last time's list shows meanwhile if it's still today's.
+function useTodayEvents() {
+  const day = new Date().toDateString();
+  const [events, setEvents] = useState<TodayEvent[] | null>(() => {
+    const c = cached<{ day: string; events: TodayEvent[] }>(EVENTS_KEY);
+    return c?.day === day ? c.events : null;
+  });
+  useEffect(() => {
+    let on = true;
+    const t = setTimeout(() => {
+      const from = new Date();
+      from.setHours(0, 0, 0, 0);
+      const to = new Date(from);
+      to.setDate(to.getDate() + 1);
+      void fetchTodayEvents(from.toISOString(), to.toISOString())
+        .then((res) => {
+          if (res.error) return;
+          remember(EVENTS_KEY, { day: from.toDateString(), events: res.events }, true);
+          if (on) setEvents(res.events);
+        })
+        .catch(() => {});
+    }, SIDE_DELAY_MS * 2);
+    return () => {
+      on = false;
+      clearTimeout(t);
+    };
+  }, []);
+  return events;
 }
 
 function Section({
   id,
   title,
   count,
-  alert,
+  urgent = false,
   hint,
   keep = false,
   children,
@@ -126,19 +181,24 @@ function Section({
   id: string;
   title: string;
   count: number | null;
-  alert?: string;
+  urgent?: boolean; // the count shows in red
   hint?: string;
   keep?: boolean; // stays open when empty (there's something to type in)
   children: React.ReactNode;
 }) {
   // Empty sections don't show at all (Tasks stays: there's something to type in).
+  // Their contents stay mounted, hidden, for a part that counts itself.
   const [open, toggle] = useStoredFlag(`mte.side.${id}`, true);
-  if (!keep && !count) return null;
+  if (!keep && !count) return <div hidden>{children}</div>;
   return (
     <section aria-label={title} className={`px-3 ${open ? "py-2.5" : "py-1.5"}`}>
       <FoldHeader title={title} open={open} onToggle={toggle} hint={hint}>
-        {count !== null && <span className="text-xs font-semibold text-muted">{count}</span>}
-        {alert && <span className="rounded-full bg-bad-bg px-2 py-0.5 text-[0.6875rem] font-bold text-bad-ink">{alert}</span>}
+        {count !== null &&
+          (urgent ? (
+            <span className="rounded-full bg-bad-bg px-2 py-0.5 text-[0.6875rem] font-bold text-bad-ink">{count}</span>
+          ) : (
+            <span className="text-xs font-semibold text-muted">{count}</span>
+          ))}
       </FoldHeader>
       {/* Kept while folded, so its count stays right. */}
       <div className="mt-2" hidden={!open}>
@@ -153,20 +213,34 @@ function CardRows({ rows, onOpen, empty }: { rows: { card: BoardEmail; right: st
   return (
     <ul className="space-y-1.5">
       {rows.map(({ card, right }) => (
-        <Line key={card.threadId} title={card.title} from={(card.threads[0] ?? card).from} right={right} labelIds={cardLabelIds(card)} onClick={() => onOpen(card.threadId)} />
+        <Line key={card.threadId} title={card.title} sub={senderName((card.threads[0] ?? card).from)} right={right} labelIds={cardLabelIds(card)} onClick={() => onOpen(card.threadId)} />
       ))}
     </ul>
   );
 }
 
-function Line({ title, from, right, labelIds, onClick }: { title: string; from: string; right: string; labelIds: string[]; onClick: () => void }) {
+function Line({
+  title,
+  sub,
+  right,
+  labelIds,
+  faded = false,
+  onClick,
+}: {
+  title: string;
+  sub: string;
+  right: string;
+  labelIds: string[];
+  faded?: boolean; // already over (an event earlier today)
+  onClick: () => void;
+}) {
   return (
-    <li className="list-row relative overflow-hidden">
+    <li className={`list-row relative overflow-hidden ${faded ? "opacity-60" : ""}`}>
       <LabelEdge labelIds={labelIds} />
       <button onClick={onClick} className="flex w-full items-baseline gap-2 py-2 pr-3 pl-4 text-left">
         <div className="min-w-0 flex-1">
           <div className="truncate text-sm text-walnut">{title}</div>
-          <div className="truncate text-xs text-muted">{senderName(from)}</div>
+          <div className="truncate text-xs text-muted">{sub}</div>
         </div>
         <span className="max-w-[45%] shrink-0 truncate text-xs text-muted">{right}</span>
       </button>

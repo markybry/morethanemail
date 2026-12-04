@@ -16,7 +16,7 @@ const OFF_KEY = "offBoardTasks";
 const NO_DUE: Due = { dueDate: null, dueTime: false };
 
 export type OnBoard = { card: BoardEmail; status: string };
-type TaskRow = { task: TaskDTO; card: BoardEmail; status?: string };
+export type TaskRow = { task: TaskDTO; card: BoardEmail; status?: string };
 
 // Cards with open tasks that aren't in a status (tasks added here sit on a filed
 // ticket; mail still to triage), seen through the open label. Those the board
@@ -83,8 +83,7 @@ export function useTaskRows(
   return { rows, finish: off.finish, loading: off.loading };
 }
 
-const isLate = (r: TaskRow) => !!r.task.dueDate && isOverdue(r.task.dueDate, r.task.dueTime);
-export const lateCount = (rows: TaskRow[]) => rows.filter(isLate).length;
+export const isLate = (r: TaskRow) => !!r.task.dueDate && isOverdue(r.task.dueDate, r.task.dueTime);
 
 // The tasks, grouped by when they're due. One added here gets a filed ticket of
 // its own under the open label, which can be opened for notes or given a status.
@@ -162,6 +161,17 @@ export function TaskList({
         </section>
       ))}
     </div>
+  );
+}
+
+// Just the rows (Today's Overdue section).
+export function TaskRows({ rows, onDone, onOpen }: { rows: TaskRow[]; onDone: (cardId: string, taskId: string) => void; onOpen: (threadId: string) => void }) {
+  return (
+    <ul className="space-y-1.5">
+      {rows.map((r, i) => (
+        <TaskLine key={r.task.id} row={r} i={i} onDone={() => onDone(r.card.threadId, r.task.id)} onOpen={onOpen} />
+      ))}
+    </ul>
   );
 }
 

@@ -40,6 +40,20 @@ export async function listEvents(user: User, query: string): Promise<CalendarEve
   return (res.data.items ?? []).map(toEvent).filter((e): e is CalendarEvent => !!e && !e.cancelled);
 }
 
+// Events between two times (e.g. the user's today, from their own midnight), soonest first.
+export async function listEventsBetween(user: User, from: string, to: string): Promise<CalendarEvent[]> {
+  if (user.isDemo) return [];
+  const res = await calendarFor(user).events.list({
+    calendarId: "primary",
+    timeMin: new Date(from).toISOString(),
+    timeMax: new Date(to).toISOString(),
+    singleEvents: true,
+    orderBy: "startTime",
+    maxResults: 50,
+  });
+  return (res.data.items ?? []).map(toEvent).filter((e): e is CalendarEvent => !!e && !e.cancelled);
+}
+
 // One event; null if it has been deleted.
 export async function getEvent(user: User, eventId: string): Promise<CalendarEvent | null> {
   if (user.isDemo) return null;

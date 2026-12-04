@@ -31,7 +31,7 @@ import { isEmptyCustom, withDescendants } from "@/lib/lanes";
 import { isLocalThread, LOCAL_PREFIX } from "@/lib/format";
 import { createHash, randomUUID } from "crypto";
 import { boardEmailsFor, emailInclude, eventDTO, laneDTO, parseLaneCustom, snapshotData, toBoardEmail, upsertEmail } from "@/lib/board";
-import { calendarErrorMessage, createEvent, getEvent, listEvents } from "@/lib/calendar";
+import { calendarErrorMessage, createEvent, getEvent, listEvents, listEventsBetween } from "@/lib/calendar";
 
 // ---------- ownership guards ----------
 
@@ -1162,6 +1162,46 @@ export async function fetchCalendarEntries(from: string, to: string): Promise<{ 
       cardTitle: m.email.title || m.email.subject,
     })),
   };
+}
+
+// Today's calendar, for the Today panel: the day's Google Calendar events (a
+// meeting linked to a card opens the card) and the app's own dated entries.
+// from/to are the user's own midnights, so "today" is theirs.
+export type TodayEvent = { id: string; title: string; start: string; end: string; allDay: boolean; htmlLink: string; cardId: string | null; labelIds: string[] };
+export async function fetchTodayEvents(from: string, to: string): Promise<{ events: TodayEvent[]; error?: string }> {
+  const user = await requireUser();
+  if (Number.isNaN(Date.parse(from)) || Number.isNaN(Date.parse(to))) return { events: [] };
+  const card = { select: { threadId: true, labelIds: true } } as const;
+  try {
+    const [google, entries] = await Promise.all([
+      listEventsBetween(user, from, to),
+      db.cardEntry.findMany({ where: { email: { userId: user.id }, kind: "dated", start: { gte: new Date(from), lt: new Date(to) } }, include: { email: card }, orderBy: { start: "asc" }, take: 50 }),
+    ]);
+    const linked = await db.cardEvent.findMany({ where: { email: { userId: user.id }, eventId: { in: google.map((e) => e.eventId) } }, include: { email: card } });
+    const byEvent = new Map(linked.map((l) => [l.eventId, l.email]));
+    const events: TodayEvent[] = [
+      ...google.map((e) => {
+        const c = byEvent.get(e.eventId);
+        return { id: e.eventId, title: e.title, start: e.start, end: e.end, allDay: e.allDay, htmlLink: e.htmlLink, cardId: c?.threadId ?? null, labelIds: c?.labelIds ?? [] };
+      }),
+      ...entries.map((x) => ({
+        id: x.id,
+        title: x.title,
+        start: x.start.toISOString(),
+        end: x.start.toISOString(),
+        allDay: false,
+        htmlLink: "",
+        cardId: x.email.threadId,
+        labelIds: x.email.labelIds,
+      })),
+    ];
+    // All-day first, then by time.
+    events.sort((a, b) => Number(b.allDay) - Number(a.allDay) || a.start.localeCompare(b.start));
+    return { events };
+  } catch (e) {
+    console.error("fetchTodayEvents failed", e);
+    return { events: [], error: calendarErrorMessage(e) };
+  }
 }
 
 // Mail given a day of its own on the calendar: an entry on its card (the card it
