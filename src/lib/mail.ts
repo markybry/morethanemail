@@ -29,12 +29,26 @@ export function isRateLimited(e: unknown): boolean {
   return status === 403 && /rate ?limit|quota exceeded|too many concurrent/i.test(err.message ?? "");
 }
 
+// Gmail also caps each user's rate per second (about 25 thread lookups), so
+// lookups that do reach Gmail are spaced out per user: a big first load (a
+// label with many sub-labels) takes a little longer instead of being refused.
+const GMAIL_GAP_MS = 55;
+const nextSlot = new Map<string, number>();
+async function paced(userId: string): Promise<void> {
+  const now = Date.now();
+  const at = Math.max(now, nextSlot.get(userId) ?? 0);
+  nextSlot.set(userId, at + GMAIL_GAP_MS);
+  if (nextSlot.size > 500) nextSlot.clear();
+  if (at > now) await new Promise((r) => setTimeout(r, at - now));
+}
+
+// Refused for going too fast: wait and try again, for up to half a minute.
 async function withBackoff<T>(fn: () => Promise<T>): Promise<T> {
   for (let attempt = 0; ; attempt++) {
     try {
       return await fn();
     } catch (e) {
-      if (attempt >= 3 || !isRateLimited(e)) throw e;
+      if (attempt >= 5 || !isRateLimited(e)) throw e;
       await new Promise((r) => setTimeout(r, 1000 * 2 ** attempt + Math.random() * 500));
     }
   }
@@ -181,14 +195,17 @@ export async function listThreads(
 // first list uses it so that every email a sub-label's board shows also shows on
 // the boards above it: one shared page for a label and all its sub-labels let a
 // busy one crowd the others' older mail out. It can mean a couple of hundred
-// lookups the first time (then they're kept), so it goes gently: fewer at once,
-// so Gmail doesn't ask the app to slow down.
+// lookups the first time (then they're kept), spaced out (see paced).
 export async function listThreadsEachLabel(user: User, labels: { id: string; name: string }[]): Promise<ThreadSummary[]> {
   if (user.isDemo || labels.length < 2) return (await listThreads(user, { labels })).threads;
   const gmail = gmailFor(user);
   const pages = await mapLimited(
     labels,
-    (l) => withBackoff(() => gmail.users.threads.list({ userId: "me", labelIds: [l.id], maxResults: 30 })).then((r) => r.data.threads ?? []),
+    (l) =>
+      withBackoff(async () => {
+        await paced(user.id);
+        return gmail.users.threads.list({ userId: "me", labelIds: [l.id], maxResults: 30 });
+      }).then((r) => r.data.threads ?? []),
     3,
   );
   const seen = new Set<string>();
@@ -215,7 +232,10 @@ async function getThreadMeta(user: User, gmail: gmail_v1.Gmail, ref: ThreadRef):
   const cached = threadCache.get(key);
   if (known && cached?.historyId === known) return cached;
   try {
-    const t = await withBackoff(() => gmail.users.threads.get({ userId: "me", id, format: "metadata", metadataHeaders: META_HEADERS }));
+    const t = await withBackoff(async () => {
+      await paced(user.id);
+      return gmail.users.threads.get({ userId: "me", id, format: "metadata", metadataHeaders: META_HEADERS });
+    });
     threadCache.delete(key);
     threadCache.set(key, t.data);
     if (threadCache.size > CACHE_MAX) threadCache.delete(threadCache.keys().next().value!);
