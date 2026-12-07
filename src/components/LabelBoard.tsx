@@ -31,8 +31,8 @@ import {
   deleteLaneTemplate,
   deleteTicket,
   deleteLane,
-  fetchLabelEmails,
   fetchInboxTriage,
+  fetchLabelTriage,
   fetchSenderInbox,
   rememberLabelSenders,
   markOpened,
@@ -344,7 +344,6 @@ export function LabelBoard({
   }, [placed, emails]);
 
   // ----- the label's emails from Gmail (unsorted column) -----
-  const primaryOnly = false; // every inbox tab, so nothing is missed
   // The first column shows what's left to triage, or everything recent (newest
   // first, cards already in a status included) so nothing active is out of sight.
   const [recentIds, setRecentIds] = useState<string[]>([]);
@@ -447,8 +446,9 @@ export function LabelBoard({
         }
       }
       setListLoading(true);
-      // All: the Inbox mail that matters (not Gmail's whole Updates pile).
-      const res = await (triageInbox ? fetchInboxTriage() : fetchLabelEmails(listLabelId, { primaryOnly, eachLabel: true })).finally(
+      // All: the Inbox mail that matters (not Gmail's whole Updates pile). A label:
+      // its mail still to sort (in the Inbox, or new from a filter that skips it).
+      const res = await (triageInbox ? fetchInboxTriage() : fetchLabelTriage(listLabelId)).finally(
         () => seq === loadSeq.current && setListLoading(false),
       );
       if (seq !== loadSeq.current) return;
@@ -472,7 +472,7 @@ export function LabelBoard({
       remember(key, { list: { emails: res.emails }, sent }, true);
       listKey.current = key;
     },
-    [listLabelId, triageInbox, primaryOnly, showList, showSent],
+    [listLabelId, triageInbox, showList, showSent],
   );
 
   useEffect(() => {
@@ -864,7 +864,13 @@ export function LabelBoard({
     () => [
       ...unsorted.filter((t) => emails[t]?.local && !emails[t].hidden),
       ...[
-        ...recentIds.filter((t) => emails[t] && !emails[t].local && !emails[t].hidden && cardLabelIds(emails[t]).includes("INBOX") && !isIgnored(emails[t])),
+        // In the Inbox, or labelled by a Gmail filter that skipped it and still unread.
+        ...recentIds.filter((t) => {
+          const e = emails[t];
+          if (!e || e.local || e.hidden || isIgnored(e)) return false;
+          const ids = cardLabelIds(e);
+          return ids.includes("INBOX") || (hasOwnLabel(e) && ids.includes("UNREAD"));
+        }),
         ...sentIds.filter((t) => isSentOnly(t) && !recentIds.includes(t)),
       ].sort((a, b) => byCardDate(emails[a], emails[b])),
     ],

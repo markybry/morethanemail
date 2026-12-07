@@ -196,16 +196,17 @@ export async function listThreads(
 // ask for exactly the mail a list needs (Primary, or from these senders) rather
 // than the newest page of the whole Inbox, which thousands of notifications in
 // Gmail's Updates tab fill within a day or two, pushing real mail out of sight.
-export async function listSearches(user: User, labelIds: string[], searches: { q: string; max: number }[]): Promise<ThreadSummary[]> {
+// A search with labelIds only looks in mail carrying all of them.
+export async function listSearches(user: User, searches: { q: string; max: number; labelIds?: string[] }[]): Promise<ThreadSummary[]> {
   if (!searches.length) return [];
-  if (user.isDemo) return (await listThreads(user, { labels: labelIds.map((id) => ({ id, name: "" })) })).threads;
+  if (user.isDemo) return (await listThreads(user, { labels: [{ id: INBOX, name: "Inbox" }] })).threads;
   const gmail = gmailFor(user);
   const pages = await mapLimited(
     searches,
     (s) =>
       withBackoff(async () => {
         await paced(user.id);
-        return gmail.users.threads.list({ userId: "me", labelIds: labelIds.length ? labelIds : undefined, q: s.q, maxResults: s.max });
+        return gmail.users.threads.list({ userId: "me", labelIds: s.labelIds?.length ? s.labelIds : undefined, q: s.q, maxResults: s.max });
       }).then((r) => r.data.threads ?? []),
     3,
   );
@@ -213,6 +214,11 @@ export async function listSearches(user: User, labelIds: string[], searches: { q
   const refs = pages.flat().filter((t) => !!t.id && !seen.has(t.id) && !!seen.add(t.id));
   const threads = await summarizeThreads(user, refs, 4);
   return threads.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+}
+
+// "In any of these labels", as a Gmail search term.
+export function labelsSearch(labels: { name: string }[]): string {
+  return `{${labels.map((l) => `label:${searchName(l.name)}`).join(" ")}}`;
 }
 
 // Senders as Gmail search terms, a few dozen to a search (each in braces is
@@ -222,29 +228,6 @@ export function fromSearches(senders: string[], perSearch = 40): string[] {
   const out: string[] = [];
   for (let i = 0; i < terms.length; i += perSearch) out.push(`{${terms.slice(i, i + perSearch).join(" ")}}`);
   return out;
-}
-
-// The newest page of each label on its own, merged, newest first. A board's
-// first list uses it so that every email a sub-label's board shows also shows on
-// the boards above it: one shared page for a label and all its sub-labels let a
-// busy one crowd the others' older mail out. It can mean a couple of hundred
-// lookups the first time (then they're kept), spaced out (see paced).
-export async function listThreadsEachLabel(user: User, labels: { id: string; name: string }[]): Promise<ThreadSummary[]> {
-  if (user.isDemo || labels.length < 2) return (await listThreads(user, { labels })).threads;
-  const gmail = gmailFor(user);
-  const pages = await mapLimited(
-    labels,
-    (l) =>
-      withBackoff(async () => {
-        await paced(user.id);
-        return gmail.users.threads.list({ userId: "me", labelIds: [l.id], maxResults: 30 });
-      }).then((r) => r.data.threads ?? []),
-    3,
-  );
-  const seen = new Set<string>();
-  const refs = pages.flat().filter((t) => !!t.id && !seen.has(t.id) && !!seen.add(t.id));
-  const threads = await summarizeThreads(user, refs, 4);
-  return threads.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
 }
 
 // Thread metadata by thread, kept in server memory. Gmail's list calls give each

@@ -14,8 +14,8 @@ import {
   moveLabelTo,
   deleteLabelTree,
   listThreads,
-  listThreadsEachLabel,
   listSearches,
+  labelsSearch,
   fromSearches,
   INBOX,
   mailErrorMessage,
@@ -69,13 +69,11 @@ type ListResult = { emails: BoardEmail[]; nextPageToken?: string; error?: string
 // message of anything thrown from a server action.
 export async function fetchLabelEmails(
   labelId: string,
-  // eachLabel: the newest page of the label and of each sub-label (a board's first list).
-  opts: { primaryOnly?: boolean; query?: string; pageToken?: string; eachLabel?: boolean } = {},
+  opts: { primaryOnly?: boolean; query?: string; pageToken?: string } = {},
 ): Promise<ListResult> {
   const user = await requireUser();
   try {
     const labels = labelId === "ALL" ? undefined : await labelWithSubLabels(user, labelId);
-    if (opts.eachLabel && labels && labelId !== "INBOX") return { emails: await withStoredMeta(user.id, await listThreadsEachLabel(user, labels)) };
     const res = await listThreads(user, {
       labels,
       inboxOrLabelled: labelId === "ALL",
@@ -92,6 +90,32 @@ export async function fetchLabelEmails(
   }
 }
 
+// Mail a Gmail filter labelled and kept out of the Inbox still needs sorting
+// while it's new and unread; older or read, and not in a list, it's been filed.
+const UNSORTED_FILTERED = "is:unread newer_than:7d";
+
+// A label's board, first list: its mail that may still need sorting. What's in
+// the Inbox under it or a sub-label, and what a Gmail filter labelled without the
+// Inbox (new and unread). Other labelled mail out of the Inbox has been filed:
+// anything that still matters is in a list (those cards come from the database,
+// and unlabelled Inbox mail from its senders from fetchSenderInbox).
+export async function fetchLabelTriage(labelId: string): Promise<ListResult> {
+  const user = await requireUser();
+  try {
+    const labels = await labelWithSubLabels(user, labelId);
+    if (user.isDemo) return { emails: await withStoredMeta(user.id, (await listThreads(user, { labels })).threads) };
+    const any = labelsSearch(labels);
+    const threads = await listSearches(user, [
+      { q: `in:inbox ${any}`, max: 50 },
+      { q: `-in:inbox ${any} ${UNSORTED_FILTERED}`, max: 50 },
+    ]);
+    return { emails: await withStoredMeta(user.id, threads) };
+  } catch (e) {
+    console.error("fetchLabelTriage failed", e);
+    return { emails: [], error: mailErrorMessage(e) };
+  }
+}
+
 // The All board's first list: the Inbox mail that matters. Gmail's Primary tab,
 // starred and Important mail, and from its other tabs (Updates, Promotions, …)
 // only mail from senders the user deals with. Asking for the newest page of the
@@ -102,9 +126,11 @@ export async function fetchInboxTriage(): Promise<ListResult> {
     const ignore = user.ignoredSenders.map((a) => `-from:${a.replace(/[^\w.@+-]/g, "")}`).join(" ");
     // Newest first: the lists keep the latest at the end. A few searches at most.
     const senders = [...user.allowedSenders].reverse().concat([...user.knownSenders].reverse()).slice(0, 160);
-    const threads = await listSearches(user, [INBOX], [
-      { q: `{category:primary is:starred is:important} ${ignore}`.trim(), max: 30 },
-      ...fromSearches(senders).map((s) => ({ q: `-category:primary ${s}`, max: 15 })),
+    const threads = await listSearches(user, [
+      { q: `{category:primary is:starred is:important} ${ignore}`.trim(), max: 30, labelIds: [INBOX] },
+      ...fromSearches(senders).map((s) => ({ q: `-category:primary ${s}`, max: 15, labelIds: [INBOX] })),
+      // Labelled by a Gmail filter that skips the Inbox: new and unread only.
+      { q: `-in:inbox has:userlabels ${UNSORTED_FILTERED}`, max: 30 },
     ]);
     return { emails: await withStoredMeta(user.id, threads) };
   } catch (e) {
@@ -131,8 +157,7 @@ export async function fetchSenderInbox(labelId: string): Promise<ListResult & { 
     );
     const threads = await listSearches(
       user,
-      [INBOX],
-      fromSearches(senders.slice(0, 200)).map((s) => ({ q: `has:nouserlabels ${s}`, max: 20 })),
+      fromSearches(senders.slice(0, 200)).map((s) => ({ q: `has:nouserlabels ${s}`, max: 20, labelIds: [INBOX] })),
     );
     return { emails: await withStoredMeta(user.id, threads), senders };
   } catch (e) {
