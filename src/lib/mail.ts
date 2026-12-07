@@ -180,16 +180,20 @@ export async function listThreads(
 // The newest page of each label on its own, merged, newest first. A board's
 // first list uses it so that every email a sub-label's board shows also shows on
 // the boards above it: one shared page for a label and all its sub-labels let a
-// busy one crowd the others' older mail out.
+// busy one crowd the others' older mail out. It can mean a couple of hundred
+// lookups the first time (then they're kept), so it goes gently: fewer at once,
+// so Gmail doesn't ask the app to slow down.
 export async function listThreadsEachLabel(user: User, labels: { id: string; name: string }[]): Promise<ThreadSummary[]> {
   if (user.isDemo || labels.length < 2) return (await listThreads(user, { labels })).threads;
   const gmail = gmailFor(user);
-  const pages = await mapLimited(labels, (l) =>
-    withBackoff(() => gmail.users.threads.list({ userId: "me", labelIds: [l.id], maxResults: 30 })).then((r) => r.data.threads ?? []),
+  const pages = await mapLimited(
+    labels,
+    (l) => withBackoff(() => gmail.users.threads.list({ userId: "me", labelIds: [l.id], maxResults: 30 })).then((r) => r.data.threads ?? []),
+    3,
   );
   const seen = new Set<string>();
   const refs = pages.flat().filter((t) => !!t.id && !seen.has(t.id) && !!seen.add(t.id));
-  const threads = await summarizeThreads(user, refs);
+  const threads = await summarizeThreads(user, refs, 4);
   return threads.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
 }
 
@@ -224,7 +228,7 @@ async function getThreadMeta(user: User, gmail: gmail_v1.Gmail, ref: ThreadRef):
 
 // Current metadata for specific threads. Threads that no longer exist are left out.
 // Pass list results (with historyId) rather than bare ids where possible, so unchanged threads come from memory.
-export async function summarizeThreads(user: User, threads: ThreadRef[]): Promise<ThreadSummary[]> {
+export async function summarizeThreads(user: User, threads: ThreadRef[], parallel = GMAIL_PARALLEL): Promise<ThreadSummary[]> {
   if (user.isDemo) {
     const ids = threads.map((t) => (typeof t === "string" ? t : t.id));
     return demoThreads().filter((t) => ids.includes(t.threadId));
@@ -233,7 +237,7 @@ export async function summarizeThreads(user: User, threads: ThreadRef[]): Promis
   const results = await mapLimited(threads, async (ref) => {
     const t = await getThreadMeta(user, gmail, ref);
     return t ? summarize(t) : null;
-  });
+  }, parallel);
   return results.filter((t): t is ThreadSummary => t !== null);
 }
 

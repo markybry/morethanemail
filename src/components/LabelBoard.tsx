@@ -418,8 +418,13 @@ export function LabelBoard({
   );
   // Only the latest load shows (the source or filter can change while one is out).
   const loadSeq = useRef(0);
+  // When Gmail asks the app to slow down, the list says so and tries again a
+  // little later, rather than showing an empty first list as if there were nothing.
+  const [listNote, setListNote] = useState("");
+  const loadRef = useRef<(attempt?: number) => Promise<void>>(async () => {});
+  useEffect(() => () => void ++loadSeq.current, []);
   const load = useCallback(
-    async () => {
+    async (attempt = 0) => {
       const seq = ++loadSeq.current;
       if (!triageInbox) setSentIds([]);
       const key = `list:${listLabelId}`;
@@ -435,7 +440,14 @@ export function LabelBoard({
         }
       }
       const res = await fetchLabelEmails(listLabelId, { primaryOnly, eachLabel: true });
-      if (res.error || seq !== loadSeq.current) return;
+      if (seq !== loadSeq.current) return;
+      if (res.error) {
+        const again = attempt < 3;
+        setListNote(again ? "Gmail is busy, so some mail may be missing here. Trying again in a moment…" : res.error);
+        if (again) setTimeout(() => seq === loadSeq.current && void loadRef.current(attempt + 1), 20_000 * (attempt + 1));
+        return;
+      }
+      setListNote("");
       showList(res, false);
       let sent: { emails: BoardEmail[] } | undefined;
       if (triageInbox) {
@@ -461,6 +473,9 @@ export function LabelBoard({
   }, []);
 
   useEffect(() => {
+    loadRef.current = load;
+  }, [load]);
+  useEffect(() => {
     if (prefsReady) void load();
   }, [prefsReady, load]);
 
@@ -478,12 +493,18 @@ export function LabelBoard({
     };
     const hit = cached<{ list: { emails: BoardEmail[] } }>(key);
     if (hit) take(hit.list.emails);
-    if (!hit || !isFresh(key, LIST_FRESH_MS))
+    // Mail from a label's senders comes from here, so a refusal from a busy Gmail
+    // is tried again later rather than leaving that mail out.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const fetchPool = (attempt: number) =>
       void fetchLabelEmails("INBOX", { primaryOnly }).then((res) => {
         if (!res.error) take(res.emails);
+        else if (live && attempt < 3) timer = setTimeout(() => fetchPool(attempt + 1), 20_000 * (attempt + 1));
       });
+    if (!hit || !isFresh(key, LIST_FRESH_MS)) fetchPool(0);
     return () => {
       live = false;
+      clearTimeout(timer);
     };
   }, [prefsReady, triageInbox, primaryOnly, mergeEmails]);
 
@@ -2053,6 +2074,14 @@ export function LabelBoard({
             Undo
           </button>
           <button onClick={() => setUndo(null)} className="btn btn-icon" aria-label="Dismiss">
+            <span className="glyph">✕</span>
+          </button>
+        </div>
+      )}
+      {listNote && !saveError && (
+        <div role="status" className="card-tactile fixed inset-x-4 bottom-4 z-40 mx-auto flex max-w-md items-start gap-2 rounded-2xl px-3 py-2 text-sm text-amber-800">
+          <span className="flex-1">{listNote}</span>
+          <button onClick={() => setListNote("")} className="btn btn-icon" aria-label="Dismiss">
             <span className="glyph">✕</span>
           </button>
         </div>
