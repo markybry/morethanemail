@@ -33,8 +33,6 @@ import {
   deleteLane,
   fetchInboxTriage,
   fetchLabelTriage,
-  fetchSenderInbox,
-  rememberLabelSenders,
   markOpened,
   fetchSentStarted,
   linkCards,
@@ -79,7 +77,7 @@ import { useMedia, useStoredFlag } from "@/lib/stored";
 import { FileUnder } from "./FileUnder";
 import { Loading, Spinner } from "./Loading";
 import type { Due } from "./DuePicker";
-import { cached, isFresh, markStale, remember } from "@/lib/clientCache";
+import { cached, isFresh, remember } from "@/lib/clientCache";
 import { columnMap, EMPTY_CUSTOM, isEmptyCustom, resolveLanes, sectionMap, withDescendants, type BoardLane } from "@/lib/lanes";
 import { DELETE_DROP, fileTargetAt, setFileDrop } from "@/lib/fileDrop";
 
@@ -426,7 +424,6 @@ export function LabelBoard({
   const [listNote, setListNote] = useState("");
   // Asking Gmail for the first list's mail now: the list shows a spinner.
   const [listLoading, setListLoading] = useState(false);
-  const [poolLoading, setPoolLoading] = useState(false);
   const loadRef = useRef<(attempt?: number) => Promise<void>>(async () => {});
   useEffect(() => () => void ++loadSeq.current, []);
   const load = useCallback(
@@ -489,49 +486,6 @@ export function LabelBoard({
   useEffect(() => {
     if (prefsReady) void load();
   }, [prefsReady, load]);
-
-  // Triage on a label also shows unlabelled Inbox mail from that label's senders
-  // (see triageUnsorted). Gmail is searched for exactly that mail, using the
-  // senders kept for the label: the newest page of the whole Inbox is mostly
-  // Updates notifications and left older mail from them out. Kept like the lists.
-  const [inboxPool, setInboxPool] = useState<string[]>([]);
-  const [poolSenders, setPoolSenders] = useState<Set<string>>(() => new Set());
-  const [poolTick, setPoolTick] = useState(0); // new senders kept: search again
-  useEffect(() => {
-    if (!prefsReady || triageInbox) {
-      setInboxPool([]);
-      setPoolSenders(new Set());
-      return;
-    }
-    let live = true;
-    const key = `senders:${listLabelId}`;
-    const take = (res: { emails: BoardEmail[]; senders: string[] }) => {
-      if (!live) return;
-      mergeEmails(res.emails.filter((e) => !emailsRef.current[e.threadId]));
-      setInboxPool(res.emails.filter((e) => !e.partOf).map((e) => e.threadId));
-      setPoolSenders(new Set(res.senders));
-    };
-    const hit = cached<{ emails: BoardEmail[]; senders: string[] }>(key);
-    if (hit) take(hit);
-    // A refusal from a busy Gmail is tried again later rather than leaving that mail out.
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const fetchPool = (attempt: number) => {
-      setPoolLoading(true);
-      void fetchSenderInbox(listLabelId).then((res) => {
-        if (live) setPoolLoading(false);
-        if (!res.error) {
-          take(res);
-          remember(key, { emails: res.emails, senders: res.senders }, true);
-        } else if (live && attempt < 3) timer = setTimeout(() => fetchPool(attempt + 1), 20_000 * (attempt + 1));
-      }, () => live && setPoolLoading(false));
-    };
-    if (!hit || !isFresh(key, LIST_FRESH_MS)) fetchPool(0);
-    return () => {
-      live = false;
-      clearTimeout(timer);
-      setPoolLoading(false);
-    };
-  }, [prefsReady, triageInbox, listLabelId, poolTick, mergeEmails]);
 
   // Emails sorted into lanes may be far down the label; refresh them directly
   // so new replies show. Also fetch an email linked to directly (?thread=).
@@ -777,75 +731,15 @@ export function LabelBoard({
     },
     [triageLabelId, sourceLabelId, inLens, labelNames],
   );
-  // A label's senders: who its mail is from (as far as the app has seen it),
-  // so Inbox mail from them can show when triage is on that label.
-  const labelSenders = useMemo(() => {
-    const out = new Set<string>();
-    if (triageInbox) return out;
-    const mine = me ? senderKey(me) : null;
-    for (const e of Object.values(emails)) {
-      if (e.local || !inTriageLabel(e)) continue;
-      for (const from of [e.from, ...e.threads.map((t) => t.from)]) {
-        const k = senderKey(from);
-        if (k && k !== mine) out.add(k);
-      }
-    }
-    return out;
-  }, [triageInbox, emails, inTriageLabel, me]);
   const triageUnsorted = useMemo(
     () =>
       [
         ...unsorted.filter((t) => inTriageLabel(emails[t])),
-        // Unlabelled Inbox mail from this label's senders (mail with another of your labels is that label's).
-        ...inboxPool.filter((t) => {
-          const e = emails[t];
-          const k = senderKey(e?.from ?? "") ?? "";
-          return !!e && !unsorted.includes(t) && !placed.has(t) && !e.done && !hasOwnLabel(e) && (labelSenders.has(k) || poolSenders.has(k));
-        }),
       ]
         .filter((t) => !emails[t]?.hidden && !isIgnored(emails[t]))
         .sort((a, b) => Number(!!emails[b]?.local) - Number(!!emails[a]?.local) || byCardDate(emails[a], emails[b])),
-    [unsorted, inboxPool, emails, inTriageLabel, isIgnored, placed, labelSenders, poolSenders],
+    [unsorted, emails, inTriageLabel, isIgnored],
   );
-  // Keep who this label's mail is from, under the label each email is in, so the
-  // Inbox search above finds their mail on any visit, before the label's own
-  // mail has loaded. New ones found: search again, once things settle.
-  const keptPairs = useRef(new Set<string>());
-  useEffect(() => {
-    if (triageInbox) return;
-    const mine = me ? senderKey(me) : null;
-    const prefix = `${labelNames.get(triageLabelId) ?? ""}/`;
-    const fresh: { labelId: string; sender: string }[] = [];
-    for (const e of Object.values(emails)) {
-      if (e.local || !inTriageLabel(e)) continue;
-      const under = cardLabelIds(e).filter((id) => id === triageLabelId || !!labelNames.get(id)?.startsWith(prefix));
-      for (const from of [e.from, ...e.threads.map((t) => t.from)]) {
-        const k = senderKey(from);
-        if (!k || k === mine || poolSenders.has(k)) continue;
-        for (const labelId of under) {
-          const pair = `${labelId}|${k}`;
-          if (keptPairs.current.has(pair)) continue;
-          keptPairs.current.add(pair);
-          fresh.push({ labelId, sender: k });
-        }
-      }
-    }
-    if (!fresh.length) return;
-    const forget = () => fresh.forEach((p) => keptPairs.current.delete(`${p.labelId}|${p.sender}`));
-    let sent = false;
-    const t = setTimeout(() => {
-      sent = true;
-      void rememberLabelSenders(fresh).then((added) => {
-        if (added <= 0) return;
-        markStale(`senders:${listLabelId}`);
-        setPoolTick((n) => n + 1);
-      }, forget);
-    }, 1500);
-    return () => {
-      clearTimeout(t);
-      if (!sent) forget();
-    };
-  }, [triageInbox, emails, inTriageLabel, labelNames, triageLabelId, listLabelId, me, poolSenders]);
   const shownUnsorted = useMemo(
     () =>
       inFirstColumn
@@ -1973,7 +1867,7 @@ export function LabelBoard({
               emails={emails}
               labelId={sourceLabelId}
               isFirst={i === 0}
-              loading={i === 0 && (listLoading || poolLoading)}
+              loading={i === 0 && listLoading}
               isLast={i === shownLanes.length - 1}
               inherited={!isOwn(lane)}
               aboveName={aboveName}
