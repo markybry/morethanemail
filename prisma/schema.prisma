@@ -34,6 +34,23 @@ model User {
   activity       Activity[]
   tasks          Task[]
   labelSenders   LabelSender[]
+  threadMetas    ThreadMeta[]
+}
+
+// What Gmail last said about a thread (its subject, senders, dates and labels,
+// not the bodies), at a historyId. Gmail's lists give each thread's current
+// historyId, so a thread that hasn't changed is read from here rather than
+// costing another lookup: Vercel starts fresh server instances often, and each
+// would otherwise ask Gmail again for every email on a board.
+model ThreadMeta {
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  threadId  String
+  historyId String
+  data      Json
+  updatedAt DateTime @updatedAt
+
+  @@id([userId, threadId])
 }
 
 // Who a label's mail is from (a domain, or the whole address for webmail),

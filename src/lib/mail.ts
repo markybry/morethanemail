@@ -2,6 +2,7 @@ import "server-only";
 import type { User } from "@prisma/client";
 import type { gmail_v1 } from "googleapis";
 import { gmailFor } from "./google";
+import { db } from "./db";
 import { parseMessageParts, type Attachment } from "./mime";
 import { demoCreateLabel, demoDeleteLabel, demoLabels, demoModifyLabels, demoRenameLabel, demoThreadDetail, demoThreads } from "./demo-mail";
 
@@ -256,7 +257,74 @@ const CACHE_MAX = 5000;
 
 type ThreadRef = string | { id?: string | null; historyId?: string | null };
 
-async function getThreadMeta(user: User, gmail: gmail_v1.Gmail, ref: ThreadRef): Promise<gmail_v1.Schema$Thread | null> {
+function cacheThread(key: string, t: gmail_v1.Schema$Thread) {
+  threadCache.delete(key);
+  threadCache.set(key, t);
+  if (threadCache.size > CACHE_MAX) threadCache.delete(threadCache.keys().next().value!);
+}
+
+// Just what the app reads of a thread's metadata, to keep in the database.
+function slimThread(t: gmail_v1.Schema$Thread): gmail_v1.Schema$Thread {
+  return {
+    id: t.id,
+    historyId: t.historyId,
+    messages: (t.messages ?? []).map((m) => ({
+      id: m.id,
+      labelIds: m.labelIds,
+      snippet: m.snippet,
+      internalDate: m.internalDate,
+      payload: { headers: m.payload?.headers?.map((h) => ({ name: h.name, value: h.value })) },
+    })),
+  };
+}
+
+// Threads kept in the database (see ThreadMeta) whose historyId is still the one
+// Gmail's list gives go into server memory first, so they aren't looked up
+// again. The database is only a shortcut: if it fails, Gmail is asked as before.
+async function primeThreads(user: User, refs: ThreadRef[]) {
+  const want = new Map<string, string>();
+  for (const r of refs) {
+    if (typeof r === "string" || !r.id || !r.historyId) continue;
+    if (threadCache.get(`${user.id}:${r.id}`)?.historyId !== r.historyId) want.set(r.id, r.historyId);
+  }
+  if (!want.size) return;
+  try {
+    const rows = await db.threadMeta.findMany({ where: { userId: user.id, threadId: { in: [...want.keys()] } }, select: { threadId: true, historyId: true, data: true } });
+    for (const row of rows) if (want.get(row.threadId) === row.historyId) cacheThread(`${user.id}:${row.threadId}`, row.data as gmail_v1.Schema$Thread);
+  } catch (e) {
+    console.warn("Reading kept threads failed", e);
+  }
+}
+
+// Keep what Gmail just said about these threads, for next time.
+async function keepThreads(user: User, threads: gmail_v1.Schema$Thread[]) {
+  const fresh = threads.filter((t) => t.id && t.historyId);
+  if (!fresh.length) return;
+  const ids = fresh.map((t) => t.id!);
+  try {
+    await db.$transaction([
+      db.threadMeta.deleteMany({ where: { userId: user.id, threadId: { in: ids } } }),
+      db.threadMeta.createMany({
+        data: fresh.map((t) => ({ userId: user.id, threadId: t.id!, historyId: t.historyId!, data: slimThread(t) as object })),
+        skipDuplicates: true,
+      }),
+    ]);
+  } catch (e) {
+    console.warn("Keeping threads failed", e);
+  }
+}
+
+// Look threads up (kept ones first), and keep the ones Gmail was asked about.
+async function threadsMeta<T>(user: User, refs: ThreadRef[], fn: (t: gmail_v1.Schema$Thread | null, ref: ThreadRef) => T, parallel = GMAIL_PARALLEL): Promise<T[]> {
+  await primeThreads(user, refs);
+  const gmail = gmailFor(user);
+  const fetched: gmail_v1.Schema$Thread[] = [];
+  const out = await mapLimited(refs, async (ref) => fn(await getThreadMeta(user, gmail, ref, fetched), ref), parallel);
+  await keepThreads(user, fetched);
+  return out;
+}
+
+async function getThreadMeta(user: User, gmail: gmail_v1.Gmail, ref: ThreadRef, fetched?: gmail_v1.Schema$Thread[]): Promise<gmail_v1.Schema$Thread | null> {
   const id = typeof ref === "string" ? ref : ref.id;
   if (!id) return null;
   const known = typeof ref === "string" ? undefined : ref.historyId;
@@ -268,9 +336,8 @@ async function getThreadMeta(user: User, gmail: gmail_v1.Gmail, ref: ThreadRef):
       await paced(user.id);
       return gmail.users.threads.get({ userId: "me", id, format: "metadata", metadataHeaders: META_HEADERS });
     });
-    threadCache.delete(key);
-    threadCache.set(key, t.data);
-    if (threadCache.size > CACHE_MAX) threadCache.delete(threadCache.keys().next().value!);
+    cacheThread(key, t.data);
+    fetched?.push(t.data);
     return t.data;
   } catch (e) {
     if ((e as { code?: number }).code === 404) return null;
@@ -285,11 +352,7 @@ export async function summarizeThreads(user: User, threads: ThreadRef[], paralle
     const ids = threads.map((t) => (typeof t === "string" ? t : t.id));
     return demoThreads().filter((t) => ids.includes(t.threadId));
   }
-  const gmail = gmailFor(user);
-  const results = await mapLimited(threads, async (ref) => {
-    const t = await getThreadMeta(user, gmail, ref);
-    return t ? summarize(t) : null;
-  }, parallel);
+  const results = await threadsMeta(user, threads, (t) => (t ? summarize(t) : null), parallel);
   return results.filter((t): t is ThreadSummary => t !== null);
 }
 
@@ -563,8 +626,7 @@ export async function listStartedByMe(user: User, days = 14): Promise<ThreadSumm
   const addressOf = (v: string) => (v.match(/<([^>]+)>/)?.[1] ?? v).trim().toLowerCase();
   const gmail = gmailFor(user);
   const res = await gmail.users.threads.list({ userId: "me", q: `in:sent -in:inbox -in:chats -in:trash newer_than:${days}d`, maxResults: 25 });
-  const found = await mapLimited(res.data.threads ?? [], async (ref) => {
-    const t = await getThreadMeta(user, gmail, ref);
+  const found = await threadsMeta(user, res.data.threads ?? [], (t) => {
     const first = (t?.messages ?? []).find((m) => !m.labelIds?.includes("DRAFT"));
     return t && first && addressOf(header(first, "From")) === me ? summarize(t) : null;
   });
@@ -580,9 +642,8 @@ export async function listAwaitingReply(user: User, days = 30): Promise<Awaiting
   const addressOf = (v: string) => (v.match(/<([^>]+)>/)?.[1] ?? v).trim().toLowerCase();
   const gmail = gmailFor(user);
   const res = await gmail.users.threads.list({ userId: "me", q: `in:sent newer_than:${days}d -in:chats`, maxResults: 50 });
-  const found = await mapLimited(res.data.threads ?? [], async (ref): Promise<AwaitingReply | null> => {
-      const id = ref.id!;
-      const t = await getThreadMeta(user, gmail, ref);
+  const found = await threadsMeta(user, res.data.threads ?? [], (t, ref): AwaitingReply | null => {
+      const id = typeof ref === "string" ? ref : ref.id!;
       if (!t) return null;
       // Drafts and trashed messages don't count as the last word.
       const msgs = (t.messages ?? []).filter((m) => !m.labelIds?.includes("DRAFT") && !m.labelIds?.includes("TRASH"));

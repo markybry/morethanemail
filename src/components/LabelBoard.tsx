@@ -77,6 +77,7 @@ import { ChatImport } from "./ChatImport";
 import { Chevron } from "./PanelToggle";
 import { useMedia, useStoredFlag } from "@/lib/stored";
 import { FileUnder } from "./FileUnder";
+import { Loading, Spinner } from "./Loading";
 import type { Due } from "./DuePicker";
 import { cached, isFresh, markStale, remember } from "@/lib/clientCache";
 import { columnMap, EMPTY_CUSTOM, isEmptyCustom, resolveLanes, sectionMap, withDescendants, type BoardLane } from "@/lib/lanes";
@@ -424,6 +425,9 @@ export function LabelBoard({
   // When Gmail asks the app to slow down, the list says so and tries again a
   // little later, rather than showing an empty first list as if there were nothing.
   const [listNote, setListNote] = useState("");
+  // Asking Gmail for the first list's mail now: the list shows a spinner.
+  const [listLoading, setListLoading] = useState(false);
+  const [poolLoading, setPoolLoading] = useState(false);
   const loadRef = useRef<(attempt?: number) => Promise<void>>(async () => {});
   useEffect(() => () => void ++loadSeq.current, []);
   const load = useCallback(
@@ -442,8 +446,11 @@ export function LabelBoard({
           return;
         }
       }
+      setListLoading(true);
       // All: the Inbox mail that matters (not Gmail's whole Updates pile).
-      const res = triageInbox ? await fetchInboxTriage() : await fetchLabelEmails(listLabelId, { primaryOnly, eachLabel: true });
+      const res = await (triageInbox ? fetchInboxTriage() : fetchLabelEmails(listLabelId, { primaryOnly, eachLabel: true })).finally(
+        () => seq === loadSeq.current && setListLoading(false),
+      );
       if (seq !== loadSeq.current) return;
       if (res.error) {
         const again = attempt < 3;
@@ -508,17 +515,21 @@ export function LabelBoard({
     if (hit) take(hit);
     // A refusal from a busy Gmail is tried again later rather than leaving that mail out.
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const fetchPool = (attempt: number) =>
+    const fetchPool = (attempt: number) => {
+      setPoolLoading(true);
       void fetchSenderInbox(listLabelId).then((res) => {
+        if (live) setPoolLoading(false);
         if (!res.error) {
           take(res);
           remember(key, { emails: res.emails, senders: res.senders }, true);
         } else if (live && attempt < 3) timer = setTimeout(() => fetchPool(attempt + 1), 20_000 * (attempt + 1));
-      });
+      }, () => live && setPoolLoading(false));
+    };
     if (!hit || !isFresh(key, LIST_FRESH_MS)) fetchPool(0);
     return () => {
       live = false;
       clearTimeout(timer);
+      setPoolLoading(false);
     };
   }, [prefsReady, triageInbox, listLabelId, poolTick, mergeEmails]);
 
@@ -1956,6 +1967,7 @@ export function LabelBoard({
               emails={emails}
               labelId={sourceLabelId}
               isFirst={i === 0}
+              loading={i === 0 && (listLoading || poolLoading)}
               isLast={i === shownLanes.length - 1}
               inherited={!isOwn(lane)}
               aboveName={aboveName}
@@ -2309,6 +2321,7 @@ function Lane({
   emails,
   labelId,
   isFirst,
+  loading,
   isLast,
   inherited,
   aboveName,
@@ -2343,6 +2356,7 @@ function Lane({
   emails: Record<string, BoardEmail>;
   labelId: string;
   isFirst: boolean;
+  loading: boolean; // its mail is being fetched from Gmail now
   isLast: boolean;
   inherited: boolean; // it flows down from the board above: changes are for this label
   aboveName: string;
@@ -2404,6 +2418,7 @@ function Lane({
         <span key={lane.threadIds.length} className={`animate-pop rounded-full px-2 text-[0.6875rem] font-bold text-cream ${colors.count}`}>
           {lane.threadIds.length}
         </span>
+        {loading && <Spinner label="Checking Gmail for mail" className="ml-1" />}
         {inherited && lane.name !== lane.inheritedName && (
           <button
             onClick={() => onRename(lane.inheritedName)}
@@ -2477,6 +2492,7 @@ function Lane({
             <span className="animate-wiggle mr-1 inline-block">✓</span> Archived: they&apos;re in the Inbox view
           </p>
         )}
+        {loading && lane.threadIds.length === 0 && <Loading text="Loading mail" />}
         {rows ? (
           // Empty ones go last, so showing them doesn't push the cards down. On All,
           // the first list's unlabelled cards are Triage, at the top: still to sort.
