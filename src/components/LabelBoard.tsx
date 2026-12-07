@@ -434,7 +434,7 @@ export function LabelBoard({
           return;
         }
       }
-      const res = await fetchLabelEmails(listLabelId, { primaryOnly });
+      const res = await fetchLabelEmails(listLabelId, { primaryOnly, eachLabel: true });
       if (res.error || seq !== loadSeq.current) return;
       showList(res, false);
       let sent: { emails: BoardEmail[] } | undefined;

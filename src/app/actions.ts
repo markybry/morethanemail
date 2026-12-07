@@ -14,6 +14,7 @@ import {
   moveLabelTo,
   deleteLabelTree,
   listThreads,
+  listThreadsEachLabel,
   mailErrorMessage,
   summarizeThreads,
   changedThreadsSince,
@@ -65,11 +66,13 @@ type ListResult = { emails: BoardEmail[]; nextPageToken?: string; error?: string
 // message of anything thrown from a server action.
 export async function fetchLabelEmails(
   labelId: string,
-  opts: { primaryOnly?: boolean; query?: string; pageToken?: string } = {},
+  // eachLabel: the newest page of the label and of each sub-label (a board's first list).
+  opts: { primaryOnly?: boolean; query?: string; pageToken?: string; eachLabel?: boolean } = {},
 ): Promise<ListResult> {
   const user = await requireUser();
   try {
     const labels = labelId === "ALL" ? undefined : await labelWithSubLabels(user, labelId);
+    if (opts.eachLabel && labels && labelId !== "INBOX") return { emails: await withStoredMeta(user.id, await listThreadsEachLabel(user, labels)) };
     const res = await listThreads(user, {
       labels,
       inboxOrLabelled: labelId === "ALL",

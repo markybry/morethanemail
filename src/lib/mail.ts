@@ -177,6 +177,22 @@ export async function listThreads(
   return { threads: await summarizeThreads(user, listed), nextPageToken: res.data.nextPageToken ?? undefined };
 }
 
+// The newest page of each label on its own, merged, newest first. A board's
+// first list uses it so that every email a sub-label's board shows also shows on
+// the boards above it: one shared page for a label and all its sub-labels let a
+// busy one crowd the others' older mail out.
+export async function listThreadsEachLabel(user: User, labels: { id: string; name: string }[]): Promise<ThreadSummary[]> {
+  if (user.isDemo || labels.length < 2) return (await listThreads(user, { labels })).threads;
+  const gmail = gmailFor(user);
+  const pages = await mapLimited(labels, (l) =>
+    withBackoff(() => gmail.users.threads.list({ userId: "me", labelIds: [l.id], maxResults: 30 })).then((r) => r.data.threads ?? []),
+  );
+  const seen = new Set<string>();
+  const refs = pages.flat().filter((t) => !!t.id && !seen.has(t.id) && !!seen.add(t.id));
+  const threads = await summarizeThreads(user, refs);
+  return threads.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+}
+
 // Thread metadata by thread, kept in server memory. Gmail's list calls give each
 // thread's historyId (a version that changes with any new message or label), so
 // a thread whose historyId hasn't moved is served from here instead of costing
