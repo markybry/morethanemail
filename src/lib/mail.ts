@@ -191,6 +191,38 @@ export async function listThreads(
   return { threads: await summarizeThreads(user, listed), nextPageToken: res.data.nextPageToken ?? undefined };
 }
 
+// Several Gmail searches, each its own newest page, merged newest first. Used to
+// ask for exactly the mail a list needs (Primary, or from these senders) rather
+// than the newest page of the whole Inbox, which thousands of notifications in
+// Gmail's Updates tab fill within a day or two, pushing real mail out of sight.
+export async function listSearches(user: User, labelIds: string[], searches: { q: string; max: number }[]): Promise<ThreadSummary[]> {
+  if (!searches.length) return [];
+  if (user.isDemo) return (await listThreads(user, { labels: labelIds.map((id) => ({ id, name: "" })) })).threads;
+  const gmail = gmailFor(user);
+  const pages = await mapLimited(
+    searches,
+    (s) =>
+      withBackoff(async () => {
+        await paced(user.id);
+        return gmail.users.threads.list({ userId: "me", labelIds: labelIds.length ? labelIds : undefined, q: s.q, maxResults: s.max });
+      }).then((r) => r.data.threads ?? []),
+    3,
+  );
+  const seen = new Set<string>();
+  const refs = pages.flat().filter((t) => !!t.id && !seen.has(t.id) && !!seen.add(t.id));
+  const threads = await summarizeThreads(user, refs, 4);
+  return threads.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+}
+
+// Senders as Gmail search terms, a few dozen to a search (each in braces is
+// Gmail's "any of"), so no one search gets too long.
+export function fromSearches(senders: string[], perSearch = 40): string[] {
+  const terms = [...new Set(senders.map((s) => s.trim().toLowerCase().replace(/[^\w.@+-]/g, "")).filter((s) => s.includes(".")))].map((s) => `from:${s}`);
+  const out: string[] = [];
+  for (let i = 0; i < terms.length; i += perSearch) out.push(`{${terms.slice(i, i + perSearch).join(" ")}}`);
+  return out;
+}
+
 // The newest page of each label on its own, merged, newest first. A board's
 // first list uses it so that every email a sub-label's board shows also shows on
 // the boards above it: one shared page for a label and all its sub-labels let a

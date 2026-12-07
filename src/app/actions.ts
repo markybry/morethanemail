@@ -15,6 +15,9 @@ import {
   deleteLabelTree,
   listThreads,
   listThreadsEachLabel,
+  listSearches,
+  fromSearches,
+  INBOX,
   mailErrorMessage,
   summarizeThreads,
   changedThreadsSince,
@@ -87,6 +90,68 @@ export async function fetchLabelEmails(
     console.error("fetchLabelEmails failed", e);
     return { emails: [], error: mailErrorMessage(e) };
   }
+}
+
+// The All board's first list: the Inbox mail that matters. Gmail's Primary tab,
+// starred and Important mail, and from its other tabs (Updates, Promotions, …)
+// only mail from senders the user deals with. Asking for the newest page of the
+// whole Inbox instead let thousands of notifications push real mail out of sight.
+export async function fetchInboxTriage(): Promise<ListResult> {
+  const user = await requireUser();
+  try {
+    const ignore = user.ignoredSenders.map((a) => `-from:${a.replace(/[^\w.@+-]/g, "")}`).join(" ");
+    // Newest first: the lists keep the latest at the end. A few searches at most.
+    const senders = [...user.allowedSenders].reverse().concat([...user.knownSenders].reverse()).slice(0, 160);
+    const threads = await listSearches(user, [INBOX], [
+      { q: `{category:primary is:starred is:important} ${ignore}`.trim(), max: 30 },
+      ...fromSearches(senders).map((s) => ({ q: `-category:primary ${s}`, max: 15 })),
+    ]);
+    return { emails: await withStoredMeta(user.id, threads) };
+  } catch (e) {
+    console.error("fetchInboxTriage failed", e);
+    return { emails: [], error: mailErrorMessage(e) };
+  }
+}
+
+// Inbox mail with none of the user's labels, from a label's senders (it or any
+// sub-label's): it shows in that label's first list. Gmail is searched for
+// exactly that mail, however old, using the senders kept for the label and those
+// of its cards. Returns the senders searched for too.
+export async function fetchSenderInbox(labelId: string): Promise<ListResult & { senders: string[] }> {
+  const user = await requireUser();
+  try {
+    const ids = (await labelWithSubLabels(user, labelId)).map((l) => l.id);
+    const [kept, cards] = await Promise.all([
+      db.labelSender.findMany({ where: { userId: user.id, labelId: { in: ids } }, orderBy: { seenAt: "desc" }, select: { sender: true }, take: 2000 }),
+      db.email.findMany({ where: { userId: user.id, labelIds: { hasSome: ids } }, orderBy: { date: "desc" }, select: { from: true }, take: 500 }),
+    ]);
+    const own = [senderKey(user.email), user.email.toLowerCase()];
+    const senders = [...new Set([...kept.map((s) => s.sender), ...cards.map((e) => senderKey(e.from))])].filter(
+      (s): s is string => !!s && !own.includes(s),
+    );
+    const threads = await listSearches(
+      user,
+      [INBOX],
+      fromSearches(senders.slice(0, 200)).map((s) => ({ q: `has:nouserlabels ${s}`, max: 20 })),
+    );
+    return { emails: await withStoredMeta(user.id, threads), senders };
+  } catch (e) {
+    console.error("fetchSenderInbox failed", e);
+    return { emails: [], senders: [], error: mailErrorMessage(e) };
+  }
+}
+
+// Keep who a label's mail is from (see fetchSenderInbox). Never the user's own
+// address or domain. Returns how many were new.
+export async function rememberLabelSenders(pairs: { labelId: string; sender: string }[]): Promise<number> {
+  const user = await requireUser();
+  const own = [senderKey(user.email), user.email.toLowerCase()];
+  const data = pairs
+    .slice(0, 500)
+    .map((p) => ({ userId: user.id, labelId: p.labelId.slice(0, 100), sender: cleanAddress(p.sender) }))
+    .filter((p) => p.labelId.startsWith("Label_") && p.sender.includes(".") && !own.includes(p.sender));
+  if (!data.length) return 0;
+  return (await db.labelSender.createMany({ data, skipDuplicates: true })).count;
 }
 
 // Mail that arrived between two times, for the Calendar: under a label (and its

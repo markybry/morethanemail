@@ -33,6 +33,21 @@ model User {
   laneTemplates  LaneTemplate[]
   activity       Activity[]
   tasks          Task[]
+  labelSenders   LabelSender[]
+}
+
+// Who a label's mail is from (a domain, or the whole address for webmail),
+// learned as its board shows that mail. Inbox mail with no label from them shows
+// in the label's first list: kept here so Gmail can be searched for exactly that
+// mail before the label's own mail has loaded, however busy the Inbox is.
+model LabelSender {
+  userId  String
+  user    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  labelId String
+  sender  String
+  seenAt  DateTime @default(now())
+
+  @@id([userId, labelId, sender])
 }
 
 // A workflow: a set of statuses (lanes) that cards move through. There is one,
