@@ -429,14 +429,15 @@ export function LabelBoard({
   const [listNote, setListNote] = useState("");
   // Asking Gmail for the first list's mail now: the list shows a spinner.
   const [listLoading, setListLoading] = useState(false);
-  const loadRef = useRef<(attempt?: number) => Promise<void>>(async () => {});
+  const loadRef = useRef<(attempt?: number, force?: boolean) => Promise<void>>(async () => {});
   useEffect(() => () => void ++loadSeq.current, []);
+  // force: ask Gmail now, past the remembered copy (after mail was cleared from the list).
   const load = useCallback(
-    async (attempt = 0) => {
+    async (attempt = 0, force = false) => {
       const seq = ++loadSeq.current;
-      if (!triageInbox) setSentIds([]);
+      if (!triageInbox && !force) setSentIds([]);
       const key = `list:${listLabelId}`;
-      const hit = cached<{ list: { emails: BoardEmail[] }; sent?: { emails: BoardEmail[] } }>(key);
+      const hit = force ? null : cached<{ list: { emails: BoardEmail[] }; sent?: { emails: BoardEmail[] } }>(key);
       if (hit) {
         showList(hit.list, true);
         if (hit.sent) showSent(hit.sent, true);
@@ -632,8 +633,12 @@ export function LabelBoard({
   // Clear a finished status's cards off the board: they're kept in Inbox.
   // Seen through a label, only the cards shown here go.
   // Archive a list's cards (its ⋮ menu): off the board, done, kept in the Inbox view.
-  const archiveDone = async (laneId: string, ids: string[]) => {
+  const archiveDone = async (laneId: string, given: string[]) => {
+    // Only cards really in a list: new mail shown at the top of the first list
+    // isn't in it yet, so it stays (hiding it would only last until the next load).
+    const ids = given.filter((t) => lanes.some((l) => l.threadIds.includes(t)));
     if (!lanes.some((l) => l.id === laneId) || !ids.length) return;
+    acted.current = Date.now();
     // The column also holds the cards of statuses that sit in it.
     const groups = lanes.map((l) => ({ id: l.id, ids: l.threadIds.filter((t) => ids.includes(t)) })).filter((g) => g.ids.length);
     const before = lanes;
@@ -880,6 +885,18 @@ export function LabelBoard({
     setFileDrop({ ready: view === "lanes" || view === "emails" });
     return () => setFileDrop({ ready: false });
   }, [view]);
+  // The first list holds a batch of new mail at a time. Clearing some of it by
+  // hand (moved, archived, deleted, filed) asks Gmail again a moment later, so
+  // mail that didn't fit comes up instead of the list looking empty when it isn't.
+  const triageCount = triageIds.length;
+  const lastCount = useRef(triageCount);
+  useEffect(() => {
+    const before = lastCount.current;
+    lastCount.current = triageCount;
+    if (triageCount >= before || Date.now() - acted.current > 5000) return;
+    const t = setTimeout(() => void loadRef.current(0, true), 2500);
+    return () => clearTimeout(t);
+  }, [triageCount]);
   // Triage just emptied, by hand: someone comes by to say so.
   const [visit, setVisit] = useState(false);
   const hadTriage = useRef(false);
@@ -1960,6 +1977,7 @@ export function LabelBoard({
               cheer={justDone === lane.id}
               onArchive={(ids) => archiveDone(lane.id, ids ?? lane.threadIds)}
               onRestoreArchived={() => void restoreArchived(lane.id)}
+              cardCount={own.threadIds.length}
               onNew={async (t) => void (await newCard(t, { laneId: lane.id }))}
               // Rows only group cards by label (on All and on a label's board): a drop goes in the list, so the
               // list lights up, not a row, and empty rows don't open up as places to drop.
@@ -2316,6 +2334,7 @@ function Lane({
   cheer,
   onArchive,
   onRestoreArchived,
+  cardCount,
   onNew,
   width,
   laneCount,
@@ -2352,6 +2371,7 @@ function Lane({
   cheer: boolean; // its cards were just archived
   onArchive: (ids?: string[]) => void; // archive its cards, or just these (one row's): off the board, done
   onRestoreArchived: () => void; // its last archive back on the board
+  cardCount: number; // cards really in it, not new mail shown at the top of the first list
   onNew: (title: string) => Promise<void>; // a new card with no email, in this status
   width: ReturnType<typeof useStoredWidth>;
   laneCount: number; // how many share the board's width
@@ -2420,11 +2440,11 @@ function Lane({
                   ]
                 : []),
               {
-                label: lane.threadIds.length ? `Archive all cards (${lane.threadIds.length})` : "Archive all cards",
+                label: cardCount ? `Archive all cards (${cardCount})` : "Archive all cards",
                 run: () => onArchive(),
                 tone: "file" as const,
-                disabled: lane.threadIds.length === 0,
-                confirm: `Archive ${lane.threadIds.length} card${lane.threadIds.length === 1 ? "" : "s"}?`,
+                disabled: cardCount === 0,
+                confirm: `Archive ${cardCount} card${cardCount === 1 ? "" : "s"}?`,
                 hint: "Off the board and counted as done. They're kept in the Inbox view; Gmail is left alone.",
               },
               {
