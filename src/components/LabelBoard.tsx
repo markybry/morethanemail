@@ -172,6 +172,7 @@ export function LabelBoard({
   allowedSenders: initialAllowed,
   knownSenders: initialKnown,
   forgottenSenders,
+  updatesIn = false,
 }: {
   workspace: WorkspaceDTO;
   initialEmails: Record<string, BoardEmail>;
@@ -181,6 +182,7 @@ export function LabelBoard({
   allowedSenders: string[];
   knownSenders: string[];
   forgottenSenders: string[];
+  updatesIn?: boolean; // a start date is set: Gmail's Updates tab comes into triage
 }) {
   const { reloadLabels, labelNames, labels, noteLabelUsed, boardChanged, me, colorOf } = useMail();
   // The newest message on a card is the user's own: they replied last.
@@ -862,7 +864,8 @@ export function LabelBoard({
   // Gmail's Updates, Promotions, Social and Forums mail stays out of triage
   // unless it has one of the user's labels, is starred, or its sender is a safe
   // sender (Settings), or it's already been dealt with (in a status, Done or
-  // filed). Gmail's Important flag doesn't lift it.
+  // filed). Gmail's Important flag doesn't lift it. With a start date set,
+  // Updates mail comes in like Primary's.
   const inTray = useCallback(
     (t: string) => {
       const e = emails[t];
@@ -870,9 +873,10 @@ export function LabelBoard({
       if (lanes.some((l) => l.threadIds.includes(t))) return false;
       if (allowed.has(senderAddress(e.from))) return false;
       const ids = cardLabelIds(e);
-      return !ids.includes("STARRED") && ids.some((id) => OTHER_TABS.includes(id));
+      const tabs = updatesIn ? OTHER_TABS.filter((id) => id !== "CATEGORY_UPDATES") : OTHER_TABS;
+      return !ids.includes("STARRED") && ids.some((id) => tabs.includes(id));
     },
-    [triageInbox, emails, lanes, allowed],
+    [triageInbox, emails, lanes, allowed, updatesIn],
   );
   const inboxMain = useMemo(() => shownInbox.filter((t) => !inTray(t)), [shownInbox, inTray]);
   // Learn senders from what the user does with mail: put it in a status, filed it

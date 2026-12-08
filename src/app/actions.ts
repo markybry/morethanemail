@@ -99,8 +99,11 @@ export async function fetchLabelEmails(
 const UNSORTED_FILTERED = "newer_than:7d -from:me";
 // Gmail's other tabs (Updates, Social, Promotions, Forums). Their mail stays out
 // of triage unless it has one of the user's labels, is starred, or comes from a
-// safe sender. Gmail's Important flag doesn't lift it.
-const NOT_OTHER_TABS = "-category:updates -category:social -category:promotions -category:forums";
+// safe sender. Gmail's Important flag doesn't lift it. With a start date there's
+// no backlog, so Updates mail comes in too, to sort (or ignore its sender) as it
+// arrives.
+const notOtherTabs = (user: { startDate: Date | null }) =>
+  `${user.startDate ? "" : "-category:updates "}-category:social -category:promotions -category:forums`;
 // The user's start date (Settings), as a search term: only mail from then on is
 // still to sort. A thread with a message since then counts (a reply brings it).
 const sinceStart = (user: { startDate: Date | null }) => (user.startDate ? ` after:${Math.floor(user.startDate.getTime() / 1000)}` : "");
@@ -144,7 +147,7 @@ export async function fetchInboxTriage(): Promise<ListResult> {
     const groups = await topLabelGroups(user);
     const start = sinceStart(user);
     const { threads, more } = await listSearches(user, [
-      { q: `-has:userlabels ${NOT_OTHER_TABS} ${ignore}${start}`.trim(), max: 30, labelIds: [INBOX] },
+      { q: `-has:userlabels ${notOtherTabs(user)} ${ignore}${start}`.trim(), max: 30, labelIds: [INBOX] },
       { q: `is:starred -has:userlabels ${ignore}${start}`.trim(), max: 15, labelIds: [INBOX] },
       ...groups.map((labels) => ({ q: `${labelsSearch(labels)}${start}`, max: 25, labelIds: [INBOX] })),
       ...fromSearches(senders).map((s) => ({ q: `-category:primary ${s}${start}`, max: 15, labelIds: [INBOX] })),

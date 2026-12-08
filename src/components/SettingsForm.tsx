@@ -284,7 +284,8 @@ function StartDate({ initial }: { initial: string | null }) {
       <p className="mb-2 text-xs text-muted">
         Only mail from this day on comes into To do, so you can start from today without tidying years of old mail first.
         Older mail stays in Gmail as it is, and a reply on an old conversation still comes in. Cards already in your lists
-        aren&rsquo;t affected.
+        aren&rsquo;t affected. With a start date, mail in Gmail&rsquo;s Updates tab comes in too, so you can sort it or ignore its
+        sender as it arrives.
       </p>
       <form
         onSubmit={(e) => {
