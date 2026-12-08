@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMail } from "./MailContext";
+import { LabelDot } from "./LabelDot";
 
 export type PickedLabel = { id: string } | { name: string }; // an existing label, or a new one to make ("Clients/JR" nests it)
 
@@ -176,7 +177,7 @@ export function LabelPicker({
                     } ${it.id ? "" : "italic"}`}
                     title={it.id ? `Label it ${it.path.split("/").join(" › ")}` : "A folder: open it"}
                   >
-                    <span className="inline-block h-2 w-2 shrink-0 rounded-full" style={{ background: it.id ? colorOf(it.id) : "transparent" }} />
+                    <LabelDot color={it.id ? colorOf(it.id) : undefined} className="h-2.5 w-2.5" />
                     <span className="truncate">{q || it.tag ? it.path.split("/").join(" › ") : it.path.split("/").pop()}</span>
                     {it.tag && <span className={`ml-auto shrink-0 text-[0.6875rem] ${it.tag === "suggested" ? "font-bold text-terracotta" : "text-muted"}`}>{it.tag}</span>}
                   </button>

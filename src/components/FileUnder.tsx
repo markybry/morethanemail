@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useMail } from "./MailContext";
 import { LabelPicker, type PickedLabel } from "./LabelPicker";
+import { LabelDot } from "./LabelDot";
 
 // Filing means giving it a label: only labelled things are kept in Inbox.
 // Asked when something with no label is filed. Pick a label, or type a new one
@@ -64,7 +65,7 @@ export function FileUnder({
             <span className="text-xs text-muted">On it:</span>
             {shownApplied.map((id) => (
               <span key={id} className="inline-flex items-center gap-1 rounded-full border border-line bg-row py-0.5 pr-0.5 pl-2 text-xs font-semibold text-bark">
-                <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: colorOf(id) }} aria-hidden />
+                <LabelDot color={colorOf(id)} className="h-2.5 w-2.5" />
                 {labelNames.get(id)!.split("/").join(" › ")}
                 {onRemove && (
                   <button

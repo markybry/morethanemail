@@ -7,6 +7,7 @@ import { dueLabel, isOverdue, senderName, shortDate, timeAgo } from "@/lib/forma
 import { useMail } from "./MailContext";
 import { useTheme } from "./ThemeContext";
 import { cardLabelIds, gmailLinkOf, latestThread, nextAction, senderAddress } from "@/lib/cards";
+import { LabelDot } from "./LabelDot";
 
 // What the board offers its cards: ticking off next actions without opening
 // the card, and how long the card has sat in its status.
@@ -184,7 +185,7 @@ export function CardFace({
         <div className={`flex flex-wrap text-xs ${compact ? "mt-1.5 gap-1 [&>span]:py-0 [&>span]:text-[0.6875rem]" : "mt-2 gap-1.5"}`}>
           {chips.slice(0, compact ? 2 : 3).map((c) => (
             <Badge key={c.key} tone="label">
-              <span className="mr-1 inline-block h-1.5 w-1.5 rounded-full align-middle" style={{ background: c.color }} />
+              <LabelDot color={c.color} className="mr-1 h-2 w-2 align-middle" />
               {c.text}
             </Badge>
           ))}

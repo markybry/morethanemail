@@ -7,6 +7,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { createWorkspace, deleteLabel, moveLabel } from "@/app/actions";
 import type { MailLabel } from "@/lib/mail";
 import { useMail } from "./MailContext";
+import { LabelDot } from "./LabelDot";
 import { ThemeIcon, useTheme } from "./ThemeContext";
 import { makeLabelIcon } from "@/lib/labelColors";
 import { ARCHIVE_DROP, DELETE_DROP, IGNORE_DROP, useFileDragging, useFileOver } from "@/lib/fileDrop";
@@ -171,7 +172,7 @@ export function MailNav() {
             const color = colorOf(id);
             return (
               <NavRow key={id} labelId={id} href={hrefFor(id)} active={activeId === id} activeColor={color}>
-                <LabelDot color={color} />
+                <LabelDot color={color} className="mx-1.5 h-2.5 w-2.5" />
                 <span className="truncate font-semibold text-side-strong" title={label.name}>
                   {label.name.split("/").join(" › ")}
                 </span>
@@ -198,7 +199,7 @@ export function MailNav() {
             const color = colorOf(id);
             return (
               <NavRow key={id} labelId={id} href={hrefFor(id)} active={activeId === id} activeColor={color}>
-                <LabelDot color={color} />
+                <LabelDot color={color} className="mx-1.5 h-2.5 w-2.5" />
                 <span className="truncate text-side-strong" title={label.name}>
                   {label.name.split("/").join(" › ")}
                 </span>
@@ -346,7 +347,7 @@ function LabelRow({
           <ThemeIcon icon={iconOf(node.path)} size={16} />
         </span>
       )}
-      <LabelDot color={color} />
+      <LabelDot color={color} className="mx-1.5 h-2.5 w-2.5" />
       <span
         className={`truncate ${node.label?.unread || topLevel || heading ? "font-bold text-side-strong" : ""}`}
         title={node.path.split("/").join(" › ")}
@@ -618,6 +619,3 @@ function NewLabelInput({ placeholder, onSubmit }: { placeholder: string; onSubmi
 }
 
 // A label's colour, the same dot wherever a label is listed.
-function LabelDot({ color }: { color: string | undefined }) {
-  return <span className="mx-1.5 h-2 w-2 shrink-0 rounded-full ring-2 ring-black/20" style={{ background: color }} aria-hidden />;
-}

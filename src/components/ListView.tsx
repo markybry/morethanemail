@@ -13,6 +13,7 @@ import { Loading } from "./Loading";
 import { Chevron } from "./PanelToggle";
 import { ThreadView } from "./ThreadView";
 import { cached, isFresh, remember } from "@/lib/clientCache";
+import { LabelDot } from "./LabelDot";
 
 // The lists, kept like the board's (see clientCache).
 const FILED_KEY = "filed";
@@ -390,7 +391,7 @@ export function Row({
                 {tag && <span className="rounded-full bg-info-bg px-2 text-[0.6875rem] font-semibold text-info-ink">{tag}</span>}
                 {labels.map((l) => (
                   <span key={l.id} className="max-w-40 truncate rounded-full border border-line bg-paper px-2 text-[0.6875rem] font-semibold text-bark" title={l.name.split("/").join(" › ")}>
-                    <span className="mr-1 inline-block h-1.5 w-1.5 rounded-full align-middle" style={{ background: colorOf(l.id) }} />
+                    <LabelDot color={colorOf(l.id)} className="mr-1 h-2 w-2 align-middle" />
                     {l.name.split("/").join(" › ")}
                   </span>
                 ))}

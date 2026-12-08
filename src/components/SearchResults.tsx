@@ -7,6 +7,7 @@ import { searchEverything, type CardHit } from "@/app/actions";
 import type { BoardEmail } from "@/lib/types";
 import { senderName, shortDate } from "@/lib/format";
 import { useMail } from "./MailContext";
+import { LabelDot } from "./LabelDot";
 
 const cardLink = (threadId: string) => `/l/INBOX?thread=${encodeURIComponent(threadId)}`;
 
@@ -122,7 +123,7 @@ function EmailRow({ email: e, i }: { email: BoardEmail; i: number }) {
           {e.partOf && <span className="rounded-full bg-info-bg px-2 py-0.5 text-[0.6875rem] font-semibold text-info-ink">On a card</span>}
           {labels.map((l) => (
             <span key={l.id} className="rounded-full border border-line bg-paper px-2 py-0.5 text-[0.6875rem] font-semibold text-bark">
-              <span className="mr-1 inline-block h-1.5 w-1.5 rounded-full align-middle" style={{ background: colorOf(l.id) }} />
+              <LabelDot color={colorOf(l.id)} className="mr-1 h-2 w-2 align-middle" />
               {l.name.split("/").join(" › ")}
             </span>
           ))}

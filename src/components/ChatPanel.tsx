@@ -8,6 +8,7 @@ import { Drawer, DrawerHeader } from "./Drawer";
 import { useMail } from "./MailContext";
 import { Loading } from "./Loading";
 import { FoldHeader } from "./PanelToggle";
+import { LabelDot } from "./LabelDot";
 
 // A silence this long starts a new burst: chats have no subjects, but they come
 // in bursts, and a burst is usually one topic. Ticking refines it.
@@ -127,7 +128,7 @@ export function ChatPanel({
         <div className="mt-2 flex flex-wrap items-center gap-1.5">
           {labelIds.map((id) => (
             <span key={id} className="inline-flex items-center gap-1 rounded-md border border-line bg-row px-2 py-0.5 text-xs text-bark">
-              <span className="inline-block h-1.5 w-1.5 rounded-full" style={{ background: colorOf(id) }} />
+              <LabelDot color={colorOf(id)} className="h-2 w-2" />
               {(labelNames.get(id) ?? id).split("/").join(" › ")}
               <button onClick={() => saveLabels(labelIds.filter((x) => x !== id))} className="btn btn-icon btn-danger" title="Take this label off the chat">
                 <span className="glyph">✕</span>
