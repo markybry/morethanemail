@@ -79,7 +79,9 @@ export async function fetchLabelEmails(
     const labels = labelId === "ALL" ? undefined : await labelWithSubLabels(user, labelId);
     const res = await listThreads(user, {
       labels,
-      inboxOrLabelled: labelId === "ALL",
+      // On All, a search covers all mail, labelled or not, so an old email (from
+      // before the start date, say) can be found and dragged onto the board.
+      inboxOrLabelled: labelId === "ALL" && !opts.query?.trim(),
       primaryOnly: opts.primaryOnly,
       query: opts.query,
       pageToken: opts.pageToken,

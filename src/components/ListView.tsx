@@ -219,7 +219,7 @@ function AllMail({
         <input
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search (sender, subject, words)…"
+          placeholder={labelId === "ALL" ? "Search all mail (sender, subject, words)…" : "Search (sender, subject, words)…"}
           className="field min-w-0 flex-1 rounded-xl px-2.5 py-1 text-sm"
         />
         <button disabled={busy} className="btn-press rounded-xl bg-oat px-3 text-sm font-semibold text-bark disabled:opacity-50">
