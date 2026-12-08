@@ -284,8 +284,7 @@ function StartDate({ initial }: { initial: string | null }) {
       <p className="mb-2 text-xs text-muted">
         Only mail from this day on comes into To do, so you can start from today without tidying years of old mail first.
         Older mail stays in Gmail as it is, and a reply on an old conversation still comes in. Cards already in your lists
-        aren&rsquo;t affected. With a start date, mail in Gmail&rsquo;s Updates tab comes in too, so you can sort it or ignore its
-        sender as it arrives.
+        aren&rsquo;t affected.
       </p>
       <form
         onSubmit={(e) => {
@@ -318,7 +317,7 @@ function StartDate({ initial }: { initial: string | null }) {
   );
 }
 
-// Safe senders: their Updates/Social/Promotions/Forums mail comes into triage too.
+// Safe senders: their Social/Promotions/Forums mail comes into triage too.
 function Allowed({ initial }: { initial: string[] }) {
   const [list, setList] = useState(initial);
   const [busy, setBusy] = useState("");
@@ -334,7 +333,7 @@ function Allowed({ initial }: { initial: string[] }) {
   return (
     <Card title="Safe senders">
       <p className="mb-2 text-xs text-muted">
-        Mail Gmail puts in Updates, Social, Promotions or Forums stays out of To do unless it&rsquo;s starred or has
+        Mail Gmail puts in Social, Promotions or Forums stays out of To do unless it&rsquo;s starred or has
         one of your labels (Gmail&rsquo;s Important flag doesn&rsquo;t count). Mail from these senders always comes in.
       </p>
       <form
@@ -391,7 +390,7 @@ function Known({ initial }: { initial: string[] }) {
     <Card title="Known senders">
       <p className="mb-2 text-xs text-muted">
         Learned from mail you&rsquo;ve put in a status, filed or labelled. Unlike safe senders, they don&rsquo;t bring
-        Updates, Social, Promotions or Forums mail into To do. A forgotten one isn&rsquo;t learned again.
+        Social, Promotions or Forums mail into To do. A forgotten one isn&rsquo;t learned again.
       </p>
       {sorted.length === 0 ? (
         <p className="text-sm text-muted">None yet. They&rsquo;re learned as you work through your mail.</p>

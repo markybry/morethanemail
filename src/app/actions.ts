@@ -97,13 +97,11 @@ export async function fetchLabelEmails(
 // a week, read or not (read on a phone first is still new to the board), until
 // it's dealt with here. Threads with only the user's own messages stay out.
 const UNSORTED_FILTERED = "newer_than:7d -from:me";
-// Gmail's other tabs (Updates, Social, Promotions, Forums). Their mail stays out
-// of triage unless it has one of the user's labels, is starred, or comes from a
-// safe sender. Gmail's Important flag doesn't lift it. With a start date there's
-// no backlog, so Updates mail comes in too, to sort (or ignore its sender) as it
-// arrives.
-const notOtherTabs = (user: { startDate: Date | null }) =>
-  `${user.startDate ? "" : "-category:updates "}-category:social -category:promotions -category:forums`;
+// Gmail's Social, Promotions and Forums tabs. Their mail stays out of triage
+// unless it has one of the user's labels, is starred, or comes from a safe
+// sender. Gmail's Important flag doesn't lift it. Updates mail comes in like
+// Primary's: a start date (Settings) keeps old backlog out.
+const NOT_OTHER_TABS = "-category:social -category:promotions -category:forums";
 // The user's start date (Settings), as a search term: only mail from then on is
 // still to sort. A thread with a message since then counts (a reply brings it).
 const sinceStart = (user: { startDate: Date | null }) => (user.startDate ? ` after:${Math.floor(user.startDate.getTime() / 1000)}` : "");
@@ -147,7 +145,7 @@ export async function fetchInboxTriage(): Promise<ListResult> {
     const groups = await topLabelGroups(user);
     const start = sinceStart(user);
     const { threads, more } = await listSearches(user, [
-      { q: `-has:userlabels ${notOtherTabs(user)} ${ignore}${start}`.trim(), max: 30, labelIds: [INBOX] },
+      { q: `-has:userlabels ${NOT_OTHER_TABS} ${ignore}${start}`.trim(), max: 30, labelIds: [INBOX] },
       { q: `is:starred -has:userlabels ${ignore}${start}`.trim(), max: 15, labelIds: [INBOX] },
       ...groups.map((labels) => ({ q: `${labelsSearch(labels)}${start}`, max: 25, labelIds: [INBOX] })),
       ...fromSearches(senders).map((s) => ({ q: `-category:primary ${s}${start}`, max: 15, labelIds: [INBOX] })),
@@ -1848,8 +1846,8 @@ export async function unignoreSender(address: string): Promise<string[]> {
   return list;
 }
 
-// Senders worth seeing: their mail in Gmail's Updates, Promotions, Social or
-// Forums tabs shows with the Primary mail instead of folded into the tray.
+// Senders worth seeing: their mail in Gmail's Promotions, Social or Forums
+// tabs shows with the Primary mail instead of folded into the tray.
 export async function allowSender(address: string): Promise<string[]> {
   const user = await requireUser();
   const a = cleanAddress(address);

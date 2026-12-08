@@ -95,7 +95,7 @@ const LIST_FRESH_MS = 3 * 60_000;
 const CARDS_CHECKED = "cardsChecked";
 
 // Gmail's inbox tabs other than Primary: their mail goes in the Inbox's tray.
-const OTHER_TABS = ["CATEGORY_UPDATES", "CATEGORY_PROMOTIONS", "CATEGORY_SOCIAL", "CATEGORY_FORUMS"];
+const OTHER_TABS = ["CATEGORY_PROMOTIONS", "CATEGORY_SOCIAL", "CATEGORY_FORUMS"];
 
 const VIEW_KEY = "mte.boardView"; // the last view picked: "lanes" (the default), "calendar" or "emails"
 type BoardView = "lanes" | "calendar" | "emails";
@@ -172,7 +172,6 @@ export function LabelBoard({
   allowedSenders: initialAllowed,
   knownSenders: initialKnown,
   forgottenSenders,
-  updatesIn = false,
 }: {
   workspace: WorkspaceDTO;
   initialEmails: Record<string, BoardEmail>;
@@ -182,7 +181,6 @@ export function LabelBoard({
   allowedSenders: string[];
   knownSenders: string[];
   forgottenSenders: string[];
-  updatesIn?: boolean; // a start date is set: Gmail's Updates tab comes into triage
 }) {
   const { reloadLabels, labelNames, labels, noteLabelUsed, boardChanged, me, colorOf } = useMail();
   // The newest message on a card is the user's own: they replied last.
@@ -361,7 +359,7 @@ export function LabelBoard({
   const [prefsReady, setPrefsReady] = useState(false);
   const [view, setView] = useState<BoardView>("lanes");
   // Senders ignored earlier (listed in Settings) stay out of the Inbox column.
-  // Allowed senders' Updates/Promotions mail shows with Primary, not in the tray.
+  // Allowed senders' Promotions/Social mail shows with Primary, not in the tray.
   // Kept here too so a choice made from the tray takes effect straight away.
   const [ignoredList, setIgnoredList] = useState(initialIgnored);
   const [allowedList, setAllowedList] = useState(initialAllowed);
@@ -476,7 +474,7 @@ export function LabelBoard({
         }
       }
       setListLoading(true);
-      // All: the Inbox mail that matters (not Gmail's whole Updates pile). A label:
+      // All: the Inbox mail that matters (not Gmail's whole Promotions pile). A label:
       // its mail still to sort (in the Inbox, or new from a filter that skips it).
       const res = await (triageInbox ? fetchInboxTriage() : fetchLabelTriage(listLabelId)).finally(
         () => seq === loadSeq.current && setListLoading(false),
@@ -861,11 +859,10 @@ export function LabelBoard({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [unsorted, recentIds, sentIds, emails, isIgnored, lanes],
   );
-  // Gmail's Updates, Promotions, Social and Forums mail stays out of triage
+  // Gmail's Promotions, Social and Forums mail stays out of triage
   // unless it has one of the user's labels, is starred, or its sender is a safe
   // sender (Settings), or it's already been dealt with (in a status, Done or
-  // filed). Gmail's Important flag doesn't lift it. With a start date set,
-  // Updates mail comes in like Primary's.
+  // filed). Gmail's Important flag doesn't lift it.
   const inTray = useCallback(
     (t: string) => {
       const e = emails[t];
@@ -873,10 +870,9 @@ export function LabelBoard({
       if (lanes.some((l) => l.threadIds.includes(t))) return false;
       if (allowed.has(senderAddress(e.from))) return false;
       const ids = cardLabelIds(e);
-      const tabs = updatesIn ? OTHER_TABS.filter((id) => id !== "CATEGORY_UPDATES") : OTHER_TABS;
-      return !ids.includes("STARRED") && ids.some((id) => tabs.includes(id));
+      return !ids.includes("STARRED") && ids.some((id) => OTHER_TABS.includes(id));
     },
-    [triageInbox, emails, lanes, allowed, updatesIn],
+    [triageInbox, emails, lanes, allowed],
   );
   const inboxMain = useMemo(() => shownInbox.filter((t) => !inTray(t)), [shownInbox, inTray]);
   // Learn senders from what the user does with mail: put it in a status, filed it

@@ -42,7 +42,6 @@ export default async function LabelPage({
       allowedSenders={user.allowedSenders}
       knownSenders={user.knownSenders}
       forgottenSenders={user.forgottenSenders}
-      updatesIn={!!user.startDate}
     />
   );
 }
