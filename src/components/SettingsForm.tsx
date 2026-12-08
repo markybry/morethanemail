@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { startNavigation } from "./NavProgress";
 import { useRouter } from "next/navigation";
-import { fetchChats, forgetSender, unallowSender, unignoreSender } from "@/app/actions";
+import { allowSender, fetchChats, forgetSender, unallowSender, unignoreSender } from "@/app/actions";
 import type { ChatDTO } from "@/lib/types";
 import { ChatImport } from "./ChatImport";
 import { TemplateSettings } from "./TemplateSettings";
@@ -263,18 +263,46 @@ function WhatsApp() {
   );
 }
 
-// Senders whose Updates/Promotions mail shows with the main Inbox, not in the tray.
+// Safe senders: their Updates/Social/Promotions/Forums mail still comes into triage.
 function Allowed({ initial }: { initial: string[] }) {
   const [list, setList] = useState(initial);
   const [busy, setBusy] = useState("");
+  const [draft, setDraft] = useState("");
+  const add = async () => {
+    const a = draft.trim();
+    if (!a.includes("@")) return;
+    setBusy("+");
+    setList(await allowSender(a));
+    setDraft("");
+    setBusy("");
+  };
   return (
-    <Card title="Always-shown senders">
+    <Card title="Safe senders">
       <p className="mb-2 text-xs text-muted">
-        Mail Gmail puts in Updates, Promotions, Social or Forums is folded into a tray under the Inbox. Mail from these
-        senders shows with your main mail instead.
+        Mail Gmail puts in Updates, Social, Promotions or Forums stays out of To do, even if it&rsquo;s starred or
+        Important. Mail from these senders comes in with your main mail.
       </p>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          void add();
+        }}
+        className="mb-2 flex gap-1.5"
+      >
+        <input
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          type="email"
+          placeholder="name@example.com"
+          aria-label="Add a safe sender"
+          className="field min-w-0 flex-1 rounded-xl px-2.5 py-1.5 text-sm"
+        />
+        <button type="submit" disabled={busy === "+" || !draft.includes("@")} className="btn btn-add shrink-0 disabled:opacity-50">
+          + Add
+        </button>
+      </form>
       {list.length === 0 ? (
-        <p className="text-sm text-muted">None yet. Choose &ldquo;Always show sender&rdquo; on an email in the tray.</p>
+        <p className="text-sm text-muted">None yet.</p>
       ) : (
         <ul className="space-y-1.5">
           {list.map((a) => (
@@ -289,7 +317,7 @@ function Allowed({ initial }: { initial: string[] }) {
                 }}
                 className="btn shrink-0"
               >
-                Back to tray
+                Remove
               </button>
             </li>
           ))}
@@ -307,8 +335,8 @@ function Known({ initial }: { initial: string[] }) {
   return (
     <Card title="Known senders">
       <p className="mb-2 text-xs text-muted">
-        Learned from mail you&rsquo;ve put in a status, filed or labelled. Their mail in the Updates &amp; promotions tray is marked
-        &ldquo;Known sender&rdquo; and comes first. A forgotten one isn&rsquo;t learned again.
+        Learned from mail you&rsquo;ve put in a status, filed or labelled. Unlike safe senders, they don&rsquo;t bring
+        Updates, Social, Promotions or Forums mail into To do. A forgotten one isn&rsquo;t learned again.
       </p>
       {sorted.length === 0 ? (
         <p className="text-sm text-muted">None yet. They&rsquo;re learned as you work through your mail.</p>

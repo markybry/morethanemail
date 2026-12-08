@@ -773,24 +773,19 @@ export function LabelBoard({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [unsorted, recentIds, sentIds, emails, isIgnored, lanes],
   );
-  // Gmail's Updates, Promotions, Social and Forums mail folds into a tray under
-  // the Inbox, unless it's already been dealt with (a status, Done, filed, a
-  // label of yours) or its sender is allowed. Starred mail, threads the user has
-  // replied in, mail Gmail marks Important and mail from a known sender (one
-  // they've worked on mail from) matter whatever Gmail's tab says: they stay up
-  // with the main mail.
-  const isKnown = useCallback((e: BoardEmail) => known.has(senderKey(e.from) ?? ""), [known]);
+  // Gmail's Updates, Promotions, Social and Forums mail stays out of triage
+  // unless its sender is a safe sender ("Always show sender", in Settings) or
+  // it's already been dealt with (in a status, Done or filed). Starred, Important
+  // or replied-to doesn't lift it: only the safe-sender list does.
   const inTray = useCallback(
     (t: string) => {
       const e = emails[t];
-      if (!triageInbox || !e || e.local || e.done || e.hidden || hasOwnLabel(e)) return false;
+      if (!triageInbox || !e || e.local || e.done || e.hidden) return false;
       if (lanes.some((l) => l.threadIds.includes(t))) return false;
-      if (allowed.has(senderAddress(e.from)) || isKnown(e)) return false;
-      const ids = cardLabelIds(e);
-      if (ids.includes("STARRED") || ids.includes("SENT") || ids.includes("IMPORTANT")) return false;
-      return ids.some((id) => OTHER_TABS.includes(id));
+      if (allowed.has(senderAddress(e.from))) return false;
+      return cardLabelIds(e).some((id) => OTHER_TABS.includes(id));
     },
-    [triageInbox, emails, lanes, allowed, isKnown],
+    [triageInbox, emails, lanes, allowed],
   );
   const inboxMain = useMemo(() => shownInbox.filter((t) => !inTray(t)), [shownInbox, inTray]);
   // Learn senders from what the user does with mail: put it in a status, filed it
