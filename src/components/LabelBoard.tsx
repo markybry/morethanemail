@@ -921,6 +921,7 @@ export function LabelBoard({
   // An email opened from a link (search finds old mail, from before the start
   // date or long archived) that isn't on the board shows at the top of the first
   // list, so it can be dragged into a list. Archived or deleted from there, it goes.
+  const [gone, setGone] = useState<Set<string>>(new Set()); // deleted, with Undo still possible
   const pulledWasHidden = useRef<boolean | null>(null);
   const pulledEmail = initialThreadId ? emails[initialThreadId] : undefined;
   if (pulledEmail && pulledWasHidden.current === null) pulledWasHidden.current = !!pulledEmail.hidden;
@@ -930,6 +931,8 @@ export function LabelBoard({
     !pulledEmail.local &&
     !pulledEmail.partOf &&
     !placed.has(initialThreadId) &&
+    !gone.has(initialThreadId) &&
+    !isIgnored(pulledEmail) &&
     !(pulledEmail.hidden && !pulledWasHidden.current)
       ? initialThreadId
       : null;
@@ -939,9 +942,9 @@ export function LabelBoard({
   const triageIds = useMemo(
     () => [
       ...(pulledId ? [pulledId] : []),
-      ...(triageInbox ? inboxMain : triageUnsorted).filter((t) => t !== pulledId && !placed.has(t) && !emails[t]?.done),
+      ...(triageInbox ? inboxMain : triageUnsorted).filter((t) => t !== pulledId && !placed.has(t) && !gone.has(t) && !emails[t]?.done),
     ],
-    [pulledId, triageInbox, inboxMain, triageUnsorted, placed, emails],
+    [pulledId, triageInbox, inboxMain, triageUnsorted, placed, gone, emails],
   );
 
   const wide = useMedia("(min-width: 768px)", true);
@@ -1536,7 +1539,6 @@ export function LabelBoard({
   }, [undo]);
 
   // Says whether it went to Trash.
-  const [gone, setGone] = useState<Set<string>>(new Set());
   const markGone = (id: string, isGone: boolean) =>
     setGone((prev) => {
       const next = new Set(prev);
