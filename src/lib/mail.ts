@@ -209,23 +209,33 @@ export async function listThreads(
 // than the newest page of the whole Inbox, which thousands of notifications in
 // Gmail's Updates tab fill within a day or two, pushing real mail out of sight.
 // A search with labelIds only looks in mail carrying all of them.
-export async function listSearches(user: User, searches: { q: string; max: number; labelIds?: string[] }[]): Promise<ThreadSummary[]> {
-  if (!searches.length) return [];
-  if (user.isDemo) return (await listThreads(user, { labels: [{ id: INBOX, name: "Inbox" }] })).threads;
+// With pageToken, a search carries on from where it stopped. `more` lists the
+// searches Gmail has further results for, ready to ask for the next page.
+export type MailSearch = { q: string; max: number; labelIds?: string[]; pageToken?: string };
+export async function listSearches(user: User, searches: MailSearch[]): Promise<{ threads: ThreadSummary[]; more: MailSearch[] }> {
+  if (!searches.length) return { threads: [], more: [] };
+  if (user.isDemo) return { threads: (await listThreads(user, { labels: [{ id: INBOX, name: "Inbox" }] })).threads, more: [] };
   const gmail = gmailFor(user);
   const pages = await mapLimited(
     searches,
     (s) =>
       withBackoff(async () => {
         await paced(user.id);
-        return gmail.users.threads.list({ userId: "me", labelIds: s.labelIds?.length ? s.labelIds : undefined, q: s.q, maxResults: s.max });
-      }).then((r) => r.data.threads ?? []),
+        return gmail.users.threads.list({
+          userId: "me",
+          labelIds: s.labelIds?.length ? s.labelIds : undefined,
+          q: s.q,
+          maxResults: s.max,
+          pageToken: s.pageToken,
+        });
+      }).then((r) => ({ threads: r.data.threads ?? [], next: r.data.nextPageToken ?? undefined })),
     3,
   );
   const seen = new Set<string>();
-  const refs = pages.flat().filter((t) => !!t.id && !seen.has(t.id) && !!seen.add(t.id));
+  const refs = pages.flatMap((p) => p.threads).filter((t) => !!t.id && !seen.has(t.id) && !!seen.add(t.id));
   const threads = await summarizeThreads(user, refs, 4);
-  return threads.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+  const more = searches.flatMap((s, i) => (pages[i].next ? [{ ...s, pageToken: pages[i].next }] : []));
+  return { threads: threads.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()), more };
 }
 
 // "In any of these labels", as a Gmail search term.

@@ -18,6 +18,7 @@ import {
   labelsSearch,
   fromSearches,
   topLabelGroups,
+  type MailSearch,
   INBOX,
   mailErrorMessage,
   summarizeThreads,
@@ -63,7 +64,8 @@ const revalidateBoards = () => revalidatePath("/l/[labelId]", "page");
 
 // ---------- mail ----------
 
-type ListResult = { emails: BoardEmail[]; nextPageToken?: string; error?: string };
+// more: for a first list, the searches Gmail has further mail for (see fetchMoreTriage).
+type ListResult = { emails: BoardEmail[]; nextPageToken?: string; more?: MailSearch[]; error?: string };
 
 // One page of a label's emails, its sub-labels' included; "ALL" for the Inbox
 // plus everything labelled, newest first. Errors come back as readable text because production hides the
@@ -112,11 +114,11 @@ export async function fetchLabelTriage(labelId: string): Promise<ListResult> {
     const labels = await labelWithSubLabels(user, labelId);
     if (user.isDemo) return { emails: await withStoredMeta(user.id, (await listThreads(user, { labels })).threads) };
     const any = labelsSearch(labels);
-    const threads = await listSearches(user, [
+    const { threads, more } = await listSearches(user, [
       { q: `in:inbox ${any}`, max: 50 },
       { q: `-in:inbox ${any} ${UNSORTED_FILTERED}`, max: 50 },
     ]);
-    return { emails: await withStoredMeta(user.id, threads) };
+    return { emails: await withStoredMeta(user.id, threads), more };
   } catch (e) {
     console.error("fetchLabelTriage failed", e);
     return { emails: [], error: mailErrorMessage(e) };
@@ -136,7 +138,7 @@ export async function fetchInboxTriage(): Promise<ListResult> {
     // Safe senders, newest of the list first.
     const senders = [...user.allowedSenders].reverse().slice(0, 160);
     const groups = await topLabelGroups(user);
-    const threads = await listSearches(user, [
+    const { threads, more } = await listSearches(user, [
       { q: `-has:userlabels ${NOT_OTHER_TABS} ${ignore}`.trim(), max: 30, labelIds: [INBOX] },
       { q: `is:starred -has:userlabels ${ignore}`.trim(), max: 15, labelIds: [INBOX] },
       ...groups.map((labels) => ({ q: labelsSearch(labels), max: 25, labelIds: [INBOX] })),
@@ -144,9 +146,36 @@ export async function fetchInboxTriage(): Promise<ListResult> {
       // Labelled by a Gmail filter that skips the Inbox: the last week's, read or not.
       { q: `-in:inbox has:userlabels ${UNSORTED_FILTERED}`, max: 60 },
     ]);
-    return { emails: await withStoredMeta(user.id, threads) };
+    return { emails: await withStoredMeta(user.id, threads), more };
   } catch (e) {
     console.error("fetchInboxTriage failed", e);
+    return { emails: [], error: mailErrorMessage(e) };
+  }
+}
+
+// The next page of a first list: each search Gmail said had more, carried on
+// from where it stopped. (The searches only ever read the user's own mail.)
+export async function fetchMoreTriage(searches: MailSearch[]): Promise<ListResult> {
+  const user = await requireUser();
+  const ok = (s: MailSearch) =>
+    typeof s?.q === "string" &&
+    s.q.length <= 8000 &&
+    Number.isInteger(s.max) &&
+    s.max > 0 &&
+    s.max <= 60 &&
+    typeof s.pageToken === "string" &&
+    s.pageToken.length <= 1000 &&
+    (s.labelIds === undefined || (Array.isArray(s.labelIds) && s.labelIds.every((l) => l === INBOX)));
+  const clean = (Array.isArray(searches) ? searches : []).slice(0, 40).filter(ok);
+  if (!clean.length) return { emails: [], more: [] };
+  try {
+    const { threads, more } = await listSearches(
+      user,
+      clean.map((s) => ({ q: s.q, max: s.max, labelIds: s.labelIds, pageToken: s.pageToken })),
+    );
+    return { emails: await withStoredMeta(user.id, threads), more };
+  } catch (e) {
+    console.error("fetchMoreTriage failed", e);
     return { emails: [], error: mailErrorMessage(e) };
   }
 }

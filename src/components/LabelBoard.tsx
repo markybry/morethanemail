@@ -35,6 +35,7 @@ import {
   deleteLane,
   fetchInboxTriage,
   fetchLabelTriage,
+  fetchMoreTriage,
   ignoreSenders,
   unignoreSender,
   markOpened,
@@ -81,6 +82,7 @@ import { useMedia, useStoredFlag } from "@/lib/stored";
 import { FileUnder } from "./FileUnder";
 import { Loading, Spinner } from "./Loading";
 import type { Due } from "./DuePicker";
+import type { MailSearch } from "@/lib/mail";
 import { cached, isFresh, remember } from "@/lib/clientCache";
 import { columnMap, EMPTY_CUSTOM, isEmptyCustom, resolveLanes, sectionMap, withDescendants, type BoardLane } from "@/lib/lanes";
 import { ARCHIVE_DROP, DELETE_DROP, IGNORE_DROP, fileTargetAt, setFileDrop } from "@/lib/fileDrop";
@@ -422,6 +424,27 @@ export function LabelBoard({
     },
     [workspace.id, mergeEmails],
   );
+  // What Gmail still has for the first list beyond what's shown: the searches to
+  // carry on, page by page, as the list is scrolled to its end.
+  const [more, setMore] = useState<MailSearch[]>([]);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const moreKey = `more:list:${listLabelId}`;
+  // The next page, added below what's there.
+  const loadMore = async () => {
+    if (loadingMore || !more.length) return;
+    setLoadingMore(true);
+    const res = await fetchMoreTriage(more).finally(() => setLoadingMore(false));
+    if (res.error) return setListNote(res.error);
+    mergeEmails(res.emails);
+    const cardIds = [...new Set(res.emails.map((e) => e.partOf ?? e.threadId))];
+    setRecentIds((prev) => [...prev, ...cardIds.filter((id) => !prev.includes(id))]);
+    const ids = res.emails
+      .filter((e) => !e.hidden && !placedRef.current.has(e.threadId) && !(e.homeId && e.homeId !== workspace.id) && !e.partOf && !e.done)
+      .map((e) => e.threadId);
+    setUnsorted((prev) => [...prev, ...ids.filter((id) => !prev.includes(id))]);
+    setMore(res.more ?? []);
+    remember(moreKey, res.more ?? []);
+  };
   // Only the latest load shows (the source or filter can change while one is out).
   const loadSeq = useRef(0);
   // When Gmail asks the app to slow down, the list says so and tries again a
@@ -441,6 +464,7 @@ export function LabelBoard({
       if (hit) {
         showList(hit.list, true);
         if (hit.sent) showSent(hit.sent, true);
+        setMore(cached<MailSearch[]>(`more:${key}`) ?? []);
         // Fetched moments ago: don't ask Gmail again (the board's own checks
         // for new replies still run).
         if (isFresh(key, LIST_FRESH_MS)) {
@@ -463,6 +487,8 @@ export function LabelBoard({
       }
       setListNote("");
       showList(res, false);
+      setMore(res.more ?? []);
+      remember(`more:${key}`, res.more ?? []);
       let sent: { emails: BoardEmail[] } | undefined;
       if (triageInbox) {
         const s = await fetchSentStarted();
@@ -1977,6 +2003,9 @@ export function LabelBoard({
               cheer={justDone === lane.id}
               onArchive={(ids) => archiveDone(lane.id, ids ?? lane.threadIds)}
               onRestoreArchived={() => void restoreArchived(lane.id)}
+              moreToLoad={i === 0 && more.length > 0}
+              loadingMore={i === 0 && loadingMore}
+              onLoadMore={() => void loadMore()}
               cardCount={own.threadIds.length}
               onNew={async (t) => void (await newCard(t, { laneId: lane.id }))}
               // Rows only group cards by label (on All and on a label's board): a drop goes in the list, so the
@@ -2335,6 +2364,9 @@ function Lane({
   onArchive,
   onRestoreArchived,
   cardCount,
+  moreToLoad,
+  loadingMore,
+  onLoadMore,
   onNew,
   width,
   laneCount,
@@ -2372,6 +2404,9 @@ function Lane({
   onArchive: (ids?: string[]) => void; // archive its cards, or just these (one row's): off the board, done
   onRestoreArchived: () => void; // its last archive back on the board
   cardCount: number; // cards really in it, not new mail shown at the top of the first list
+  moreToLoad: boolean; // the first list: Gmail has more mail for it than is shown
+  loadingMore: boolean;
+  onLoadMore: () => void;
   onNew: (title: string) => Promise<void>; // a new card with no email, in this status
   width: ReturnType<typeof useStoredWidth>;
   laneCount: number; // how many share the board's width
@@ -2509,6 +2544,7 @@ function Lane({
         ) : (
           <Cell {...cell} threadIds={lane.threadIds} showEmpty />
         )}
+        {(moreToLoad || loadingMore) && <LoadMore busy={loadingMore} onLoad={onLoadMore} />}
       </div>
       <div className="space-y-2 px-2.5 pb-2.5">
         {addingSection && (
@@ -2915,5 +2951,33 @@ function ColumnTabs({
         </button>
       ))}
     </nav>
+  );
+}
+
+// The end of the first list when Gmail has more for it: loads the next page by
+// itself once scrolled into view, or on a click.
+function LoadMore({ busy, onLoad }: { busy: boolean; onLoad: () => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const load = useRef(onLoad);
+  useEffect(() => {
+    load.current = onLoad;
+  }, [onLoad]);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || busy) return;
+    const seen = new IntersectionObserver((entries) => entries.some((e) => e.isIntersecting) && load.current(), { rootMargin: "200px" });
+    seen.observe(el);
+    return () => seen.disconnect();
+  }, [busy]);
+  return (
+    <div ref={ref} className="flex justify-center py-2">
+      {busy ? (
+        <Spinner label="Loading more mail" />
+      ) : (
+        <button onClick={onLoad} className="btn">
+          Load more mail
+        </button>
+      )}
+    </div>
   );
 }
