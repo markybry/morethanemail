@@ -6,6 +6,7 @@ import { useSyncExternalStore } from "react";
 export const FILE_AREA = "area"; // the File area; anything else is a label's id
 export const DELETE_DROP = "delete"; // the Delete target at the top while dragging
 export const IGNORE_DROP = "ignore"; // under it: ignore the sender
+export const ARCHIVE_DROP = "archive"; // and archive it: out of the Inbox and off the board
 
 type State = { ready: boolean; dragging: boolean; over: string | null };
 let state: State = { ready: false, dragging: false, over: null };

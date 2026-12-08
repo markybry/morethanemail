@@ -9,7 +9,7 @@ import type { MailLabel } from "@/lib/mail";
 import { useMail } from "./MailContext";
 import { ThemeIcon, useTheme } from "./ThemeContext";
 import { makeLabelIcon } from "@/lib/labelColors";
-import { DELETE_DROP, IGNORE_DROP, useFileDragging, useFileOver } from "@/lib/fileDrop";
+import { ARCHIVE_DROP, DELETE_DROP, IGNORE_DROP, useFileDragging, useFileOver } from "@/lib/fileDrop";
 
 type Node = { segment: string; path: string; label?: MailLabel; children: Node[] };
 
@@ -528,6 +528,7 @@ function DeleteDrop() {
   const dragging = useFileDragging();
   const over = useFileOver(DELETE_DROP);
   const overIgnore = useFileOver(IGNORE_DROP);
+  const overArchive = useFileOver(ARCHIVE_DROP);
   if (!dragging) return null;
   const target = "animate-fade-in flex items-center justify-center gap-2 rounded-xl border-2 border-dashed px-3 text-sm font-bold transition";
   const idle = "border-side-strong/40 bg-black/25 text-side-strong";
@@ -542,6 +543,13 @@ function DeleteDrop() {
         className={`${target} mt-1.5 py-2 ${overIgnore ? "border-warn-ink bg-warn-bg text-warn-ink" : idle}`}
       >
         <span className="glyph">🔕</span> Ignore sender
+      </div>
+      <div
+        data-file-drop={ARCHIVE_DROP}
+        title="Out of the Inbox in Gmail and off the board. It comes back if a newer message arrives."
+        className={`${target} mt-1.5 py-2 ${overArchive ? "border-act-file bg-info-bg text-act-file" : idle}`}
+      >
+        <span className="glyph">📥</span> Archive
       </div>
       <p className="mt-1 px-1 text-center text-[0.6875rem] text-side-muted">or drop on a label to remove it from the board, under that label</p>
     </div>

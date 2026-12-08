@@ -83,7 +83,7 @@ import { Loading, Spinner } from "./Loading";
 import type { Due } from "./DuePicker";
 import { cached, isFresh, remember } from "@/lib/clientCache";
 import { columnMap, EMPTY_CUSTOM, isEmptyCustom, resolveLanes, sectionMap, withDescendants, type BoardLane } from "@/lib/lanes";
-import { DELETE_DROP, IGNORE_DROP, fileTargetAt, setFileDrop } from "@/lib/fileDrop";
+import { ARCHIVE_DROP, DELETE_DROP, IGNORE_DROP, fileTargetAt, setFileDrop } from "@/lib/fileDrop";
 
 // A label's list fetched this recently is shown without asking Gmail again.
 const LIST_FRESH_MS = 3 * 60_000;
@@ -1097,6 +1097,8 @@ export function LabelBoard({
       if (snap) apply(snap);
       if (filing === DELETE_DROP) await dropDelete(id);
       else if (filing === IGNORE_DROP) await ignoreSender(id);
+      // Archived as filing does: out of Gmail's Inbox and off the board, any mail, labelled or not.
+      else if (filing === ARCHIVE_DROP) await fileNow(id, true);
       else if (filing) await fileInto(id, filing);
       return;
     }
@@ -1549,12 +1551,12 @@ export function LabelBoard({
         if (home) putBack(threadId, home);
       },
     );
-    if (ok && home)
+    if (ok && filed)
       setUndo({
-        text: `Removed “${e.title}” from the board: kept in the Inbox tab.`,
+        text: home ? `Removed “${e.title}” from the board: kept in the Inbox tab.` : `Archived “${e.title}”.`,
         run: async () => {
           setUndo(null);
-          if (await fileNow(threadId, false)) await putBackSaved(threadId, home);
+          if ((await fileNow(threadId, false)) && home) await putBackSaved(threadId, home);
         },
       });
     return ok;
