@@ -228,18 +228,6 @@ export async function listSearches(user: User, searches: { q: string; max: numbe
   return threads.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
 }
 
-// Threads matching a search, as ids and versions only (no lookups of their own):
-// for picking which are worth fetching first.
-export async function searchThreadRefs(user: User, q: string, max: number): Promise<{ id: string; historyId?: string | null }[]> {
-  if (user.isDemo) return [];
-  const gmail = gmailFor(user);
-  const res = await withBackoff(async () => {
-    await paced(user.id);
-    return gmail.users.threads.list({ userId: "me", q, maxResults: max });
-  });
-  return (res.data.threads ?? []).flatMap((t) => (t.id ? [{ id: t.id, historyId: t.historyId }] : []));
-}
-
 // "In any of these labels", as a Gmail search term.
 export function labelsSearch(labels: { name: string }[]): string {
   return `{${labels.map((l) => `label:${searchName(l.name)}`).join(" ")}}`;
