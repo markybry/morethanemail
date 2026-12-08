@@ -99,22 +99,24 @@ export function EmailPanel(p: Props) {
                   {emailCount > 1 ? "Open newest in Gmail ↗" : "Open in Gmail ↗"}
                 </a>
               )}
+              {/* One click, as dropping on Delete or Ignore sender is: both come with Undo. */}
               {emailCount > 0 && (
-                <ConfirmButton
-                  label="Delete"
-                  confirmLabel={emailCount > 1 ? `Move all ${emailCount} emails to Trash?` : "Move to Trash?"}
-                  onConfirm={async () => p.onTrash()}
-                  small
-                />
+                <button
+                  onClick={p.onTrash}
+                  className="btn btn-danger"
+                  title={emailCount > 1 ? `Move all ${emailCount} emails to Gmail's Trash (Undo to bring them back)` : "Move to Gmail's Trash (Undo to bring it back)"}
+                >
+                  Delete
+                </button>
               )}
               {emailCount > 0 && p.onIgnoreSender && (
-                <ConfirmButton
-                  label="Ignore sender"
-                  confirmLabel={`Ignore ${senderAddress(email.from)}?`}
-                  onConfirm={p.onIgnoreSender}
-                  tone="warn"
-                  small
-                />
+                <button
+                  onClick={p.onIgnoreSender}
+                  className="btn btn-warn"
+                  title={`Keep mail from ${senderAddress(email.from)} out of To do from now on (Undo, or in Settings)`}
+                >
+                  Ignore sender
+                </button>
               )}
             </>
           )}
