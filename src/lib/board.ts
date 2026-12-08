@@ -242,7 +242,10 @@ export async function customisedBoards(user: User): Promise<CustomisedBoard[]> {
     // Only what still points at a list (a deleted list's leftovers don't count).
     const renamed = Object.entries(custom.names).flatMap(([id, to]) => (byId.has(id) && byId.get(id)!.name !== to ? [{ from: byId.get(id)!.name, to }] : []));
     const hidden = Object.entries(custom.hidden).flatMap(([id, h]) => (h && byId.has(id) ? [byId.get(id)!.name] : []));
-    const reordered = custom.order.some((id) => byId.has(id));
+    // An order only counts when it differs from the lists' own (lanes come in position order).
+    const ordered = custom.order.filter((id) => byId.has(id));
+    const natural = lanes.map((l) => l.id).filter((id) => ordered.includes(id));
+    const reordered = ordered.join() !== natural.join();
     if (renamed.length || hidden.length || reordered) Object.assign(of(c.labelId), { renamed, hidden, reordered });
   }
   for (const l of lanes) if (l.labelId && l.parentId) of(l.labelId).sections.push(`${byId.get(l.parentId)?.name ?? "?"} › ${l.name}`);

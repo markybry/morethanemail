@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { deleteLaneTemplate, saveLaneTemplate, setDefaultLaneTemplate, updateLaneTemplate, putTemplateOnBoard } from "@/app/actions";
+import { deleteLaneTemplate, saveLaneTemplate, setDefaultLaneTemplate, updateLaneTemplate, putTemplateOnBoard, resetLabelBoard } from "@/app/actions";
 import type { LaneTemplateDTO, TemplateLane } from "@/lib/types";
 import type { CustomisedBoard } from "@/lib/board";
 import { ConfirmButton } from "./ui";
@@ -131,7 +131,7 @@ export function TemplateSettings({
         </p>
       )}
       {error && <p className="mt-2 text-xs text-bad-ink">{error}</p>}
-      <Customised boards={customised} />
+      <Customised boards={customised} onChange={setCustomised} />
       <div className="mt-3">
         {editing === "new" ? (
           <TemplateEditor
@@ -158,16 +158,34 @@ export function TemplateSettings({
 
 // Label boards that change the lists they inherit from All. "Use on my board"
 // leaves these changes as they are, so they may need putting right by hand.
-function Customised({ boards }: { boards: CustomisedBoard[] }) {
+function Customised({ boards, onChange }: { boards: CustomisedBoard[]; onChange: (boards: CustomisedBoard[]) => void }) {
   const { labelNames } = useMail();
+  const [busy, setBusy] = useState("");
+  const [note, setNote] = useState("");
+  const reset = async (b: CustomisedBoard) => {
+    setBusy(b.labelId);
+    try {
+      const res = await resetLabelBoard(b.labelId);
+      onChange(res.customised);
+      setNote(`${name(b.labelId)} follows All's lists again${res.moved ? `; ${res.moved} card${res.moved === 1 ? "" : "s"} moved out of its sections` : ""}.`);
+    } catch {
+      setNote("Couldn't reset it. Check your connection and try again.");
+    } finally {
+      setBusy("");
+    }
+  };
   if (boards.length === 0)
-    return <p className="mt-3 text-xs text-muted">No label board changes its lists: they all follow All&rsquo;s.</p>;
+    return <p className="mt-3 text-xs text-muted">{note ? `${note} ` : ""}No label board changes its lists: they all follow All&rsquo;s.</p>;
   const name = (id: string) => labelNames.get(id)?.split("/").join(" › ") ?? "(label removed)";
   const sorted = [...boards].sort((a, b) => name(a.labelId).localeCompare(name(b.labelId)));
   return (
     <div className="mt-4">
       <h3 className="text-xs font-semibold tracking-wide text-bark uppercase">Customised label boards · {boards.length}</h3>
-      <p className="mb-2 text-xs text-muted">These change the lists they get from All. &ldquo;Use on my board&rdquo; leaves their changes alone, so check them by hand.</p>
+      <p className="mb-2 text-xs text-muted">
+        These change the lists they get from All. &ldquo;Use on my board&rdquo; leaves their changes alone. &ldquo;Make standard&rdquo; puts one back to All&rsquo;s
+        lists: its own names, hiding, order and sections go, and cards in its sections move up to the list they sit in.
+      </p>
+      {note && <p className="mb-2 rounded-lg bg-info-bg px-2 py-1.5 text-xs text-info-ink">{note}</p>}
       <ul className="space-y-1.5">
         {sorted.map((b) => (
           <li key={b.labelId} className="list-row flex items-start gap-2 px-3 py-2 text-sm">
@@ -187,6 +205,12 @@ function Customised({ boards }: { boards: CustomisedBoard[] }) {
             <a href={`/l/${encodeURIComponent(b.labelId)}`} className="btn shrink-0">
               Open
             </a>
+            <ConfirmButton
+              label={busy === b.labelId ? "Resetting…" : "Make standard"}
+              confirmLabel="Follow All's lists?"
+              tone="warn"
+              onConfirm={() => void reset(b)}
+            />
           </li>
         ))}
       </ul>

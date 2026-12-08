@@ -1009,6 +1009,34 @@ export async function setDefaultLaneTemplate(templateId: string) {
   if (t) await db.user.update({ where: { id: user.id }, data: { defaultTemplateId: t.id } });
 }
 
+// Settings: a label board back to standard, following All's lists: its own
+// names, hiding and order go, and so do its own sections (their cards move up to
+// the list each sits in).
+export async function resetLabelBoard(labelId: string): Promise<{ customised: CustomisedBoard[]; moved: number }> {
+  const user = await requireUser();
+  const ws = await db.workspace.findUnique({ where: { userId_labelId: { userId: user.id, labelId: INBOX } }, select: { id: true } });
+  if (!ws || typeof labelId !== "string" || !labelId) return { customised: await customisedBoards(user), moved: 0 };
+  const sections = await db.lane.findMany({ where: { workspaceId: ws.id, labelId, parentId: { not: null } }, select: { id: true, parentId: true } });
+  // Deepest first, so a section inside a section hands its cards up the chain.
+  const ids = new Set(sections.map((s) => s.id));
+  const top = (id: string): string => {
+    const s = sections.find((x) => x.id === id);
+    return s && ids.has(s.parentId!) ? top(s.parentId!) : s!.parentId!;
+  };
+  let moved = 0;
+  for (const s of sections) {
+    const res = await db.placement.updateMany({ where: { laneId: s.id }, data: { laneId: top(s.id) } });
+    moved += res.count;
+  }
+  await db.$transaction([
+    db.lane.deleteMany({ where: { id: { in: [...ids] }, workspaceId: ws.id } }),
+    db.laneCustom.deleteMany({ where: { workspaceId: ws.id, labelId } }),
+  ]);
+  revalidateBoards();
+  revalidatePath("/settings");
+  return { customised: await customisedBoards(user), moved };
+}
+
 export async function deleteLaneTemplate(templateId: string) {
   const user = await requireUser();
   await db.laneTemplate.deleteMany({ where: { id: templateId, userId: user.id } });
