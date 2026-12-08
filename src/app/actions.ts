@@ -1343,26 +1343,49 @@ export async function fetchCalendarEntries(from: string, to: string): Promise<{ 
   };
 }
 
-// Today's calendar, for the Today panel: the day's Google Calendar events (a
-// meeting linked to a card opens the card) and the app's own dated entries.
-// from/to are the user's own midnights, so "today" is theirs.
+// Today's calendar, for the Today panel: the tickets' events for the day, as the
+// Calendar tab shows them (each ticket's own entries, dated or done, and the
+// meetings linked to it), and the day's other Google Calendar events. A ticket's
+// opens the ticket. from/to are the user's own midnights, so "today" is theirs.
 export type TodayEvent = { id: string; title: string; start: string; end: string; allDay: boolean; htmlLink: string; cardId: string | null; labelIds: string[] };
 export async function fetchTodayEvents(from: string, to: string): Promise<{ events: TodayEvent[]; error?: string }> {
   const user = await requireUser();
   if (Number.isNaN(Date.parse(from)) || Number.isNaN(Date.parse(to))) return { events: [] };
   const card = { select: { threadId: true, labelIds: true } } as const;
+  const day = { gte: new Date(from), lt: new Date(to) };
   try {
-    const [google, entries] = await Promise.all([
-      listEventsBetween(user, from, to),
-      db.cardEntry.findMany({ where: { email: { userId: user.id }, kind: "dated", start: { gte: new Date(from), lt: new Date(to) } }, include: { email: card }, orderBy: { start: "asc" }, take: 50 }),
+    // Google Calendar failing (not connected, signed out) still leaves the tickets' events.
+    let googleError = "";
+    const [google, entries, meetings] = await Promise.all([
+      listEventsBetween(user, from, to).catch((e) => {
+        googleError = calendarErrorMessage(e);
+        return [];
+      }),
+      db.cardEntry.findMany({ where: { email: { userId: user.id }, start: day }, include: { email: card }, orderBy: { start: "asc" }, take: 50 }),
+      db.cardEvent.findMany({ where: { email: { userId: user.id }, cancelled: false, start: day }, include: { email: card }, orderBy: { start: "asc" }, take: 50 }),
     ]);
+    if (googleError && !entries.length && !meetings.length) return { events: [], error: googleError };
+    // A Google event linked to a ticket shows once, as the ticket's.
     const linked = await db.cardEvent.findMany({ where: { email: { userId: user.id }, eventId: { in: google.map((e) => e.eventId) } }, include: { email: card } });
-    const byEvent = new Map(linked.map((l) => [l.eventId, l.email]));
+    const byEvent = new Map([...linked, ...meetings].map((l) => [l.eventId, l.email]));
+    const fromGoogle = new Set(google.map((e) => e.eventId));
     const events: TodayEvent[] = [
       ...google.map((e) => {
         const c = byEvent.get(e.eventId);
         return { id: e.eventId, title: e.title, start: e.start, end: e.end, allDay: e.allDay, htmlLink: e.htmlLink, cardId: c?.threadId ?? null, labelIds: c?.labelIds ?? [] };
       }),
+      ...meetings
+        .filter((m, i, all) => !fromGoogle.has(m.eventId) && all.findIndex((x) => x.eventId === m.eventId) === i)
+        .map((m) => ({
+          id: m.eventId,
+          title: m.title,
+          start: m.start.toISOString(),
+          end: m.end.toISOString(),
+          allDay: m.allDay,
+          htmlLink: m.htmlLink,
+          cardId: m.email.threadId,
+          labelIds: m.email.labelIds,
+        })),
       ...entries.map((x) => ({
         id: x.id,
         title: x.title,
