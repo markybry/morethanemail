@@ -560,6 +560,36 @@ export async function archiveDoneCards(laneId: string, threadIds?: string[]) {
   revalidateBoards();
 }
 
+// Undo an archive: these cards back on the board, where they were.
+export async function unarchiveCards(laneId: string, threadIds: string[]) {
+  const { user } = await ownLane(laneId);
+  await db.placement.updateMany({
+    where: { laneId, archivedAt: { not: null }, email: { threadId: { in: threadIds }, userId: user.id } },
+    data: { archivedAt: null },
+  });
+  revalidateBoards();
+}
+
+// Bring back what a list's last archive took off the board (the list and its
+// sections): everything archived there within two minutes of the latest one.
+// Returns how many came back.
+export async function restoreLastArchive(laneIds: string[]): Promise<number> {
+  if (!laneIds.length) return 0;
+  for (const id of laneIds) await ownLane(id);
+  const latest = await db.placement.findFirst({
+    where: { laneId: { in: laneIds }, archivedAt: { not: null } },
+    orderBy: { archivedAt: "desc" },
+    select: { archivedAt: true },
+  });
+  if (!latest?.archivedAt) return 0;
+  const { count } = await db.placement.updateMany({
+    where: { laneId: { in: laneIds }, archivedAt: { gte: new Date(latest.archivedAt.getTime() - 120_000) } },
+    data: { archivedAt: null },
+  });
+  revalidateBoards();
+  return count;
+}
+
 // Archive threads in Gmail (take them out of the Inbox). Returns each thread's labels after.
 export async function archiveThreads(threadIds: string[]): Promise<{ labelIds?: Record<string, string[]>; error?: string }> {
   const user = await requireUser();

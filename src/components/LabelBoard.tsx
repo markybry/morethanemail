@@ -24,6 +24,8 @@ import {
   addThreadToCard,
   rememberSenders,
   archiveDoneCards,
+  unarchiveCards,
+  restoreLastArchive,
   applyLaneTemplate,
   arrangeEmails,
   createLane,
@@ -650,7 +652,40 @@ export function LabelBoard({
         markDone(false);
       },
     );
-    if (ok) setJustDone(laneId);
+    if (!ok) return;
+    setJustDone(laneId);
+    const count = groups.reduce((n, g) => n + g.ids.length, 0);
+    setUndo({
+      text: `Archived ${count} card${count === 1 ? "" : "s"}.`,
+      run: async () => {
+        setUndo(null);
+        // Back where they were, at the top of each list until the next load puts them in their old places.
+        setLanes((prev) =>
+          prev.map((l) => {
+            const g = groups.find((x) => x.id === l.id);
+            return g ? { ...l, threadIds: [...g.ids, ...l.threadIds.filter((t) => !g.ids.includes(t))] } : l;
+          }),
+        );
+        markDone(false);
+        await save(() => Promise.all(groups.map((g) => unarchiveCards(g.id, g.ids))), () => {
+          setLanes((prev) => prev.map((l) => ({ ...l, threadIds: l.threadIds.filter((t) => !ids.includes(t)) })));
+          markDone(true);
+        });
+      },
+    });
+  };
+
+  // From a list's ⋮ menu: what its last archive took off, back on the board
+  // (even after the Undo has gone). The page loads again to show them.
+  const restoreArchived = async (laneId: string) => {
+    const ids = lanes.filter((l) => columnOf(l.id) === laneId).map((l) => l.id);
+    try {
+      const n = await restoreLastArchive(ids);
+      if (!n) return setSaveError("Nothing archived from this list to bring back.");
+      window.location.reload();
+    } catch {
+      setSaveError("Couldn't bring those cards back. Check your connection and try again.");
+    }
   };
 
   // From the email panel's lane picker.
@@ -1921,6 +1956,7 @@ export function LabelBoard({
               isOwnSection={(x) => isOwn(x)}
               cheer={justDone === lane.id}
               onArchive={(ids) => archiveDone(lane.id, ids ?? lane.threadIds)}
+              onRestoreArchived={() => void restoreArchived(lane.id)}
               onNew={async (t) => void (await newCard(t, { laneId: lane.id }))}
               // Rows only group cards by label (on All and on a label's board): a drop goes in the list, so the
               // list lights up, not a row, and empty rows don't open up as places to drop.
@@ -2276,6 +2312,7 @@ function Lane({
   isOwnSection,
   cheer,
   onArchive,
+  onRestoreArchived,
   onNew,
   width,
   laneCount,
@@ -2311,6 +2348,7 @@ function Lane({
   isOwnSection: (section: BoardLane) => boolean;
   cheer: boolean; // its cards were just archived
   onArchive: (ids?: string[]) => void; // archive its cards, or just these (one row's): off the board, done
+  onRestoreArchived: () => void; // its last archive back on the board
   onNew: (title: string) => Promise<void>; // a new card with no email, in this status
   width: ReturnType<typeof useStoredWidth>;
   laneCount: number; // how many share the board's width
@@ -2385,6 +2423,12 @@ function Lane({
                 disabled: lane.threadIds.length === 0,
                 confirm: `Archive ${lane.threadIds.length} card${lane.threadIds.length === 1 ? "" : "s"}?`,
                 hint: "Off the board and counted as done. They're kept in the Inbox view; Gmail is left alone.",
+              },
+              {
+                label: "Bring back last archived",
+                run: onRestoreArchived,
+                tone: "add" as const,
+                hint: "The cards this list's last archive took off the board, back where they were",
               },
               ...(lane.hidden
                 ? []
