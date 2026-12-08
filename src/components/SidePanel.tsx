@@ -112,7 +112,7 @@ export function SidePanel({
             <Line
               key={e.id}
               title={e.title}
-              sub={e.cardId ? "On a card" : "Google Calendar"}
+              sub={e.about}
               right={span(e)}
               labelIds={e.labelIds}
               faded={!e.allDay && new Date(e.end > e.start ? e.end : e.start) < new Date()}

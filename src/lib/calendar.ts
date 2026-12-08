@@ -21,6 +21,7 @@ function toEvent(e: calendar_v3.Schema$Event): CalendarEvent | null {
     htmlLink: e.htmlLink ?? "",
     attendees: (e.attendees ?? []).map((a) => (a.email ?? "").toLowerCase()).filter(Boolean),
     cancelled: e.status === "cancelled",
+    location: e.location ?? undefined,
   };
 }
 

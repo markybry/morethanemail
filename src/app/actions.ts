@@ -34,7 +34,7 @@ import { senderKey } from "@/lib/senders";
 import type { BoardEmail, CalendarEntryDTO, ChatDTO, ChatMessageDTO, CalendarEvent, CalendarMeetingDTO, EventDTO, FiledCard, LaneCustom, LaneDTO, LinkUndo, LaneTemplateDTO, LinkDTO, NoteDTO, TaskDTO, TemplateLane, ThreadSnapshot } from "@/lib/types";
 import { parseTemplateLanes } from "@/lib/laneTemplates";
 import { isEmptyCustom, withDescendants } from "@/lib/lanes";
-import { isLocalThread, LOCAL_PREFIX } from "@/lib/format";
+import { isLocalThread, LOCAL_PREFIX, senderName } from "@/lib/format";
 import { createHash, randomUUID } from "crypto";
 import { boardEmailsFor, customisedBoards, emailInclude, ensureMainWorkflow, ensureTemplates, type CustomisedBoard, eventDTO, laneDTO, parseLaneCustom, snapshotData, toBoardEmail, upsertEmail } from "@/lib/board";
 import { calendarErrorMessage, createEvent, getEvent, listEvents, listEventsBetween } from "@/lib/calendar";
@@ -1390,11 +1390,29 @@ export async function fetchCalendarEntries(from: string, to: string): Promise<{ 
 // Calendar tab shows them (each ticket's own entries, dated or done, and the
 // meetings linked to it), and the day's other Google Calendar events. A ticket's
 // opens the ticket. from/to are the user's own midnights, so "today" is theirs.
-export type TodayEvent = { id: string; title: string; start: string; end: string; allDay: boolean; htmlLink: string; cardId: string | null; labelIds: string[] };
+export type TodayEvent = {
+  id: string;
+  title: string;
+  about: string; // what it's about: its card (title, sender, summary), or where it is
+  start: string;
+  end: string;
+  allDay: boolean;
+  htmlLink: string;
+  cardId: string | null;
+  labelIds: string[];
+};
+type AboutCard = { title: string | null; subject: string; from: string; summary: string; workspaceId: string | null };
+// A line on what a card is: its title when the event is named otherwise, who it's
+// from, and the start of its summary.
+const aboutCard = (title: string, c: AboutCard) => {
+  const cardTitle = c.title || c.subject;
+  const summary = c.summary.trim().split(/\r?\n/)[0];
+  return [cardTitle && cardTitle !== title ? cardTitle : "", c.workspaceId ? "" : senderName(c.from), summary].filter(Boolean).join(" · ") || "On a card";
+};
 export async function fetchTodayEvents(from: string, to: string): Promise<{ events: TodayEvent[]; error?: string }> {
   const user = await requireUser();
   if (Number.isNaN(Date.parse(from)) || Number.isNaN(Date.parse(to))) return { events: [] };
-  const card = { select: { threadId: true, labelIds: true } } as const;
+  const card = { select: { threadId: true, labelIds: true, title: true, subject: true, from: true, summary: true, workspaceId: true } } as const;
   const day = { gte: new Date(from), lt: new Date(to) };
   try {
     // Google Calendar failing (not connected, signed out) still leaves the tickets' events.
@@ -1415,13 +1433,15 @@ export async function fetchTodayEvents(from: string, to: string): Promise<{ even
     const events: TodayEvent[] = [
       ...google.map((e) => {
         const c = byEvent.get(e.eventId);
-        return { id: e.eventId, title: e.title, start: e.start, end: e.end, allDay: e.allDay, htmlLink: e.htmlLink, cardId: c?.threadId ?? null, labelIds: c?.labelIds ?? [] };
+        const about = c ? aboutCard(e.title, c) : [e.location, e.attendees.length ? `${e.attendees.length} invited` : ""].filter(Boolean).join(" · ") || "Google Calendar";
+        return { id: e.eventId, title: e.title, about, start: e.start, end: e.end, allDay: e.allDay, htmlLink: e.htmlLink, cardId: c?.threadId ?? null, labelIds: c?.labelIds ?? [] };
       }),
       ...meetings
         .filter((m, i, all) => !fromGoogle.has(m.eventId) && all.findIndex((x) => x.eventId === m.eventId) === i)
         .map((m) => ({
           id: m.eventId,
           title: m.title,
+          about: aboutCard(m.title, m.email),
           start: m.start.toISOString(),
           end: m.end.toISOString(),
           allDay: m.allDay,
@@ -1432,6 +1452,7 @@ export async function fetchTodayEvents(from: string, to: string): Promise<{ even
       ...entries.map((x) => ({
         id: x.id,
         title: x.title,
+        about: aboutCard(x.title, x.email),
         start: x.start.toISOString(),
         end: x.start.toISOString(),
         allDay: false,

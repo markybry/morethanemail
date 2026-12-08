@@ -13,6 +13,7 @@ export type CalendarEvent = {
   htmlLink: string;
   attendees: string[]; // lower-case addresses
   cancelled: boolean;
+  location?: string;
 };
 // A calendar event linked to a card.
 // Instant messages (WhatsApp), imported into chats and split out onto cards.
