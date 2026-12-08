@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { importChat } from "@/app/actions";
-import { chatName, parseChat } from "@/lib/chatPaste";
+import { chatName, parseChat, type PastedMessage } from "@/lib/chatPaste";
 import type { ChatDTO } from "@/lib/types";
 import { useMail } from "./MailContext";
 
@@ -15,12 +15,15 @@ export function ChatImport({
   labelId,
   onDone,
   onClose,
+  makeCard,
 }: {
   chats: ChatDTO[];
   initialChat?: string; // importing more into this chat
   labelId?: string; // on a label's board: a new chat starts with that label
   onDone: (chatId: string, note: string) => void;
   onClose: () => void;
+  // From WhatsApp on a list: the messages become a card there (returns an error, if any).
+  makeCard?: (chat: string, messages: PastedMessage[], title: string) => Promise<string | undefined>;
 }) {
   const { myName } = useMail();
   const [text, setText] = useState("");
@@ -28,10 +31,13 @@ export function ChatImport({
   const [nameTouched, setNameTouched] = useState(!!initialChat);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [title, setTitle] = useState("");
   const locale = typeof navigator === "undefined" ? "en-GB" : navigator.language;
   const messages = useMemo(() => (text.trim() ? parseChat(text, locale) : []), [text, locale]);
   const guess = useMemo(() => chatName(messages, myName), [messages, myName]);
   const shownName = nameTouched ? name : name || guess;
+  // A card's title, unless one is typed: the first message's start.
+  const cardTitle = (messages[0]?.text ?? "").split(/\r?\n/)[0].slice(0, 80);
   const senders = [...new Set(messages.map((m) => m.sender).filter(Boolean))];
   const timed = messages.filter((m) => m.sentAt);
   const range =
@@ -64,6 +70,11 @@ export function ChatImport({
           if (!messages.length) return setError("Paste some messages, or load an exported chat.");
           setBusy(true);
           setError("");
+          if (makeCard) {
+            const err = await makeCard(shownName, messages, title.trim() || cardTitle).catch(() => "Couldn't make the card. Check your connection and try again.");
+            setBusy(false);
+            return err ? setError(err) : onClose();
+          }
           const res = await importChat(shownName, messages, labelId).catch(() => ({ error: "Couldn't import that. Check your connection and try again." }) as { error: string; chatId?: undefined });
           setBusy(false);
           if (res.error || !res.chatId) return setError(res.error ?? "Couldn't import that.");
@@ -74,7 +85,7 @@ export function ChatImport({
         className="dialog animate-zoom-in flex max-h-[90vh] w-full max-w-lg flex-col gap-3 overflow-y-auto rounded-3xl p-4 text-sm text-ink"
       >
         <div>
-          <h2 className="font-display text-lg font-semibold text-walnut">💬 Import WhatsApp messages</h2>
+          <h2 className="font-display text-lg font-semibold text-walnut">💬 {makeCard ? "Card from WhatsApp" : "Import WhatsApp messages"}</h2>
           <p className="text-xs text-muted">
             In WhatsApp, select messages and copy them, then paste them here. Or export the chat (chat ⋮ or name › Export chat, without media) and load the
             .txt file. Importing again only adds new messages.
@@ -117,10 +128,16 @@ export function ChatImport({
             ))}
           </datalist>
         </label>
+        {makeCard && (
+          <label className="block space-y-1">
+            <span className="text-xs font-semibold text-bark">Card title</span>
+            <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder={cardTitle} className="field w-full rounded-lg px-2 py-1" />
+          </label>
+        )}
         {error && <p className="text-xs text-bad-ink">{error}</p>}
         <div className="flex gap-2">
           <button type="submit" disabled={busy || !messages.length || !shownName.trim()} className="btn btn-add disabled:opacity-50">
-            {busy ? "Importing…" : "Import"}
+            {busy ? (makeCard ? "Making…" : "Importing…") : makeCard ? "Make card" : "Import"}
           </button>
           <button type="button" onClick={onClose} className="btn">
             Cancel

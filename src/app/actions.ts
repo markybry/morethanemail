@@ -1208,14 +1208,50 @@ const chatMessageDTO = (m: {
 });
 const messageInclude = { chat: { select: { name: true } }, email: { select: { threadId: true, title: true, subject: true } } } as const;
 
+type PastedMessage = { sender: string; sentAt: string | null; text: string };
 export async function importChat(
   name: string,
-  messages: { sender: string; sentAt: string | null; text: string }[],
+  messages: PastedMessage[],
   labelId?: string, // imported on a label's board: a new chat starts with that label
 ): Promise<{ chatId?: string; added?: number; skipped?: number; error?: string }> {
   const user = await requireUser();
   const chatName = name.trim().slice(0, 120);
   if (!chatName) return { error: "Say who the chat is with." };
+  const { chat, added, keys } = await storeChat(user.id, chatName, messages, labelId);
+  revalidateBoards();
+  return { chatId: chat.id, added, skipped: keys.length - added };
+}
+
+// From WhatsApp, on a list's +: the pasted messages are kept in their chat (as an
+// import is) and become a new card in that list.
+export async function chatToCard(
+  workspaceId: string,
+  laneId: string,
+  name: string,
+  messages: PastedMessage[],
+  title: string,
+  labelId?: string,
+): Promise<{ card?: BoardEmail; error?: string }> {
+  const { user } = await ownWorkspace(workspaceId);
+  const chatName = name.trim().slice(0, 120);
+  if (!chatName) return { error: "Say who the chat is with." };
+  if (messages.length > 1000) return { error: "That's a lot for one card: paste just the messages it's about." };
+  const { chat, keys } = await storeChat(user.id, chatName, messages, labelId);
+  const ids = (await db.chatMessage.findMany({ where: { chatId: chat.id, key: { in: keys } }, select: { id: true } })).map((m) => m.id);
+  const res = await messagesToCard(workspaceId, ids, title, labelId);
+  if (!res.card) return res;
+  const lane = await db.lane.findFirst({ where: { id: laneId, workspaceId }, select: { id: true } });
+  if (lane) {
+    const row = await db.email.findUniqueOrThrow({ where: { userId_threadId: { userId: user.id, threadId: res.card.threadId } }, select: { id: true } });
+    const last = await db.placement.aggregate({ where: { laneId: lane.id }, _max: { position: true } });
+    await db.placement.create({ data: { emailId: row.id, workspaceId, laneId: lane.id, position: (last._max.position ?? -1) + 1 } });
+  }
+  return res;
+}
+
+// A chat's messages saved (the chat made if it's new); ones already there are
+// skipped. Returns each pasted message's key.
+async function storeChat(userId: string, chatName: string, messages: PastedMessage[], labelId?: string) {
   const now = new Date();
   // Messages pasted without a time (one copied on its own) are timed now, a second apart.
   const rows = messages
@@ -1227,16 +1263,15 @@ export async function importChat(
       return { ...row, key: messageKey(m.sentAt ? row : { ...row, sentAt: "" }) };
     });
   const chat = await db.chat.upsert({
-    where: { userId_name: { userId: user.id, name: chatName } },
-    create: { userId: user.id, name: chatName, labelIds: labelId?.startsWith("Label_") ? [labelId] : [] },
+    where: { userId_name: { userId, name: chatName } },
+    create: { userId, name: chatName, labelIds: labelId?.startsWith("Label_") ? [labelId] : [] },
     update: {},
   });
   const res = await db.chatMessage.createMany({
     data: rows.map((r) => ({ chatId: chat.id, sender: r.sender, sentAt: new Date(r.sentAt), text: r.text, key: r.key })),
     skipDuplicates: true,
   });
-  revalidateBoards();
-  return { chatId: chat.id, added: res.count, skipped: rows.length - res.count };
+  return { chat, added: res.count, keys: rows.map((r) => r.key) };
 }
 
 // Every chat, with how many of its messages are still to sort and its latest.

@@ -43,6 +43,7 @@ import {
   linkCards,
   fetchChats,
   messagesToCard,
+  chatToCard,
   addMessagesToCard,
   refreshEmails,
   removeThreadFromCard,
@@ -307,6 +308,7 @@ export function LabelBoard({
   // ----- instant messages (WhatsApp chats): a source like the inbox -----
   const [chats, setChats] = useState<ChatDTO[]>([]);
   const [openChatId, setOpenChatId] = useState<string | null>(null);
+  const [chatCardLane, setChatCardLane] = useState<string | null>(null); // From WhatsApp on this list's +
   const [importFor, setImportFor] = useState<string | null>(null); // importing: into this chat, or "" for a new one
   const [chatNote, setChatNote] = useState("");
   const reloadChats = useCallback(() => void fetchChats().then(setChats, () => {}), []);
@@ -2054,6 +2056,7 @@ export function LabelBoard({
               onLoadMore={() => void loadMore()}
               cardCount={own.threadIds.length}
               onNew={async (t) => void (await newCard(t, { laneId: lane.id }))}
+              onFromWhatsApp={() => setChatCardLane(lane.id)}
               // Rows only group cards by label (on All and on a label's board): a drop goes in the list, so the
               // list lights up, not a row, and empty rows don't open up as places to drop.
               // ...except for a card with no label yet: dropped on a label's row, it's asked
@@ -2236,6 +2239,28 @@ export function LabelBoard({
         ) : null}
       </DragOverlay>
 
+      {chatCardLane && (
+        <ChatImport
+          chats={chats}
+          labelId={lens?.labelId}
+          onClose={() => setChatCardLane(null)}
+          onDone={() => setChatCardLane(null)}
+          makeCard={async (name, messages, title) => {
+            const laneId = chatCardLane;
+            const res = await chatToCard(workspace.id, laneId, name, messages, title, lens?.labelId);
+            if (res.error || !res.card) return res.error ?? "Couldn't make the card.";
+            const card = res.card;
+            mergeEmails([card]);
+            const now = new Date().toISOString();
+            setLanes((prev) =>
+              prev.map((l) => (l.id === laneId ? { ...l, threadIds: [...l.threadIds, card.threadId], since: { ...l.since, [card.threadId]: now } } : l)),
+            );
+            acted.current = Date.now();
+            void fetchChats().then(setChats, () => {});
+            return undefined;
+          }}
+        />
+      )}
       {importFor !== null && (
         <ChatImport
           chats={chats}
@@ -2414,6 +2439,7 @@ function Lane({
   loadingMore,
   onLoadMore,
   onNew,
+  onFromWhatsApp,
   width,
   laneCount,
   colors,
@@ -2454,6 +2480,7 @@ function Lane({
   loadingMore: boolean;
   onLoadMore: () => void;
   onNew: (title: string) => Promise<void>; // a new card with no email, in this status
+  onFromWhatsApp: () => void; // a new card from pasted WhatsApp messages, in this status
   width: ReturnType<typeof useStoredWidth>;
   laneCount: number; // how many share the board's width
   colors: (typeof LANE_THEMES)[number];
@@ -2629,6 +2656,7 @@ function Lane({
             up
             items={[
               { label: "Card", run: () => setAdding(true), hint: "A new card with no email, in this list" },
+              { label: "From WhatsApp", run: onFromWhatsApp, hint: "Paste WhatsApp messages: they become a new card in this list" },
               {
                 label: "Section",
                 run: () => setAddingSection(true),
