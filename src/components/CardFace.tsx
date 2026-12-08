@@ -107,7 +107,12 @@ export function CardFace({
   // The workspace's own label and its parents go without saying.
   const here = hideLabelId ? labelNames.get(hideLabelId) : undefined;
   const latest = latestThread(email);
-  const happenings = latestHappenings(email, me);
+  // The newest thread with a new reply: who wrote, when, and the start of it, in a
+  // band across the top of the card (taken out of the latest happenings below).
+  const fresh = email.local ? [] : email.threads.filter((t) => t.newReply);
+  const reply = email.newReply ? (fresh[0] ?? latest) : null;
+  const replyWho = reply ? (me && senderAddress(reply.from) === me.toLowerCase() ? "You" : senderName(reply.from)) : "";
+  const happenings = latestHappenings(email, me).filter((h) => !reply || h.key !== `m:${reply.threadId}`);
   const lastChange = happenings[0]?.at ?? latest.date;
   const aged = age && !dragging ? agedLook(age.since, lastChange) : null;
   // Waiting for a reply: the newest message is the user's own. A mark on the
@@ -123,13 +128,28 @@ export function CardFace({
   return (
     <div
       data-aged={aged ? (aged.old ? "old" : "") : undefined}
+      data-reply={reply ? "" : undefined}
       style={aged ? ({ "--age": aged.level.toFixed(2) } as CSSProperties) : undefined}
       title={aged?.hint}
       className={`card-tactile group/card animate-rise relative cursor-grab overflow-hidden rounded-2xl ${compact ? "p-2.5 pl-4" : "p-3 pl-4"} ${tall ? "min-h-28 md:pb-9" : ""} transition duration-200 hover:-translate-y-0.5 active:translate-y-px ${
-        email.newReply ? "ring-2 ring-mustard/70" : age?.stale ? "ring-2 ring-bad-ink/40" : ""
+        reply ? "" : age?.stale ? "ring-2 ring-bad-ink/40" : ""
       } ${dragging ? "w-68 rotate-2 cursor-grabbing" : ""}`}
     >
       <LabelEdge labelIds={cardLabelIds(email)} className="w-1.5 transition-all group-hover/card:w-2" />
+      {reply && (
+        <div className={`${compact ? "-mx-2.5 -mt-2.5 mb-1.5 pr-2.5" : "-mx-3 -mt-3 mb-2 pr-3"} -ml-4 bg-info-ink py-1 pl-4 text-xs text-info-bg`}>
+          <div className="flex items-baseline gap-1.5 font-bold">
+            <span aria-hidden>↩</span>
+            <span className="min-w-0 flex-1 truncate">
+              {replyWho} replied{fresh.length > 1 ? ` · ${fresh.length} threads` : ""}
+            </span>
+            <span className="shrink-0 font-semibold opacity-80" title={new Date(reply.date).toLocaleString()}>
+              {timeAgo(reply.date)}
+            </span>
+          </div>
+          {reply.snippet && <div className={`${compact ? "truncate" : "line-clamp-2"} leading-snug opacity-90`}>{reply.snippet}</div>}
+        </div>
+      )}
       <div className="flex items-baseline gap-2 text-xs">
         <span className={`min-w-0 flex-1 truncate ${email.unread ? "font-bold text-walnut" : "text-bark"}`}>
           {email.local && email.threads.length <= 1 ? "✎ Ticket" : senderName(latest.from)}
@@ -247,17 +267,8 @@ export function CardFace({
           )}
         </div>
       )}
-      {(email.newReply || waiting || !!sub || !!age?.stale || email.threads.length > 1 || email.messages.length > 0 || email.tasks.length > 0) && (
+      {(waiting || !!sub || !!age?.stale || email.threads.length > 1 || email.messages.length > 0 || email.tasks.length > 0) && (
         <div className={`flex flex-wrap text-xs ${compact ? "mt-1.5 gap-1 [&>span]:py-0 [&>span]:text-[0.6875rem]" : "mt-2 gap-1.5"}`}>
-          {email.newReply && (
-            <Badge tone="blue">
-              <span className="relative mr-1 inline-flex h-1.5 w-1.5 align-middle">
-                <span className="animate-ping-soft absolute inline-flex h-full w-full rounded-full bg-terracotta" />
-                <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-terracotta" />
-              </span>
-              New reply
-            </Badge>
-          )}
           {/* Waiting for a reply; once it's waited a week, how long, in red. */}
           {waiting && !age?.stale && <Badge tone="amber">⏳ Waiting for reply</Badge>}
           {age?.stale && <Badge tone="red">⏳ Waiting: {age.text}</Badge>}

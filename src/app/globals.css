@@ -1747,3 +1747,15 @@ html[data-theme="pixel"] .list-row {
   border-width: 2px;
   box-shadow: 2px 2px 0 var(--color-card-edge);
 }
+
+/* A card with a new reply: outlined and tinted in the theme's info colour, with a
+   band across its top (CardFace). An outline, not a ring: every theme gives cards
+   their own box-shadow, which a ring would lose to. Last in the file, so it wins. */
+html .card-tactile[data-reply] {
+  outline: 2px solid var(--color-info-ink);
+  outline-offset: -1px;
+  background-color: color-mix(in srgb, var(--color-info-bg) 45%, var(--color-cream));
+}
+html .paper .card-tactile[data-reply] {
+  background-color: color-mix(in srgb, var(--color-info-bg) 45%, var(--color-row));
+}

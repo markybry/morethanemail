@@ -2499,6 +2499,7 @@ function Lane({
   icon: string;
 }) {
   const [adding, setAdding] = useState(false);
+  const replies = lane.threadIds.filter((t) => emails[t]?.newReply).length;
   const [addingSection, setAddingSection] = useState(false);
   const { setNodeRef } = useDroppable({ id: `${LANE}${lane.id}` });
   const cell = {
@@ -2529,6 +2530,11 @@ function Lane({
         <span key={lane.threadIds.length} className={`animate-pop rounded-full px-2 text-[0.6875rem] font-bold text-cream ${colors.count}`}>
           {lane.threadIds.length}
         </span>
+        {replies > 0 && (
+          <span className="rounded-full bg-info-ink px-2 text-[0.6875rem] font-bold whitespace-nowrap text-info-bg" title="Cards in this list with a new reply">
+            ↩ {replies} new
+          </span>
+        )}
         {loading && <Spinner label="Checking Gmail for mail" className="ml-1" />}
         {inherited && lane.name !== lane.inheritedName && (
           <button
