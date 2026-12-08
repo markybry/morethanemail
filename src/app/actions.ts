@@ -18,6 +18,7 @@ import {
   labelsSearch,
   fromSearches,
   topLabelGroups,
+  searchThreadRefs,
   INBOX,
   mailErrorMessage,
   summarizeThreads,
@@ -99,6 +100,41 @@ const UNSORTED_FILTERED = "is:unread newer_than:7d";
 // safe sender. Gmail's Important flag doesn't lift it.
 const NOT_OTHER_TABS = "-category:updates -category:social -category:promotions -category:forums";
 
+// Replies a Gmail filter kept out of the Inbox, read or not, on threads the user
+// has already dealt with (filed, archived, on a card, or opened here): newer than
+// when they last did. Without this, a reply read on a phone first, or arriving
+// on a thread a filter skips the Inbox for, never came back to sort.
+async function repliesOutOfInbox(user: Awaited<ReturnType<typeof requireUser>>, where: string) {
+  const refs = await searchThreadRefs(user, `-in:inbox ${where} is:read newer_than:7d -from:me`, 50);
+  if (!refs.length) return [];
+  const known = await db.email.findMany({
+    where: {
+      userId: user.id,
+      threadId: { in: refs.map((r) => r.id) },
+      OR: [{ hiddenAt: { not: null } }, { placements: { some: {} } }, { parentId: { not: null } }, { lastSeenAt: { not: null } }],
+    },
+    select: { threadId: true, hiddenAt: true, lastSeenAt: true, placements: { select: { archivedAt: true, movedAt: true } } },
+  });
+  // When the user last dealt with each: what arrives after that is new to them.
+  const since = new Map(
+    known.map((k) => [
+      k.threadId,
+      Math.max(k.hiddenAt?.getTime() ?? 0, k.lastSeenAt?.getTime() ?? 0, ...k.placements.flatMap((p) => [p.archivedAt?.getTime() ?? 0, p.movedAt.getTime()])),
+    ]),
+  );
+  const threads = await summarizeThreads(user, refs.filter((r) => since.has(r.id)), 4);
+  return threads.filter((t) => new Date(t.date).getTime() > (since.get(t.threadId) ?? Infinity));
+}
+
+// Two lists of threads as one, newest first, each once.
+const mergeThreads = <T extends { threadId: string; date: string }>(...lists: T[][]): T[] => {
+  const seen = new Set<string>();
+  return lists
+    .flat()
+    .filter((t) => !seen.has(t.threadId) && !!seen.add(t.threadId))
+    .sort((a, b) => b.date.localeCompare(a.date));
+};
+
 // A label's board, first list: its mail that may still need sorting. What's in
 // the Inbox under it or a sub-label, and what a Gmail filter labelled without the
 // Inbox (new and unread), from any tab: a label of the user's lifts it. Other
@@ -111,11 +147,14 @@ export async function fetchLabelTriage(labelId: string): Promise<ListResult> {
     const labels = await labelWithSubLabels(user, labelId);
     if (user.isDemo) return { emails: await withStoredMeta(user.id, (await listThreads(user, { labels })).threads) };
     const any = labelsSearch(labels);
-    const threads = await listSearches(user, [
-      { q: `in:inbox ${any}`, max: 50 },
-      { q: `-in:inbox ${any} ${UNSORTED_FILTERED}`, max: 50 },
+    const [threads, replies] = await Promise.all([
+      listSearches(user, [
+        { q: `in:inbox ${any}`, max: 50 },
+        { q: `-in:inbox ${any} ${UNSORTED_FILTERED}`, max: 50 },
+      ]),
+      repliesOutOfInbox(user, any),
     ]);
-    return { emails: await withStoredMeta(user.id, threads) };
+    return { emails: await withStoredMeta(user.id, mergeThreads(threads, replies)) };
   } catch (e) {
     console.error("fetchLabelTriage failed", e);
     return { emails: [], error: mailErrorMessage(e) };
@@ -134,15 +173,20 @@ export async function fetchInboxTriage(): Promise<ListResult> {
     const ignore = user.ignoredSenders.map((a) => `-from:${a.replace(/[^\w.@+-]/g, "")}`).join(" ");
     // Safe senders, newest of the list first.
     const senders = [...user.allowedSenders].reverse().slice(0, 160);
-    const threads = await listSearches(user, [
-      { q: `-has:userlabels ${NOT_OTHER_TABS} ${ignore}`.trim(), max: 30, labelIds: [INBOX] },
-      { q: `is:starred -has:userlabels ${ignore}`.trim(), max: 15, labelIds: [INBOX] },
-      ...(await topLabelGroups(user)).map((labels) => ({ q: labelsSearch(labels), max: 25, labelIds: [INBOX] })),
-      ...fromSearches(senders).map((s) => ({ q: `-category:primary ${s}`, max: 15, labelIds: [INBOX] })),
-      // Labelled by a Gmail filter that skips the Inbox: new and unread only.
-      { q: `-in:inbox has:userlabels ${UNSORTED_FILTERED}`, max: 50 },
+    const groups = await topLabelGroups(user);
+    const [threads, replies] = await Promise.all([
+      listSearches(user, [
+        { q: `-has:userlabels ${NOT_OTHER_TABS} ${ignore}`.trim(), max: 30, labelIds: [INBOX] },
+        { q: `is:starred -has:userlabels ${ignore}`.trim(), max: 15, labelIds: [INBOX] },
+        ...groups.map((labels) => ({ q: labelsSearch(labels), max: 25, labelIds: [INBOX] })),
+        ...fromSearches(senders).map((s) => ({ q: `-category:primary ${s}`, max: 15, labelIds: [INBOX] })),
+        // Labelled by a Gmail filter that skips the Inbox: new and unread.
+        { q: `-in:inbox has:userlabels ${UNSORTED_FILTERED}`, max: 50 },
+      ]),
+      // ...and replies there on threads already dealt with, read or not.
+      repliesOutOfInbox(user, "has:userlabels"),
     ]);
-    return { emails: await withStoredMeta(user.id, threads) };
+    return { emails: await withStoredMeta(user.id, mergeThreads(threads, replies)) };
   } catch (e) {
     console.error("fetchInboxTriage failed", e);
     return { emails: [], error: mailErrorMessage(e) };
@@ -1098,8 +1142,10 @@ export async function arrangeEmails(
               workspaceId,
               laneId: l.laneId,
               position,
-              // A card arriving in a status is on show there again (not archived).
-              ...(laneBefore.get(idOf.get(t)!) !== l.laneId ? { movedAt: new Date(), archivedAt: null } : {}),
+              // A card put in a status is on show there (not archived), even back in the one it
+              // was archived from (a reply brought it back to sort).
+              archivedAt: null,
+              ...(laneBefore.get(idOf.get(t)!) !== l.laneId ? { movedAt: new Date() } : {}),
             },
           }),
         ),

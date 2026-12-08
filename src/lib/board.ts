@@ -48,6 +48,9 @@ export const eventDTO = (e: CardEvent) => ({
 // A thread has a new reply when its latest message is newer than the one last opened.
 const isNewer = (date: string, seen: Date | null | undefined) => !!seen && new Date(date).getTime() > seen.getTime() + 1000;
 
+// Archived, and nothing newer has arrived on it since.
+const isArchivedStill = (archivedAt: Date | null | undefined, newest: string) => !!archivedAt && new Date(newest).getTime() <= archivedAt.getTime();
+
 // Combine what Gmail says now (if known) with what the app has stored.
 export function toBoardEmail(stored: EmailWithMeta | undefined, live?: ThreadSummary): BoardEmail {
   const date = live?.date ?? stored!.date.toISOString();
@@ -108,9 +111,10 @@ export function toBoardEmail(stored: EmailWithMeta | undefined, live?: ThreadSum
       .filter((t) => isLocalThread(t.threadId))
       .map((t) => ({ threadId: t.threadId, title: t.title || t.subject, text: t.snippet || t.summary })),
     partOf: stored?.parent?.threadId ?? null,
-    // Done: in a list marked finished, or archived off the board from any list.
-    done: !!stored?.placements?.some((p) => p.lane.finished || !!p.archivedAt),
-    doneLaneId: stored?.placements?.find((p) => p.lane.finished || !!p.archivedAt)?.lane.id ?? null,
+    // Done: in a list marked finished, or archived off the board from any list,
+    // until a newer message arrives (then it's back to sort, as a filed one is).
+    done: !!stored?.placements?.some((p) => p.lane.finished || isArchivedStill(p.archivedAt, threads[0].date)),
+    doneLaneId: stored?.placements?.find((p) => p.lane.finished || isArchivedStill(p.archivedAt, threads[0].date))?.lane.id ?? null,
     seenAt: stored?.lastSeenAt?.toISOString() ?? null,
     hidden: !!stored?.hiddenAt && new Date(threads[0].date).getTime() <= stored.hiddenAt.getTime(),
     activity: stored?.activity?.map((a) => ({ kind: a.kind, detail: a.detail, at: a.createdAt.toISOString() })) ?? [],
