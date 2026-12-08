@@ -17,6 +17,7 @@ import {
   listSearches,
   labelsSearch,
   fromSearches,
+  topLabelGroups,
   INBOX,
   mailErrorMessage,
   summarizeThreads,
@@ -93,18 +94,17 @@ export async function fetchLabelEmails(
 // Mail a Gmail filter labelled and kept out of the Inbox still needs sorting
 // while it's new and unread; older or read, and not in a list, it's been filed.
 const UNSORTED_FILTERED = "is:unread newer_than:7d";
-// Gmail's other tabs. Their mail stays out of triage unless its sender is a
-// safe sender ("Always show sender"): starred or Important doesn't lift it.
+// Gmail's other tabs (Updates, Social, Promotions, Forums). Their mail stays out
+// of triage unless it has one of the user's labels, is starred, or comes from a
+// safe sender. Gmail's Important flag doesn't lift it.
 const NOT_OTHER_TABS = "-category:updates -category:social -category:promotions -category:forums";
-// Safe senders' mail in those tabs, as searches (newest of the list first).
-const safeSenderSearches = (user: { allowedSenders: string[] }, where: string) =>
-  fromSearches([...user.allowedSenders].reverse().slice(0, 160)).map((s) => ({ q: `${where} -category:primary ${s}`.trim(), max: 15 }));
 
 // A label's board, first list: its mail that may still need sorting. What's in
 // the Inbox under it or a sub-label, and what a Gmail filter labelled without the
-// Inbox (new and unread). Other labelled mail out of the Inbox has been filed:
-// anything that still matters is in a list (those cards come from the database,
-// and unlabelled Inbox mail is sorted on All, by giving it a label).
+// Inbox (new and unread), from any tab: a label of the user's lifts it. Other
+// labelled mail out of the Inbox has been filed: anything that still matters is
+// in a list (those cards come from the database, and unlabelled Inbox mail is
+// sorted on All, by giving it a label).
 export async function fetchLabelTriage(labelId: string): Promise<ListResult> {
   const user = await requireUser();
   try {
@@ -112,9 +112,8 @@ export async function fetchLabelTriage(labelId: string): Promise<ListResult> {
     if (user.isDemo) return { emails: await withStoredMeta(user.id, (await listThreads(user, { labels })).threads) };
     const any = labelsSearch(labels);
     const threads = await listSearches(user, [
-      { q: `in:inbox ${any} ${NOT_OTHER_TABS}`, max: 50 },
-      ...safeSenderSearches(user, `in:inbox ${any}`),
-      { q: `-in:inbox ${any} ${UNSORTED_FILTERED} ${NOT_OTHER_TABS}`, max: 50 },
+      { q: `in:inbox ${any}`, max: 50 },
+      { q: `-in:inbox ${any} ${UNSORTED_FILTERED}`, max: 50 },
     ]);
     return { emails: await withStoredMeta(user.id, threads) };
   } catch (e) {
@@ -123,19 +122,25 @@ export async function fetchLabelTriage(labelId: string): Promise<ListResult> {
   }
 }
 
-// The All board's first list: the Inbox mail that matters. Gmail's Primary tab,
-// and from its other tabs (Updates, Social, Promotions, Forums) only mail from
-// safe senders. Asking for the newest page of the whole Inbox instead let
-// thousands of notifications push real mail out of sight.
+// The All board's first list: the Inbox mail that matters. Unlabelled mail from
+// Gmail's Primary tab, starred mail, each top-level label's mail (any tab), and
+// safe senders' mail from the other tabs. Each label is asked for on its own, as
+// All's rows are, so a busy label (PAL) can't crowd the others out of one shared
+// page; asking for the whole Inbox let thousands of notifications push real mail
+// out of sight.
 export async function fetchInboxTriage(): Promise<ListResult> {
   const user = await requireUser();
   try {
     const ignore = user.ignoredSenders.map((a) => `-from:${a.replace(/[^\w.@+-]/g, "")}`).join(" ");
+    // Safe senders, newest of the list first.
+    const senders = [...user.allowedSenders].reverse().slice(0, 160);
     const threads = await listSearches(user, [
-      { q: `${NOT_OTHER_TABS} ${ignore}`.trim(), max: 30, labelIds: [INBOX] },
-      ...safeSenderSearches(user, "").map((s) => ({ ...s, labelIds: [INBOX] })),
+      { q: `-has:userlabels ${NOT_OTHER_TABS} ${ignore}`.trim(), max: 30, labelIds: [INBOX] },
+      { q: `is:starred -has:userlabels ${ignore}`.trim(), max: 15, labelIds: [INBOX] },
+      ...(await topLabelGroups(user)).map((labels) => ({ q: labelsSearch(labels), max: 25, labelIds: [INBOX] })),
+      ...fromSearches(senders).map((s) => ({ q: `-category:primary ${s}`, max: 15, labelIds: [INBOX] })),
       // Labelled by a Gmail filter that skips the Inbox: new and unread only.
-      { q: `-in:inbox has:userlabels ${UNSORTED_FILTERED} ${NOT_OTHER_TABS}`, max: 30 },
+      { q: `-in:inbox has:userlabels ${UNSORTED_FILTERED}`, max: 50 },
     ]);
     return { emails: await withStoredMeta(user.id, threads) };
   } catch (e) {

@@ -263,7 +263,7 @@ function WhatsApp() {
   );
 }
 
-// Safe senders: their Updates/Social/Promotions/Forums mail still comes into triage.
+// Safe senders: their Updates/Social/Promotions/Forums mail comes into triage too.
 function Allowed({ initial }: { initial: string[] }) {
   const [list, setList] = useState(initial);
   const [busy, setBusy] = useState("");
@@ -279,8 +279,8 @@ function Allowed({ initial }: { initial: string[] }) {
   return (
     <Card title="Safe senders">
       <p className="mb-2 text-xs text-muted">
-        Mail Gmail puts in Updates, Social, Promotions or Forums stays out of To do, even if it&rsquo;s starred or
-        Important. Mail from these senders comes in with your main mail.
+        Mail Gmail puts in Updates, Social, Promotions or Forums stays out of To do unless it&rsquo;s starred or has
+        one of your labels (Gmail&rsquo;s Important flag doesn&rsquo;t count). Mail from these senders always comes in.
       </p>
       <form
         onSubmit={(e) => {

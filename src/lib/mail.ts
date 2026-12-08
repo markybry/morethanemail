@@ -141,6 +141,18 @@ export async function labelWithSubLabels(user: User, labelId: string): Promise<{
   return all.filter((l) => l.id === labelId || l.name.startsWith(`${self.name}/`)).map((l) => ({ id: l.id, name: l.name }));
 }
 
+// The user's labels grouped by top-level name ("PAL" and "PAL/Staff" together),
+// for searching one top-level label at a time, as All's rows are.
+export async function topLabelGroups(user: User): Promise<{ name: string }[][]> {
+  const own = user.isDemo ? demoLabels() : (await gmailLabels(user)).filter((l) => l.type === "user");
+  const groups = new Map<string, { name: string }[]>();
+  for (const l of own) {
+    const top = l.name.split("/")[0];
+    groups.set(top, [...(groups.get(top) ?? []), { name: l.name }]);
+  }
+  return [...groups.values()];
+}
+
 // One page of threads, newest first: in any of `labels` (a label and its
 // sub-labels), or in all mail with none. For the inbox, primaryOnly matches
 // Gmail's Primary tab. A query narrows the list. Gmail leaves out spam and trash.

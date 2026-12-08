@@ -774,16 +774,17 @@ export function LabelBoard({
     [unsorted, recentIds, sentIds, emails, isIgnored, lanes],
   );
   // Gmail's Updates, Promotions, Social and Forums mail stays out of triage
-  // unless its sender is a safe sender ("Always show sender", in Settings) or
-  // it's already been dealt with (in a status, Done or filed). Starred, Important
-  // or replied-to doesn't lift it: only the safe-sender list does.
+  // unless it has one of the user's labels, is starred, or its sender is a safe
+  // sender (Settings), or it's already been dealt with (in a status, Done or
+  // filed). Gmail's Important flag doesn't lift it.
   const inTray = useCallback(
     (t: string) => {
       const e = emails[t];
-      if (!triageInbox || !e || e.local || e.done || e.hidden) return false;
+      if (!triageInbox || !e || e.local || e.done || e.hidden || hasOwnLabel(e)) return false;
       if (lanes.some((l) => l.threadIds.includes(t))) return false;
       if (allowed.has(senderAddress(e.from))) return false;
-      return cardLabelIds(e).some((id) => OTHER_TABS.includes(id));
+      const ids = cardLabelIds(e);
+      return !ids.includes("STARRED") && ids.some((id) => OTHER_TABS.includes(id));
     },
     [triageInbox, emails, lanes, allowed],
   );
