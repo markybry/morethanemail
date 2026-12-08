@@ -918,9 +918,30 @@ export function LabelBoard({
   // The mail still to triage: shown under the lanes, and used by "open next".
   // What's in a status or Done has been dealt with, so it isn't listed even if
   // Gmail still has it in the inbox: dragged up, it leaves.
+  // An email opened from a link (search finds old mail, from before the start
+  // date or long archived) that isn't on the board shows at the top of the first
+  // list, so it can be dragged into a list. Archived or deleted from there, it goes.
+  const pulledWasHidden = useRef<boolean | null>(null);
+  const pulledEmail = initialThreadId ? emails[initialThreadId] : undefined;
+  if (pulledEmail && pulledWasHidden.current === null) pulledWasHidden.current = !!pulledEmail.hidden;
+  const pulledId =
+    initialThreadId &&
+    pulledEmail &&
+    !pulledEmail.local &&
+    !pulledEmail.partOf &&
+    !placed.has(initialThreadId) &&
+    !(pulledEmail.hidden && !pulledWasHidden.current)
+      ? initialThreadId
+      : null;
+  useEffect(() => {
+    if (pulledId) setUnsorted((prev) => (prev.includes(pulledId) ? prev : [pulledId, ...prev]));
+  }, [pulledId]);
   const triageIds = useMemo(
-    () => (triageInbox ? inboxMain : triageUnsorted).filter((t) => !placed.has(t) && !emails[t]?.done),
-    [triageInbox, inboxMain, triageUnsorted, placed, emails],
+    () => [
+      ...(pulledId ? [pulledId] : []),
+      ...(triageInbox ? inboxMain : triageUnsorted).filter((t) => t !== pulledId && !placed.has(t) && !emails[t]?.done),
+    ],
+    [pulledId, triageInbox, inboxMain, triageUnsorted, placed, emails],
   );
 
   const wide = useMedia("(min-width: 768px)", true);
