@@ -1925,6 +1925,13 @@ export async function setHidden(thread: ThreadSnapshot, hidden: boolean): Promis
   return labelIds;
 }
 
+// Several at once (a list's Archive all): each as setHidden does it, in turn.
+export async function setHiddenMany(threads: ThreadSnapshot[], hidden: boolean): Promise<Record<string, string[]>> {
+  const out: Record<string, string[]> = {};
+  for (const t of (Array.isArray(threads) ? threads : []).slice(0, 300)) Object.assign(out, await setHidden(t, hidden));
+  return out;
+}
+
 // ---------- pinned labels ----------
 
 // Labels pinned to the top of the sidebar, and the labels on every open card

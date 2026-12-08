@@ -48,6 +48,7 @@ import {
   removeThreadFromCard,
   renameLane,
   setHidden,
+  setHiddenMany,
   createTicket,
   trashCard,
   unlinkCards,
@@ -656,14 +657,16 @@ export function LabelBoard({
     return true;
   };
 
-  // Clear a finished status's cards off the board: they're kept in Inbox.
-  // Seen through a label, only the cards shown here go.
-  // Archive a list's cards (its ⋮ menu): off the board, done, kept in the Inbox view.
+  // Archive a list's mail (its ⋮ menu, or one row's), with one Undo. Cards in the
+  // list come off the board, counted as done (kept in the Inbox view). New mail
+  // shown at the top of the first list is archived as Gmail does it: out of the
+  // Inbox and off the board, back if a newer message arrives.
+  const bulkArchiving = useRef(false);
   const archiveDone = async (laneId: string, given: string[]) => {
-    // Only cards really in a list: new mail shown at the top of the first list
-    // isn't in it yet, so it stays (hiding it would only last until the next load).
+    if (!lanes.some((l) => l.id === laneId)) return;
     const ids = given.filter((t) => lanes.some((l) => l.threadIds.includes(t)));
-    if (!lanes.some((l) => l.id === laneId) || !ids.length) return;
+    const fresh = given.filter((t) => !ids.includes(t) && !!emails[t] && !emails[t].local);
+    if (!ids.length && !fresh.length) return;
     acted.current = Date.now();
     // The column also holds the cards of statuses that sit in it.
     const groups = lanes.map((l) => ({ id: l.id, ids: l.threadIds.filter((t) => ids.includes(t)) })).filter((g) => g.ids.length);
@@ -674,21 +677,32 @@ export function LabelBoard({
         for (const t of ids) if (next[t]) next[t] = { ...next[t], done };
         return next;
       });
+    const markHidden = (hidden: boolean) =>
+      setEmails((prev) => {
+        const next = { ...prev };
+        for (const t of fresh) if (next[t]) next[t] = { ...next[t], hidden };
+        return next;
+      });
     setLanes((prev) => prev.map((l) => ({ ...l, threadIds: l.threadIds.filter((t) => !ids.includes(t)) })));
     markDone(true); // so it doesn't turn up in triage instead
-    if (selected && ids.includes(selected)) setSelected(null);
+    markHidden(true);
+    if (selected && given.includes(selected)) setSelected(null);
+    // Not asking Gmail for the list again until Gmail has them archived.
+    bulkArchiving.current = true;
+    const snaps = fresh.map((t) => snapshotOf(emails[t]));
     const ok = await save(
-      () => Promise.all(groups.map((g) => archiveDoneCards(g.id, g.ids))),
+      () => Promise.all([...groups.map((g) => archiveDoneCards(g.id, g.ids)), fresh.length ? setHiddenMany(snaps, true) : null]),
       () => {
         setLanes(before);
         markDone(false);
+        markHidden(false);
       },
-    );
+    ).finally(() => (bulkArchiving.current = false));
     if (!ok) return;
-    setJustDone(laneId);
-    const count = groups.reduce((n, g) => n + g.ids.length, 0);
+    if (ids.length) setJustDone(laneId);
+    const count = ids.length + fresh.length;
     setUndo({
-      text: `Archived ${count} card${count === 1 ? "" : "s"}.`,
+      text: `Archived ${count} ${count === 1 ? "email" : "emails"}.`,
       run: async () => {
         setUndo(null);
         // Back where they were, at the top of each list until the next load puts them in their old places.
@@ -699,10 +713,15 @@ export function LabelBoard({
           }),
         );
         markDone(false);
-        await save(() => Promise.all(groups.map((g) => unarchiveCards(g.id, g.ids))), () => {
-          setLanes((prev) => prev.map((l) => ({ ...l, threadIds: l.threadIds.filter((t) => !ids.includes(t)) })));
-          markDone(true);
-        });
+        markHidden(false);
+        await save(
+          () => Promise.all([...groups.map((g) => unarchiveCards(g.id, g.ids)), fresh.length ? setHiddenMany(snaps, false) : null]),
+          () => {
+            setLanes((prev) => prev.map((l) => ({ ...l, threadIds: l.threadIds.filter((t) => !ids.includes(t)) })));
+            markDone(true);
+            markHidden(true);
+          },
+        );
       },
     });
   };
@@ -920,7 +939,10 @@ export function LabelBoard({
     const before = lastCount.current;
     lastCount.current = triageCount;
     if (triageCount >= before || Date.now() - acted.current > 5000) return;
-    const t = setTimeout(() => void loadRef.current(0, true), 2500);
+    const t = setTimeout(function again() {
+      if (bulkArchiving.current) return void setTimeout(again, 1500);
+      void loadRef.current(0, true);
+    }, 2500);
     return () => clearTimeout(t);
   }, [triageCount]);
   // Triage just emptied, by hand: someone comes by to say so.
@@ -2475,12 +2497,15 @@ function Lane({
                   ]
                 : []),
               {
-                label: cardCount ? `Archive all cards (${cardCount})` : "Archive all cards",
+                label: lane.threadIds.length ? `Archive all (${lane.threadIds.length})` : "Archive all",
                 run: () => onArchive(),
                 tone: "file" as const,
-                disabled: cardCount === 0,
-                confirm: `Archive ${cardCount} card${cardCount === 1 ? "" : "s"}?`,
-                hint: "Off the board and counted as done. They're kept in the Inbox view; Gmail is left alone.",
+                disabled: lane.threadIds.length === 0,
+                confirm: `Archive ${lane.threadIds.length} email${lane.threadIds.length === 1 ? "" : "s"}?`,
+                hint:
+                  cardCount < lane.threadIds.length
+                    ? "Cards come off the board (kept in the Inbox view); new mail is archived in Gmail, out of the Inbox"
+                    : "Off the board and counted as done. They're kept in the Inbox view.",
               },
               {
                 label: "Bring back last archived",
