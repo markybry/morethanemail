@@ -20,6 +20,7 @@ model User {
   pinnedLabels   String[]       @default([]) // labels shown at the top of the sidebar, in order
   triageFrom     DateTime? // labelled mail older than this counts as done: kept out of the triage column and Recent
   ignoredSenders String[]       @default([]) // addresses whose mail is kept out of the Inbox column (Gmail is untouched)
+  startDate      DateTime? // triage shows only mail from this day on (Settings); cards in lists aren't affected
   allowedSenders String[]       @default([]) // addresses whose Updates/Promotions mail shows with Primary instead of in the tray
   knownSenders   String[]       @default([]) // domains (or webmail addresses) the user has put mail from in a status, filed or labelled: flagged in the tray
   forgottenSenders String[]     @default([]) // ones the user told it to forget: never learned again

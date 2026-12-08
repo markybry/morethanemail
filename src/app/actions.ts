@@ -101,6 +101,9 @@ const UNSORTED_FILTERED = "newer_than:7d -from:me";
 // of triage unless it has one of the user's labels, is starred, or comes from a
 // safe sender. Gmail's Important flag doesn't lift it.
 const NOT_OTHER_TABS = "-category:updates -category:social -category:promotions -category:forums";
+// The user's start date (Settings), as a search term: only mail from then on is
+// still to sort. A thread with a message since then counts (a reply brings it).
+const sinceStart = (user: { startDate: Date | null }) => (user.startDate ? ` after:${Math.floor(user.startDate.getTime() / 1000)}` : "");
 
 // A label's board, first list: its mail that may still need sorting. What's in
 // the Inbox under it or a sub-label, and what a Gmail filter labelled without the
@@ -114,9 +117,10 @@ export async function fetchLabelTriage(labelId: string): Promise<ListResult> {
     const labels = await labelWithSubLabels(user, labelId);
     if (user.isDemo) return { emails: await withStoredMeta(user.id, (await listThreads(user, { labels })).threads) };
     const any = labelsSearch(labels);
+    const start = sinceStart(user);
     const { threads, more } = await listSearches(user, [
-      { q: `in:inbox ${any}`, max: 50 },
-      { q: `-in:inbox ${any} ${UNSORTED_FILTERED}`, max: 50 },
+      { q: `in:inbox ${any}${start}`, max: 50 },
+      { q: `-in:inbox ${any} ${UNSORTED_FILTERED}${start}`, max: 50 },
     ]);
     return { emails: await withStoredMeta(user.id, threads), more };
   } catch (e) {
@@ -138,13 +142,14 @@ export async function fetchInboxTriage(): Promise<ListResult> {
     // Safe senders, newest of the list first.
     const senders = [...user.allowedSenders].reverse().slice(0, 160);
     const groups = await topLabelGroups(user);
+    const start = sinceStart(user);
     const { threads, more } = await listSearches(user, [
-      { q: `-has:userlabels ${NOT_OTHER_TABS} ${ignore}`.trim(), max: 30, labelIds: [INBOX] },
-      { q: `is:starred -has:userlabels ${ignore}`.trim(), max: 15, labelIds: [INBOX] },
-      ...groups.map((labels) => ({ q: labelsSearch(labels), max: 25, labelIds: [INBOX] })),
-      ...fromSearches(senders).map((s) => ({ q: `-category:primary ${s}`, max: 15, labelIds: [INBOX] })),
+      { q: `-has:userlabels ${NOT_OTHER_TABS} ${ignore}${start}`.trim(), max: 30, labelIds: [INBOX] },
+      { q: `is:starred -has:userlabels ${ignore}${start}`.trim(), max: 15, labelIds: [INBOX] },
+      ...groups.map((labels) => ({ q: `${labelsSearch(labels)}${start}`, max: 25, labelIds: [INBOX] })),
+      ...fromSearches(senders).map((s) => ({ q: `-category:primary ${s}${start}`, max: 15, labelIds: [INBOX] })),
       // Labelled by a Gmail filter that skips the Inbox: the last week's, read or not.
-      { q: `-in:inbox has:userlabels ${UNSORTED_FILTERED}`, max: 60 },
+      { q: `-in:inbox has:userlabels ${UNSORTED_FILTERED}${start}`, max: 60 },
     ]);
     return { emails: await withStoredMeta(user.id, threads), more };
   } catch (e) {
@@ -215,7 +220,9 @@ export async function fetchSentStarted(): Promise<{ emails: BoardEmail[]; error?
   const user = await requireUser();
   try {
     const emails = await withStoredMeta(user.id, await listStartedByMe(user));
-    return { emails: emails.filter((e) => !e.partOf) };
+    // From the start date on only, as the rest of triage.
+    const start = user.startDate?.getTime() ?? 0;
+    return { emails: emails.filter((e) => !e.partOf && new Date(e.date).getTime() >= start) };
   } catch (e) {
     console.error("fetchSentStarted failed", e);
     return { emails: [], error: mailErrorMessage(e) };
@@ -1800,6 +1807,20 @@ export async function untrashCard(threadIds: string[]): Promise<{ error?: string
 
 // File an email that doesn't need tracking (it shows again when a newer message
 // arrives), or bring it back. Nothing changes in Gmail.
+// ---------- start date ----------
+
+// The day to start from (yyyy-mm-dd, the user's own calendar day), or none: mail
+// before it stays out of triage. Nothing changes in Gmail or on the board.
+export async function setStartDate(day: string | null): Promise<string | null> {
+  const user = await requireUser();
+  const valid = typeof day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(day) && !Number.isNaN(Date.parse(`${day}T00:00:00Z`));
+  const startDate = valid ? new Date(`${day}T00:00:00Z`) : null;
+  await db.user.update({ where: { id: user.id }, data: { startDate } });
+  revalidateBoards();
+  revalidatePath("/settings");
+  return startDate ? startDate.toISOString().slice(0, 10) : null;
+}
+
 // ---------- ignored senders ----------
 
 const cleanAddress = (a: string) => a.trim().toLowerCase().replace(/[^\w.@+-]/g, "").slice(0, 200);

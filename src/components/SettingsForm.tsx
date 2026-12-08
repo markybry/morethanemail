@@ -3,7 +3,8 @@
 import { useEffect, useState } from "react";
 import { startNavigation } from "./NavProgress";
 import { useRouter } from "next/navigation";
-import { allowSender, fetchChats, forgetSender, unallowSender, unignoreSender } from "@/app/actions";
+import { allowSender, fetchChats, forgetSender, setStartDate, unallowSender, unignoreSender } from "@/app/actions";
+import { clearAll } from "@/lib/clientCache";
 import type { ChatDTO } from "@/lib/types";
 import { ChatImport } from "./ChatImport";
 import { TemplateSettings } from "./TemplateSettings";
@@ -21,12 +22,14 @@ type Props = {
   templates: LaneTemplateDTO[];
   defaultTemplateId: string | null;
   customised: CustomisedBoard[];
+  startDate: string | null; // yyyy-mm-dd
 };
 
-export function SettingsForm({ user, ignoredSenders, allowedSenders, knownSenders, templates, defaultTemplateId, customised }: Props) {
+export function SettingsForm({ user, ignoredSenders, allowedSenders, knownSenders, templates, defaultTemplateId, customised, startDate }: Props) {
   return (
     <div className="space-y-4">
       <Appearance />
+      <StartDate initial={startDate} />
       <TemplateSettings initial={templates} initialDefault={defaultTemplateId} initialCustomised={customised} />
       <Allowed initial={allowedSenders} />
       <Known initial={knownSenders} />
@@ -259,6 +262,57 @@ function WhatsApp() {
           }}
         />
       )}
+    </Card>
+  );
+}
+
+// The day to start from: older mail stays out of To do, so there's no backlog to
+// tidy first. Nothing changes in Gmail, and cards already in lists stay.
+function StartDate({ initial }: { initial: string | null }) {
+  const [saved, setSaved] = useState(initial);
+  const [draft, setDraft] = useState(initial ?? "");
+  const [busy, setBusy] = useState(false);
+  const save = async (day: string | null) => {
+    setBusy(true);
+    const next = await setStartDate(day).finally(() => setBusy(false));
+    setSaved(next);
+    setDraft(next ?? "");
+    clearAll(); // the boards ask Gmail again, from the new date
+  };
+  return (
+    <Card title="Start date">
+      <p className="mb-2 text-xs text-muted">
+        Only mail from this day on comes into To do, so you can start from today without tidying years of old mail first.
+        Older mail stays in Gmail as it is, and a reply on an old conversation still comes in. Cards already in your lists
+        aren&rsquo;t affected.
+      </p>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          void save(draft || null);
+        }}
+        className="flex flex-wrap items-center gap-1.5"
+      >
+        <input
+          type="date"
+          value={draft}
+          max={new Date().toISOString().slice(0, 10)}
+          onChange={(e) => setDraft(e.target.value)}
+          aria-label="Start date"
+          className="field rounded-xl px-2.5 py-1.5 text-sm"
+        />
+        <button type="submit" disabled={busy || draft === (saved ?? "")} className="btn btn-add disabled:opacity-50">
+          {busy ? "Saving…" : "Save"}
+        </button>
+        {saved && (
+          <button type="button" disabled={busy} onClick={() => void save(null)} className="btn">
+            No start date
+          </button>
+        )}
+      </form>
+      <p className="mt-2 text-sm text-walnut">
+        {saved ? `Starting from ${new Date(`${saved}T00:00:00`).toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" })}.` : "No start date: all your mail can come into To do."}
+      </p>
     </Card>
   );
 }

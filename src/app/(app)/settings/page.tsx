@@ -23,6 +23,7 @@ export default async function SettingsPage() {
           templates={templates}
           defaultTemplateId={defaultTemplateId}
           customised={customised}
+          startDate={user.startDate ? user.startDate.toISOString().slice(0, 10) : null}
         />
       </div>
     </div>
