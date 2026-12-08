@@ -2979,21 +2979,32 @@ function ColumnTabs({
   );
 }
 
-// The end of the first list when Gmail has more for it: loads the next page by
-// itself once scrolled into view, or on a click.
+// The end of the first list when Gmail has more for it: loads the next page when
+// scrolled down to (coming into view, not while it stays in view, so a page
+// that adds nothing visible doesn't set off the next), or on a click.
 function LoadMore({ busy, onLoad }: { busy: boolean; onLoad: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const load = useRef(onLoad);
+  const busyNow = useRef(busy);
   useEffect(() => {
     load.current = onLoad;
-  }, [onLoad]);
+    busyNow.current = busy;
+  });
   useEffect(() => {
     const el = ref.current;
-    if (!el || busy) return;
-    const seen = new IntersectionObserver((entries) => entries.some((e) => e.isIntersecting) && load.current(), { rootMargin: "200px" });
+    if (!el) return;
+    let inView = false;
+    const seen = new IntersectionObserver(
+      (entries) => {
+        const now = entries.some((e) => e.isIntersecting);
+        if (now && !inView && !busyNow.current) load.current();
+        inView = now;
+      },
+      { rootMargin: "100px" },
+    );
     seen.observe(el);
     return () => seen.disconnect();
-  }, [busy]);
+  }, []);
   return (
     <div ref={ref} className="flex justify-center py-2">
       {busy ? (
