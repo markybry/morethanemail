@@ -277,8 +277,8 @@ const time = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "2-di
 // Folded, it's just its header. Nothing imported yet: it doesn't show (importing
 // is in Settings).
 // Today's WhatsApp part: chats with messages to sort, open; folded when nothing
-// is waiting. Importing more messages starts here too.
-export function ChatList({ chats, onOpen, onImport }: { chats: ChatDTO[]; onOpen: (chat: ChatDTO) => void; onImport: () => void }) {
+// is waiting. (New messages come in from a list's +, From WhatsApp.)
+export function ChatList({ chats, onOpen }: { chats: ChatDTO[]; onOpen: (chat: ChatDTO) => void }) {
   const [showSorted, setShowSorted] = useState(false);
   const toSort = chats.reduce((n, c) => n + c.toSort, 0);
   const [open, setOpen] = useState(toSort > 0);
@@ -290,9 +290,10 @@ export function ChatList({ chats, onOpen, onImport }: { chats: ChatDTO[]; onOpen
   const pending = chats.filter((c) => c.toSort > 0).sort(newest);
   const sorted = chats.filter((c) => c.toSort === 0).sort(newest);
   const shown = showSorted ? [...pending, ...sorted] : pending;
+  if (chats.length === 0) return null;
   return (
     <section aria-label="WhatsApp chats" className={`px-3 ${open ? "py-2.5" : "py-1.5"}`}>
-      <FoldHeader title="WhatsApp" open={open} onToggle={() => setOpen((v) => !v)} hint="Chats imported from WhatsApp: split their messages out onto cards">
+      <FoldHeader title="WhatsApp" open={open} onToggle={() => setOpen((v) => !v)} hint="WhatsApp chats: split their messages out onto cards">
         <span className="text-xs font-semibold text-muted">{toSort ? `${toSort} to sort` : ""}</span>
       </FoldHeader>
       {open && (
@@ -313,16 +314,13 @@ export function ChatList({ chats, onOpen, onImport }: { chats: ChatDTO[]; onOpen
               </button>
             </li>
           ))}
-          <li className="flex flex-wrap gap-1.5">
-            <button onClick={onImport} className="btn btn-add text-xs">
-              + Import messages
-            </button>
-            {sorted.length > 0 && (
+          {sorted.length > 0 && (
+            <li>
               <button onClick={() => setShowSorted((v) => !v)} className="btn text-xs" aria-expanded={showSorted}>
                 {showSorted ? "Hide sorted chats" : `${sorted.length} sorted chat${sorted.length === 1 ? "" : "s"}`}
               </button>
-            )}
-          </li>
+            </li>
+          )}
         </ul>
       )}
     </section>

@@ -1190,7 +1190,13 @@ export function LabelBoard({
       if (filing === DELETE_DROP) await dropDelete(id);
       else if (filing === IGNORE_DROP) await ignoreSender(id);
       // Archived as filing does: out of Gmail's Inbox and off the board, any mail, labelled or not.
-      else if (filing === ARCHIVE_DROP) await fileNow(id, true);
+      else if (filing === ARCHIVE_DROP) {
+        // Only labelled things are archived from here: one with no label is asked for one first.
+        if (emails[id] && !hasOwnLabel(emails[id])) {
+          setAskArchive(true);
+          setFileAsk([id]);
+        } else await fileNow(id, true);
+      }
       else if (filing) await fileInto(id, filing);
       return;
     }
@@ -1656,6 +1662,7 @@ export function LabelBoard({
   // Only labelled things are filed: anything without a label asks for one first
   // (the rest of the mail is ignored or deleted, not filed).
   const [fileAsk, setFileAsk] = useState<string[] | null>(null);
+  const [askArchive, setAskArchive] = useState(false); // fileAsk came from the Archive drop
   // Quick label: add a label to an email without filing it.
   const [labelAsk, setLabelAsk] = useState<string[] | null>(null);
   // Where it was dropped, when that's a label's row: offered first in the picker.
@@ -1903,7 +1910,6 @@ export function LabelBoard({
             setChatNote("");
             setOpenChatId(c.id);
           }}
-          onImport={() => setImportFor("")}
         />
       }
     />
@@ -2374,10 +2380,16 @@ export function LabelBoard({
       {fileAsk && (
         <FileUnder
           count={fileAsk.length}
-          onPick={(label) => fileUnder(fileAsk, label)}
+          archiving={askArchive}
+          onPick={async (label) => {
+            const err = await fileUnder(fileAsk, label);
+            if (!err) setAskArchive(false);
+            return err;
+          }}
           onClose={() => {
             settleWaitingFile(null, false);
             setFileAsk(null);
+            setAskArchive(false);
           }}
         />
       )}
