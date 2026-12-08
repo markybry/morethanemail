@@ -47,6 +47,7 @@ type Props = {
   onRemoveThread: (threadId: string) => Promise<string | undefined>;
   onDelete: () => Promise<void>; // only for tickets with no email
   onTrash: () => void; // a card with email: move its emails to Gmail's Trash
+  onIgnoreSender?: () => void; // its sender's mail stays out of To do from now on (not for your own)
   onClose: () => void;
 };
 
@@ -103,6 +104,15 @@ export function EmailPanel(p: Props) {
                   label="Delete"
                   confirmLabel={emailCount > 1 ? `Move all ${emailCount} emails to Trash?` : "Move to Trash?"}
                   onConfirm={async () => p.onTrash()}
+                  small
+                />
+              )}
+              {emailCount > 0 && p.onIgnoreSender && (
+                <ConfirmButton
+                  label="Ignore sender"
+                  confirmLabel={`Ignore ${senderAddress(email.from)}?`}
+                  onConfirm={p.onIgnoreSender}
+                  tone="warn"
                   small
                 />
               )}

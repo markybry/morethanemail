@@ -33,6 +33,8 @@ import {
   deleteLane,
   fetchInboxTriage,
   fetchLabelTriage,
+  ignoreSenders,
+  unignoreSender,
   markOpened,
   fetchSentStarted,
   linkCards,
@@ -79,7 +81,7 @@ import { Loading, Spinner } from "./Loading";
 import type { Due } from "./DuePicker";
 import { cached, isFresh, remember } from "@/lib/clientCache";
 import { columnMap, EMPTY_CUSTOM, isEmptyCustom, resolveLanes, sectionMap, withDescendants, type BoardLane } from "@/lib/lanes";
-import { DELETE_DROP, fileTargetAt, setFileDrop } from "@/lib/fileDrop";
+import { DELETE_DROP, IGNORE_DROP, fileTargetAt, setFileDrop } from "@/lib/fileDrop";
 
 // A label's list fetched this recently is shown without asking Gmail again.
 const LIST_FRESH_MS = 3 * 60_000;
@@ -1063,6 +1065,7 @@ export function LabelBoard({
     if (filing !== null) {
       if (snap) apply(snap);
       if (filing === DELETE_DROP) await dropDelete(id);
+      else if (filing === IGNORE_DROP) await ignoreSender(id);
       else if (filing) await fileInto(id, filing);
       return;
     }
@@ -1611,6 +1614,34 @@ export function LabelBoard({
         setUndo(null);
         markGone(id, false);
         apply(before);
+      },
+    });
+  };
+
+  // Dropped on Ignore sender in the sidebar, or from the open card, with Undo:
+  // that sender's mail stays out of To do from now on (listed in Settings).
+  // Nothing changes in Gmail, and a card already in a list stays where it is.
+  const ignoreSender = async (id: string) => {
+    const e = emailsRef.current[id] ?? emails[id];
+    if (!e || e.local) return;
+    const address = senderAddress(e.from);
+    if (!address.includes("@")) return;
+    if (me && address === me.toLowerCase()) return setSaveError("That's your own address, so it can't be ignored.");
+    acted.current = Date.now();
+    const before = ignoredList;
+    setIgnoredList((list) => (list.includes(address) ? list : [...list, address]));
+    if (selected === id && !lanesRef.current.some((l) => l.threadIds.includes(id))) setSelected(null);
+    try {
+      setIgnoredList(await ignoreSenders([address]));
+    } catch {
+      setIgnoredList(before);
+      return setSaveError("Couldn't ignore that sender. Check your connection and try again.");
+    }
+    setUndo({
+      text: `Ignoring ${address}. Their mail stays out of To do.`,
+      run: async () => {
+        setUndo(null);
+        setIgnoredList(await unignoreSender(address));
       },
     });
   };
@@ -2170,6 +2201,9 @@ export function LabelBoard({
             return undefined;
           }}
           onTrash={() => void trash(selectedEmail.threadId)}
+          onIgnoreSender={
+            !!me && senderAddress(selectedEmail.from) === me.toLowerCase() ? undefined : () => void ignoreSender(selectedEmail.threadId)
+          }
           onDelete={async () => {
             const t = selectedEmail.threadId;
             const before = { lanes, unsorted };

@@ -9,7 +9,7 @@ import type { MailLabel } from "@/lib/mail";
 import { useMail } from "./MailContext";
 import { ThemeIcon, useTheme } from "./ThemeContext";
 import { makeLabelIcon } from "@/lib/labelColors";
-import { DELETE_DROP, useFileDragging, useFileOver } from "@/lib/fileDrop";
+import { DELETE_DROP, IGNORE_DROP, useFileDragging, useFileOver } from "@/lib/fileDrop";
 
 type Node = { segment: string; path: string; label?: MailLabel; children: Node[] };
 
@@ -521,22 +521,27 @@ function NavRow({
   );
 }
 
-// While a card or email is dragged from the board: a target at the top of the
-// sidebar (kept in sight as it scrolls) to delete it. Labels below take it off
-// the board under them.
+// While a card or email is dragged from the board: targets at the top of the
+// sidebar (kept in sight as it scrolls) to delete it or ignore its sender.
+// Labels below take it off the board under them.
 function DeleteDrop() {
   const dragging = useFileDragging();
   const over = useFileOver(DELETE_DROP);
+  const overIgnore = useFileOver(IGNORE_DROP);
   if (!dragging) return null;
+  const target = "animate-fade-in flex items-center justify-center gap-2 rounded-xl border-2 border-dashed px-3 text-sm font-bold transition";
+  const idle = "border-side-strong/40 bg-black/25 text-side-strong";
   return (
     <div className="sticky top-0 z-10 px-2 pt-2 pb-1">
-      <div
-        data-file-drop={DELETE_DROP}
-        className={`animate-fade-in flex items-center justify-center gap-2 rounded-xl border-2 border-dashed px-3 py-3 text-sm font-bold transition ${
-          over ? "border-bad-ink bg-bad-bg text-bad-ink" : "border-side-strong/40 bg-black/25 text-side-strong"
-        }`}
-      >
+      <div data-file-drop={DELETE_DROP} className={`${target} py-3 ${over ? "border-bad-ink bg-bad-bg text-bad-ink" : idle}`}>
         <span className="glyph">🗑</span> Delete
+      </div>
+      <div
+        data-file-drop={IGNORE_DROP}
+        title="Their mail stays out of To do from now on. Nothing changes in Gmail; undo in Settings."
+        className={`${target} mt-1.5 py-2 ${overIgnore ? "border-warn-ink bg-warn-bg text-warn-ink" : idle}`}
+      >
+        <span className="glyph">🔕</span> Ignore sender
       </div>
       <p className="mt-1 px-1 text-center text-[0.6875rem] text-side-muted">or drop on a label to remove it from the board, under that label</p>
     </div>
