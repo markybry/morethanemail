@@ -18,7 +18,8 @@ import {
   type Modifier,
 } from "@dnd-kit/core";
 import { getEventCoordinates } from "@dnd-kit/utilities";
-import { addCardEntry, deleteCardEntry, fetchCalendarEntries, fetchEmailsBetween, updateCardEntry } from "@/app/actions";
+import { addCardEntry, deleteCardEntry, updateCardEntry } from "@/app/actions";
+import { fetchCalendarEntries, fetchEmailsBetween } from "@/lib/reads";
 import type { BoardEmail, CalendarEntryDTO, CalendarMeetingDTO, TaskDTO } from "@/lib/types";
 import { cardLabelIds, latestThread, nextAction } from "@/lib/cards";
 import { isOverdue, senderName } from "@/lib/format";

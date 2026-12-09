@@ -1,7 +1,8 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { fetchLabels, fetchPins, setPinnedLabels } from "@/app/actions";
+import { setPinnedLabels } from "@/app/actions";
+import { fetchLabels, fetchPins } from "@/lib/reads";
 import type { MailLabel } from "@/lib/mail";
 import { makeLabelColorer } from "@/lib/labelColors";
 

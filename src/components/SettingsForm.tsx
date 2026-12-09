@@ -3,7 +3,8 @@
 import { useEffect, useState } from "react";
 import { startNavigation } from "./NavProgress";
 import { useRouter } from "next/navigation";
-import { allowSender, fetchChats, forgetSender, setStartDate, unallowSender, unignoreSender } from "@/app/actions";
+import { allowSender, forgetSender, setStartDate, unallowSender, unignoreSender } from "@/app/actions";
+import { fetchChats } from "@/lib/reads";
 import { clearAll } from "@/lib/clientCache";
 import type { ChatDTO } from "@/lib/types";
 import { ChatImport } from "./ChatImport";

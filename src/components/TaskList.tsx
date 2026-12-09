@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { LabelEdge } from "./LabelEdge";
-import { fetchOffBoardTaskCards, updateTask } from "@/app/actions";
+import { updateTask } from "@/app/actions";
+import { fetchOffBoardTaskCards } from "@/lib/reads";
 import type { BoardEmail, TaskDTO } from "@/lib/types";
 import { cardLabelIds } from "@/lib/cards";
 import { isOverdue } from "@/lib/format";

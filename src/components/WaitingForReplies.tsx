@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { fetchWaiting, notWaiting, type Waiting } from "@/app/actions";
+import { notWaiting, type Waiting } from "@/app/actions";
+import { fetchWaiting } from "@/lib/reads";
 import { senderName, timeAgo } from "@/lib/format";
 import { Loading } from "./Loading";
 import { LabelEdge } from "./LabelEdge";

@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { createCardEvent, findEvents, linkEvent, refreshCardEvents, unlinkEvent } from "@/app/actions";
+import { createCardEvent, linkEvent, refreshCardEvents, unlinkEvent } from "@/app/actions";
+import { findEvents } from "@/lib/reads";
 import type { BoardEmail, CalendarEvent, EventDTO, TaskDTO, ThreadSnapshot } from "@/lib/types";
 import { senderAddress } from "@/lib/cards";
 import { senderName } from "@/lib/format";

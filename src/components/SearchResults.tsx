@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { LabelEdge } from "./LabelEdge";
 import Link from "next/link";
-import { searchEverything, type CardHit } from "@/app/actions";
+import { type CardHit } from "@/app/actions";
+import { searchEverything } from "@/lib/reads";
 import type { BoardEmail } from "@/lib/types";
 import { senderName, shortDate } from "@/lib/format";
 import { useMail } from "./MailContext";

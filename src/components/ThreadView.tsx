@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { fetchThread } from "@/app/actions";
+import { fetchThread } from "@/lib/reads";
 import type { MessageDetail, ThreadDetail } from "@/lib/mail";
 import { senderName } from "@/lib/format";
 import { Chevron } from "./PanelToggle";

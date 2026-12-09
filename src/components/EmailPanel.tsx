@@ -4,19 +4,8 @@ import { useContext, useMemo, useState } from "react";
 import { startNavigation } from "./NavProgress";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import {
-  addLink,
-  addNote,
-  createLabelForEmail,
-  deleteLink,
-  deleteNote,
-  searchMail,
-  removeMessageFromCard,
-  createWorkspace,
-  setEmailLabels,
-  updateCard,
-  updateTicket,
-} from "@/app/actions";
+import { addLink, addNote, createLabelForEmail, deleteLink, deleteNote, removeMessageFromCard, createWorkspace, setEmailLabels, updateCard, updateTicket } from "@/app/actions";
+import { searchMail } from "@/lib/reads";
 import type { MailLabel } from "@/lib/mail";
 import type { BoardEmail, ThreadSnapshot } from "@/lib/types";
 import { gmailLink, isLocalThread, senderName, shortDate } from "@/lib/format";

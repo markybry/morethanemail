@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { LabelEdge } from "./LabelEdge";
 import { useDraggable } from "@dnd-kit/core";
-import { fetchFiled, fetchLabelEmails } from "@/app/actions";
+import { fetchFiled, fetchLabelEmails } from "@/lib/reads";
 import type { BoardEmail, FiledCard } from "@/lib/types";
 import { cardLabelIds, gmailLinkOf, hasOwnLabel, latestThread, openInGmail } from "@/lib/cards";
 import { senderName, shortDate } from "@/lib/format";

@@ -20,47 +20,8 @@ import {
 } from "@dnd-kit/core";
 import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable } from "@dnd-kit/sortable";
 import { CSS, getEventCoordinates } from "@dnd-kit/utilities";
-import {
-  addThreadToCard,
-  rememberSenders,
-  archiveDoneCards,
-  unarchiveCards,
-  restoreLastArchive,
-  applyLaneTemplate,
-  arrangeEmails,
-  createLane,
-  createWorkspace,
-  deleteLaneTemplate,
-  deleteTicket,
-  deleteLane,
-  fetchInboxTriage,
-  fetchLabelTriage,
-  fetchMoreTriage,
-  ignoreSenders,
-  unignoreSender,
-  markOpened,
-  fetchSentStarted,
-  linkCards,
-  fetchChats,
-  messagesToCard,
-  chatToCard,
-  addMessagesToCard,
-  refreshEmails,
-  removeThreadFromCard,
-  renameLane,
-  setHidden,
-  setHiddenMany,
-  createTicket,
-  trashCard,
-  unlinkCards,
-  untrashCard,
-  reorderLanes,
-  saveLaneCustom,
-  saveLaneTemplate,
-  setEmailLabels,
-  setLaneFinished,
-  updateTask,
-} from "@/app/actions";
+import { addThreadToCard, rememberSenders, archiveDoneCards, unarchiveCards, restoreLastArchive, applyLaneTemplate, arrangeEmails, createLane, createWorkspace, deleteLaneTemplate, deleteTicket, deleteLane, ignoreSenders, unignoreSender, markOpened, linkCards, messagesToCard, chatToCard, addMessagesToCard, removeThreadFromCard, renameLane, setHidden, setHiddenMany, createTicket, trashCard, unlinkCards, untrashCard, reorderLanes, saveLaneCustom, saveLaneTemplate, setEmailLabels, setLaneFinished, updateTask } from "@/app/actions";
+import { fetchInboxTriage, fetchLabelTriage, fetchMoreTriage, fetchSentStarted, fetchChats, refreshEmails } from "@/lib/reads";
 import type { ChatDTO, BoardEmail, LaneCustom, LaneDTO, LaneTemplateDTO, ThreadSnapshot, WorkspaceDTO } from "@/lib/types";
 import { CardFace, CardBoardContext, type CardAge, type DropLine } from "./CardFace";
 import { EmailPanel, UNSORTED, type CardChoice } from "./EmailPanel";
@@ -75,6 +36,7 @@ import { NewCardForm } from "./NewCard";
 import { ListView } from "./ListView";
 import { burstAtCard, Bursts, Visitor } from "./Celebrate";
 import { DOCK_ID } from "./TriageDock";
+import { tracked } from "@/lib/pendingSaves";
 import { useRightOpen } from "@/lib/panels";
 import { SidePanel } from "./SidePanel";
 import { ChatList, ChatPanel } from "./ChatPanel";
@@ -319,7 +281,7 @@ export function LabelBoard({
   // Says whether it saved.
   const save = useCallback(async (write: () => Promise<unknown>, undo: () => void) => {
     try {
-      await write();
+      await tracked(write());
       setSaveError("");
       boardChanged();
       return true;
@@ -1417,7 +1379,7 @@ export function LabelBoard({
       setSentIds(before.sentIds);
       setEmails((prev) => ({ ...prev, [childId]: child }));
     };
-    const res = await linkCards(cardId, snapshotOf(child)).catch(() => null);
+    const res = await tracked(linkCards(cardId, snapshotOf(child))).catch(() => null);
     if (!res?.card || !res.undo) {
       restore();
       return setSaveError(res?.error ?? "Couldn't link those cards, so it has been undone. Check your connection and try again.");

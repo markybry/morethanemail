@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { fetchChatMessages, renameChat, setChatLabels, setMessagesSorted } from "@/app/actions";
+import { renameChat, setChatLabels, setMessagesSorted } from "@/app/actions";
+import { fetchChatMessages } from "@/lib/reads";
 import type { ChatDTO, ChatMessageDTO } from "@/lib/types";
 import { useStoredFlag } from "@/lib/stored";
 import { Drawer, DrawerHeader } from "./Drawer";
