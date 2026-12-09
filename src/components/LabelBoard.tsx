@@ -1392,7 +1392,20 @@ export function LabelBoard({
     if (!child || !card) return apply(snap);
     const before = { recentIds, sentIds };
     const drop = (ids: string[]) => ids.filter((t) => t !== childId);
-    apply({ lanes: snap.lanes.map((l) => ({ ...l, threadIds: drop(l.threadIds) })), unsorted: drop(snap.unsorted) });
+    // A card has one status: its own, or (as the server does) the dropped one's if
+    // it had none, in the dropped one's place. So a ticket in Active dropped onto
+    // new mail in Triage takes that mail into Active with it.
+    const childLane = snap.lanes.find((l) => l.threadIds.includes(childId));
+    const gives = !!childLane && !snap.lanes.some((l) => l.threadIds.includes(cardId));
+    const linked = (cols: Columns): Columns => ({
+      lanes: cols.lanes.map((l) =>
+        gives && l.id === childLane!.id
+          ? { ...l, threadIds: l.threadIds.map((t) => (t === childId ? cardId : t)), since: { ...l.since, [cardId]: l.since[childId] ?? new Date().toISOString() } }
+          : { ...l, threadIds: drop(l.threadIds) },
+      ),
+      unsorted: drop(cols.unsorted).filter((t) => !gives || t !== cardId),
+    });
+    apply(linked(snap));
     setRecentIds(drop);
     setSentIds(drop);
     setEmails((prev) => ({ ...prev, [childId]: { ...child, partOf: cardId } }));
@@ -1411,6 +1424,11 @@ export function LabelBoard({
     }
     setSaveError("");
     mergeEmails([res.card]);
+    // The server kept the card's own status after all (it has one on another board).
+    if (gives && !res.undo.gavePlacement) {
+      setLanes((prev) => prev.map((l) => ({ ...l, threadIds: l.threadIds.filter((t) => t !== cardId) })));
+      setUnsorted((prev) => (prev.includes(cardId) ? prev : byDate([...prev, cardId])));
+    }
     if (selected === childId) setSelected(cardId);
     const token = res.undo;
     const laneId = snap.from;
@@ -1422,6 +1440,11 @@ export function LabelBoard({
         const back = await unlinkCards(token).catch(() => null);
         if (!back?.card || !back.child) return setSaveError(back?.error ?? "Couldn't undo that. Check your connection and try again.");
         mergeEmails([back.card, back.child]);
+        // The status it gave the card goes back with it: the card returns to Triage.
+        if (token.gavePlacement) {
+          setLanes((prev) => prev.map((l) => ({ ...l, threadIds: l.threadIds.filter((t) => t !== cardId) })));
+          setUnsorted((prev) => (prev.includes(cardId) ? prev : byDate([...prev, cardId])));
+        }
         if (at >= 0)
           setLanes((prev) =>
             prev.map((l) => (l.id === laneId ? { ...l, threadIds: [...drop(l.threadIds).slice(0, at), childId, ...drop(l.threadIds).slice(at)] } : l)),
