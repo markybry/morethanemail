@@ -35,6 +35,7 @@ model User {
   activity       Activity[]
   tasks          Task[]
   threadMetas    ThreadMeta[]
+  oauthGrants    OAuthGrant[]
 }
 
 // What Gmail last said about a thread (its subject, senders, dates and labels,
@@ -309,4 +310,37 @@ model Activity {
   createdAt   DateTime   @default(now())
 
   @@index([userId, createdAt])
+}
+
+// Apps connected over MCP (Claude on claude.ai, Claude Code): registered by
+// themselves (OAuth dynamic client registration), only with Claude's or a local
+// redirect address.
+model OAuthClient {
+  id           String       @id // the client_id
+  name         String
+  redirectUris String[]
+  createdAt    DateTime     @default(now())
+  grants       OAuthGrant[]
+}
+
+// One sign-in of an app as a user: the code it's given, then its tokens
+// (stored hashed; refreshing replaces both). Revoked in Settings.
+model OAuthGrant {
+  id            String      @id @default(cuid())
+  clientId      String
+  client        OAuthClient @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  userId        String
+  user          User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  codeHash      String?     @unique
+  codeChallenge String?
+  redirectUri   String?
+  codeExpires   DateTime?
+  accessHash    String?     @unique
+  accessExpires DateTime?
+  refreshHash   String?     @unique
+  createdAt     DateTime    @default(now())
+  lastUsedAt    DateTime?
+  revokedAt     DateTime?
+
+  @@index([userId])
 }

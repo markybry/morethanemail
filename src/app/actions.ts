@@ -2185,3 +2185,15 @@ export async function fetchRecentlyOpened(): Promise<RecentOpen[]> {
   }
   return out;
 }
+
+// ---------- apps connected over MCP ----------
+
+// Settings: disconnect an app (its tokens stop working at once).
+export async function revokeMcpGrant(grantId: string) {
+  const user = await requireUser();
+  await db.oAuthGrant.updateMany({
+    where: { id: grantId, userId: user.id },
+    data: { revokedAt: new Date(), accessHash: null, refreshHash: null, codeHash: null },
+  });
+  revalidatePath("/settings");
+}

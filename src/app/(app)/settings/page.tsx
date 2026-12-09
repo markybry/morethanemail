@@ -2,11 +2,18 @@ import { requireUser } from "@/lib/session";
 import { db } from "@/lib/db";
 import { customisedBoards, loadLaneTemplates } from "@/lib/board";
 import { CloseSettings, SettingsForm } from "@/components/SettingsForm";
+import { mcpUrl } from "@/lib/oauth";
 
 // Settings: appearance, lists and templates, senders, pinned labels, WhatsApp import and the account.
 export default async function SettingsPage() {
   const user = await requireUser();
   const [templates, customised] = await Promise.all([loadLaneTemplates(user), customisedBoards(user)]);
+  // Apps connected over MCP and still signed in (a code never swapped isn't listed).
+  const grants = await db.oAuthGrant.findMany({
+    where: { userId: user.id, revokedAt: null, refreshHash: { not: null } },
+    include: { client: { select: { name: true } } },
+    orderBy: { createdAt: "desc" },
+  });
   const defaultTemplateId = (await db.user.findUnique({ where: { id: user.id }, select: { defaultTemplateId: true } }))?.defaultTemplateId ?? null;
   return (
     <div className="h-full overflow-y-auto">
@@ -24,6 +31,10 @@ export default async function SettingsPage() {
           defaultTemplateId={defaultTemplateId}
           customised={customised}
           startDate={user.startDate ? user.startDate.toISOString().slice(0, 10) : null}
+          mcp={{
+            url: mcpUrl(),
+            connected: grants.map((g) => ({ id: g.id, name: g.client.name, since: g.createdAt.toISOString(), lastUsed: g.lastUsedAt?.toISOString() ?? null })),
+          }}
         />
       </div>
     </div>

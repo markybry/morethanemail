@@ -45,5 +45,7 @@ export async function GET(req: NextRequest) {
   });
 
   await setSession(user.id);
-  return NextResponse.redirect(`${appUrl()}/`);
+  const next = jar.get("mte_after_login")?.value;
+  jar.delete("mte_after_login");
+  return NextResponse.redirect(`${appUrl()}${next?.startsWith("/oauth/authorize?") ? next : "/"}`);
 }

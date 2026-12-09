@@ -1,4 +1,5 @@
 import "server-only";
+import { AsyncLocalStorage } from "async_hooks";
 import { createHmac, timingSafeEqual } from "crypto";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
@@ -33,7 +34,14 @@ export async function clearSession() {
   (await cookies()).delete(COOKIE);
 }
 
+// Who a request from an app connected over MCP acts as (its token, checked in
+// /api/mcp): the app's own functions then work for it as they do for the page.
+const actingAs = new AsyncLocalStorage<string>();
+export const runAs = <T,>(userId: string, fn: () => Promise<T>) => actingAs.run(userId, fn);
+
 export async function getSessionUserId(): Promise<string | null> {
+  const acting = actingAs.getStore();
+  if (acting) return acting;
   const raw = (await cookies()).get(COOKIE)?.value;
   if (!raw) return null;
   const [userId, expires, sig] = raw.split(".");

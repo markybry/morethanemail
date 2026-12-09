@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { startNavigation } from "./NavProgress";
 import { useRouter } from "next/navigation";
-import { allowSender, forgetSender, setStartDate, unallowSender, unignoreSender } from "@/app/actions";
+import { allowSender, forgetSender, revokeMcpGrant, setStartDate, unallowSender, unignoreSender } from "@/app/actions";
 import { fetchChats } from "@/lib/reads";
 import { clearAll } from "@/lib/clientCache";
 import type { ChatDTO } from "@/lib/types";
@@ -24,9 +24,11 @@ type Props = {
   defaultTemplateId: string | null;
   customised: CustomisedBoard[];
   startDate: string | null; // yyyy-mm-dd
+  mcp: { url: string; connected: ConnectedApp[] };
 };
+type ConnectedApp = { id: string; name: string; since: string; lastUsed: string | null };
 
-export function SettingsForm({ user, ignoredSenders, allowedSenders, knownSenders, templates, defaultTemplateId, customised, startDate }: Props) {
+export function SettingsForm({ user, ignoredSenders, allowedSenders, knownSenders, templates, defaultTemplateId, customised, startDate, mcp }: Props) {
   return (
     <div className="space-y-4">
       <Appearance />
@@ -37,6 +39,7 @@ export function SettingsForm({ user, ignoredSenders, allowedSenders, knownSender
       <Ignored initial={ignoredSenders} />
       <Pinned />
       <WhatsApp />
+      <ConnectedApps url={mcp.url} initial={mcp.connected} />
       <Card title="Account">
         <p className="text-sm text-walnut">{user.name}</p>
         <p className="text-sm text-muted">{user.isDemo ? "Demo mode · sample emails" : user.email}</p>
@@ -446,6 +449,61 @@ function Ignored({ initial }: { initial: string[] }) {
                 className="btn shrink-0"
               >
                 Stop ignoring
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
+  );
+}
+
+// Claude (claude.ai, the Claude apps, Claude Code) connected over MCP: the
+// address to add, and each connection, to disconnect.
+function ConnectedApps({ url, initial }: { url: string; initial: ConnectedApp[] }) {
+  const [apps, setApps] = useState(initial);
+  const [copied, setCopied] = useState(false);
+  const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+  return (
+    <Card
+      title="Claude (MCP)"
+      hint="Connect Claude to your board: in claude.ai, Settings › Connectors › Add custom connector; in Claude Code, claude mcp add --transport http morethanemail followed by this address. You sign in here and allow it."
+    >
+      <div className="flex gap-2">
+        <input readOnly value={url} className="field min-w-0 flex-1 rounded-lg px-2 py-1 text-sm" onFocus={(e) => e.currentTarget.select()} aria-label="MCP server address" />
+        <button
+          className="btn"
+          onClick={() => {
+            void navigator.clipboard.writeText(url).then(() => {
+              setCopied(true);
+              setTimeout(() => setCopied(false), 1500);
+            });
+          }}
+        >
+          {copied ? "Copied" : "Copy"}
+        </button>
+      </div>
+      {apps.length === 0 ? (
+        <p className="mt-3 text-sm text-muted">Nothing connected.</p>
+      ) : (
+        <ul className="mt-3 space-y-2">
+          {apps.map((a) => (
+            <li key={a.id} className="flex items-center gap-2 rounded-xl border border-line px-3 py-2 text-sm">
+              <span className="min-w-0 flex-1">
+                <span className="font-semibold text-walnut">{a.name}</span>
+                <span className="block text-xs text-muted">
+                  Connected {day(a.since)}
+                  {a.lastUsed ? ` · last used ${day(a.lastUsed)}` : ""}
+                </span>
+              </span>
+              <button
+                className="btn btn-danger"
+                onClick={async () => {
+                  await revokeMcpGrant(a.id);
+                  setApps((prev) => prev.filter((x) => x.id !== a.id));
+                }}
+              >
+                Disconnect
               </button>
             </li>
           ))}

@@ -14,7 +14,12 @@ export async function GET(req: NextRequest) {
     req.nextUrl.searchParams.get("connect") === "calendar" || req.nextUrl.searchParams.get("reconnect") === "1";
 
   const state = randomBytes(16).toString("hex");
-  (await cookies()).set("mte_oauth_state", state, {
+  const jar = await cookies();
+  // Signing in to allow an app (Claude over MCP): back to that page afterwards.
+  const next = req.nextUrl.searchParams.get("next");
+  if (next?.startsWith("/oauth/authorize?"))
+    jar.set("mte_after_login", next, { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", path: "/", maxAge: 600 });
+  jar.set("mte_oauth_state", state, {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",
     sameSite: "lax",
