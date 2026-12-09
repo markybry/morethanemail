@@ -789,6 +789,15 @@ export async function linkCards(
     const add = local ? [] : card.labelIds.filter((id) => id.startsWith("Label_") && !have.includes(id));
     const labelIds = add.length ? await modifyThreadLabels(user, thread.threadId, add, []) : undefined;
     const child = local ? existing! : await upsertEmail(user.id, { ...thread, ...(labelIds ? { labelIds } : {}) });
+    // A ticket's labels are the app's own: dropped onto an email, they go onto that
+    // email in Gmail too (out of the Inbox, as labelling does), or the board would
+    // show a label Gmail doesn't have.
+    const give = local && !isLocalThread(cardThreadId) ? child.labelIds.filter((id) => id.startsWith("Label_") && !card.labelIds.includes(id)) : [];
+    const cardLeftInbox = give.length > 0 && card.labelIds.includes("INBOX");
+    if (give.length) {
+      const cardLabelIds = await modifyThreadLabels(user, cardThreadId, give, andArchive(give, []));
+      await db.email.update({ where: { id: card.id }, data: { labelIds: cardLabelIds } });
+    }
 
     const ids = (rows: { id: string }[]) => rows.map((r) => r.id);
     const mine = { where: { emailId: child.id }, select: { id: true } };
@@ -851,6 +860,8 @@ export async function linkCards(
         sharedEvents: shared.map((e) => e.eventId),
         made: keep ? [keep.id] : [],
         labels: add,
+        cardLabels: give,
+        cardLeftInbox,
         placement: placement
           ? {
               workspaceId: placement.workspaceId,
@@ -878,6 +889,12 @@ export async function unlinkCards(u: LinkUndo): Promise<{ card?: BoardEmail; chi
     );
     if (!card || !child || child.parentId !== card.id) return { error: "Those cards aren't linked any more." };
     const labelIds = u.labels.length ? await modifyThreadLabels(user, u.child, [], u.labels) : undefined;
+    // What the card's email gained from a ticket goes back off it in Gmail (and into the Inbox, if it was there).
+    const cardGave = Array.isArray(u.cardLabels) ? u.cardLabels.filter((id) => typeof id === "string" && id.startsWith("Label_")) : [];
+    if (cardGave.length || u.cardLeftInbox) {
+      const back = await modifyThreadLabels(user, u.card, u.cardLeftInbox ? ["INBOX"] : [], cardGave);
+      await db.email.update({ where: { id: card.id }, data: { labelIds: back } });
+    }
     const back = (ids: string[]) => ({ where: { id: { in: ids }, emailId: card.id }, data: { emailId: child.id } });
     const copies = await db.cardEvent.findMany({ where: { emailId: card.id, eventId: { in: u.sharedEvents } } });
     const lane = u.placement

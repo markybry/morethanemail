@@ -81,6 +81,8 @@ export type LinkUndo = {
   sharedEvents: string[]; // events both had: the card's was kept
   made: string[]; // notes written to keep the linked card's own words
   labels: string[]; // labels its email gained
+  cardLabels?: string[]; // labels the card's email gained from a ticket dropped onto it
+  cardLeftInbox?: boolean; // and it came out of the Inbox with them
   placement: { workspaceId: string; laneId: string; position: number; movedAt: string; archivedAt: string | null } | null;
   gavePlacement: boolean; // the card had no status and took the linked one's
 };
