@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useContext, useMemo, useState } from "react";
 import { startNavigation } from "./NavProgress";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -27,6 +27,7 @@ import { TaskList } from "./CardTasks";
 import { Meetings } from "./CardMeetings";
 import { ConfirmButton, FoldSection, InlineEdit, Section } from "./ui";
 import { Chevron } from "./PanelToggle";
+import { CardBoardContext } from "./CardFace";
 import { useMail } from "./MailContext";
 import { LabelPicker } from "./LabelPicker";
 
@@ -85,6 +86,7 @@ export function EmailPanel(p: Props) {
           className="w-full text-xl font-semibold text-walnut"
         />
         <div className="mt-1 flex flex-wrap items-center gap-2 text-sm text-muted">
+          <ListPicker threadId={email.threadId} />
           {email.local && emailCount === 0 ? (
             <>
               <span>Ticket · no email</span>
@@ -783,5 +785,29 @@ function Messages({ email, onChange }: { email: BoardEmail; onChange: (e: BoardE
         {error && <p className="text-xs text-bad-ink">{error}</p>}
       </div>
     </Section>
+  );
+}
+
+// Which list the card is in, changed from here as dragging it would: onto the
+// board from Triage (or from search), or to another list. Each list's sections too.
+function ListPicker({ threadId }: { threadId: string }) {
+  const board = useContext(CardBoardContext);
+  if (!board) return null;
+  const current = board.statusOf(threadId);
+  return (
+    <select
+      value={current ?? ""}
+      onChange={(e) => board.moveTo(threadId, e.target.value || null)}
+      className={`field rounded-lg px-2 py-1 text-sm font-semibold ${current ? "text-bark" : "text-ink"}`}
+      aria-label="List"
+      title={current ? "The list it's in: pick another to move it" : "Not on the board yet: pick a list to put it in"}
+    >
+      <option value="">{current ? "Back to Triage" : "Put in a list…"}</option>
+      {board.statuses.map((s) => (
+        <option key={s.id} value={s.id}>
+          {s.name}
+        </option>
+      ))}
+    </select>
   );
 }
