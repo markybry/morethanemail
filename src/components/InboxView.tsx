@@ -8,7 +8,7 @@ import { tracked } from "@/lib/pendingSaves";
 import { byCardDate, cardLabelIds, gmailLinkOf, hasOwnLabel, openInGmail, senderAddress } from "@/lib/cards";
 import { senderKey } from "@/lib/senders";
 import { senderName, timeAgo } from "@/lib/format";
-import { cachedInbox, INBOX_CACHE, inboxIsFresh, loadInbox, OTHER_TABS, toTriage, type InboxData } from "@/lib/inbox";
+import { cachedInbox, INBOX_CACHE, inboxIsFresh, loadInbox, OTHER_TABS, toTriage, TRIAGE_DRAG, TRIAGE_DROP, type InboxData, type TriageDrop } from "@/lib/inbox";
 import type { MailSearch } from "@/lib/mail";
 import type { BoardEmail, ThreadSnapshot } from "@/lib/types";
 import { useMail } from "./MailContext";
@@ -23,7 +23,7 @@ import { Visitor } from "./Celebrate";
 // A label is either an archive or work being tracked; only here is that asked.
 // The switch at the top says which; a label's tile then does it in one click.
 
-const DRAG = "application/x-mte-triage";
+const DRAG = TRIAGE_DRAG;
 const TILES = 10;
 const SWIPE = 90; // px a card is swiped (phone) before letting go acts
 const FRESH_MS = 60_000; // fetched this lately (the app does it when it opens): not asked again
@@ -318,19 +318,59 @@ export function InboxView({ ignoredSenders, allowedSenders }: { ignoredSenders: 
   const targets = currentId ? [currentId, ...batch] : [];
   const withLabel = (labelId: string) => [...new Set([...chosen, labelId])];
   const go = (how: Mode, labelIds: string[]) => void act(how, targets, labelIds);
+  // An email being dragged (the one in hand or a row): the tiles split into Archive and Track.
+  const [dragging, setDragging] = useState(false);
+  useEffect(() => {
+    const start = (e: DragEvent) => {
+      if (e.dataTransfer?.types.includes(DRAG)) setDragging(true);
+    };
+    const end = () => setDragging(false);
+    window.addEventListener("dragstart", start);
+    window.addEventListener("dragend", end);
+    window.addEventListener("drop", end);
+    return () => {
+      window.removeEventListener("dragstart", start);
+      window.removeEventListener("dragend", end);
+      window.removeEventListener("drop", end);
+    };
+  }, []);
   // Something dragged onto a tile: the item in hand (with its batch), or a row from the list.
-  const dropOn = (labelId: string | null, dragged: string) => {
-    if (dragged === currentId) return go(mode, labelId ? withLabel(labelId) : chosen);
-    void act(mode, [dragged], labelId ? [...new Set([...ownLabels(emails[dragged]), labelId])] : ownLabels(emails[dragged]));
+  const dropOn = (labelId: string | null, dragged: string, how: Mode = mode) => {
+    setDragging(false);
+    if (dragged === currentId) return go(how, labelId ? withLabel(labelId) : chosen);
+    void act(how, [dragged], labelId ? [...new Set([...ownLabels(emails[dragged]), labelId])] : ownLabels(emails[dragged]));
   };
   // A swipe (phone): its labels, or else the sender's usual one.
   const swipeLabels = chosen.length ? chosen : usual.slice(0, 1);
+
+  // Dropped on a label in the sidebar: asked, archive or track under it?
+  const [ask, setAsk] = useState<TriageDrop | null>(null);
+  useEffect(() => {
+    const on = (e: Event) => setAsk((e as CustomEvent<TriageDrop>).detail);
+    window.addEventListener(TRIAGE_DROP, on);
+    return () => window.removeEventListener(TRIAGE_DROP, on);
+  }, []);
+  const answer = (how: Mode | null) => {
+    const a = ask;
+    setAsk(null);
+    if (!a || !how) return;
+    if (a.threadId === currentId) return go(how, withLabel(a.labelId));
+    void act(how, [a.threadId], [...new Set([...ownLabels(emails[a.threadId]), a.labelId])]);
+  };
 
   // ----- keys -----
   const keys = useRef<(e: KeyboardEvent) => void>(() => {});
   keys.current = (e: KeyboardEvent) => {
     const t = e.target as HTMLElement;
     if (e.metaKey || e.ctrlKey || e.altKey || t.closest("input, textarea, select, [contenteditable=true]")) return;
+    // Asking archive or track: A, T or Escape answer it, and nothing else happens.
+    if (ask) {
+      if (e.key === "a" || e.key === "t" || e.key === "Escape") {
+        e.preventDefault();
+        answer(e.key === "a" ? "archive" : e.key === "t" ? "track" : null);
+      }
+      return;
+    }
     const step = (d: number) => {
       const next = queue[Math.max(0, Math.min(queue.length - 1, curIndex + d))];
       if (next) choose(next);
@@ -563,9 +603,6 @@ export function InboxView({ ignoredSenders, allowedSenders }: { ignoredSenders: 
                     role="radio"
                     aria-checked={mode === k}
                     onClick={() => setMode(k)}
-                    onDragOver={(e) => {
-                      if (e.dataTransfer.types.includes(DRAG)) setMode(k);
-                    }}
                     className={`rounded-xl py-2.5 text-base font-bold transition ${mode === k ? "text-cream shadow-md" : "text-bark hover:bg-cream/60"}`}
                     style={mode === k ? { background: MODES[k].act } : undefined}
                     title={`${MODES[k].hint} (M switches)`}
@@ -617,7 +654,8 @@ export function InboxView({ ignoredSenders, allowedSenders }: { ignoredSenders: 
                   act={m.act}
                   onGo={() => go(mode, withLabel(t.id))}
                   onPick={() => toggleLabel(t.id)}
-                  onDrop={(dragged) => dropOn(t.id, dragged)}
+                  dragging={dragging}
+                  onDrop={(how, dragged) => dropOn(t.id, dragged, how)}
                 />
               ))}
               {tiles.length === 0 && <p className="col-span-full px-1 text-sm text-muted">No labels match.</p>}
@@ -637,6 +675,40 @@ export function InboxView({ ignoredSenders, allowedSenders }: { ignoredSenders: 
             </div>
           </aside>
         </>
+      )}
+
+      {/* Dropped on a sidebar label: archive or track under it? */}
+      {ask && emails[ask.threadId] && (
+        <div className="animate-fade-in fixed inset-0 z-50 flex items-center justify-center bg-shadow/40 p-4" onClick={() => answer(null)}>
+          <div
+            role="dialog"
+            aria-label="Archive or track"
+            className="paper animate-pop w-full max-w-md rounded-3xl border border-line p-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <p className="truncate text-sm text-muted">
+              {senderName(emails[ask.threadId].from)} · {emails[ask.threadId].subject || "(no subject)"}
+              {ask.threadId === currentId && batch.length > 0 ? ` and ${batch.length} more` : ""}
+            </p>
+            <h2 className="mt-1 flex items-center gap-2 font-display text-xl font-semibold text-walnut">
+              <LabelDot color={colorOf(ask.labelId)} className="h-3 w-3" />
+              Under {nameOf(ask.labelId)}
+            </h2>
+            <div className="mt-4 grid grid-cols-2 gap-3">
+              <button onClick={() => answer("archive")} autoFocus className="btn btn-file flex-col py-4 text-lg" title="Out of the Inbox, kept under the label (A)">
+                ▤ Archive
+                <span className="text-xs font-normal opacity-80">keep for reference</span>
+              </button>
+              <button onClick={() => answer("track")} className="btn btn-add flex-col py-4 text-lg" title="On the board, top of the first list (T)">
+                ▥ Track
+                <span className="text-xs font-normal opacity-80">work to do</span>
+              </button>
+            </div>
+            <button onClick={() => answer(null)} className="btn mt-3 w-full py-1.5">
+              Cancel
+            </button>
+          </div>
+        </div>
       )}
 
       {/* Undo, and anything that went wrong: floating, where it's seen. */}
@@ -816,8 +888,9 @@ function QueueRow({
   );
 }
 
-// A label as one big target: click (or drop the email on it) and it's done, in
-// the mode switched on above. The corner + adds it without acting, to give several.
+// A label as one big target: click it and it's done, in the mode switched on
+// above. While an email is dragged it splits in two, Archive and Track, and
+// where it's let go says which. The corner + adds it without acting, to give several.
 function LabelTile({
   n,
   name,
@@ -825,6 +898,7 @@ function LabelTile({
   usual,
   picked,
   act,
+  dragging,
   onGo,
   onPick,
   onDrop,
@@ -835,32 +909,32 @@ function LabelTile({
   usual: boolean;
   picked: boolean;
   act: string;
+  dragging: boolean;
   onGo: () => void;
   onPick: () => void;
-  onDrop: (threadId: string) => void;
+  onDrop: (mode: Mode, threadId: string) => void;
 }) {
-  const [over, setOver] = useState(false);
+  const [over, setOver] = useState<Mode | null>(null);
   const parts = name.split("/");
   const key = n <= 9 ? String(n) : n === 10 ? "0" : "";
+  const half = (mode: Mode) => ({
+    onDragOver: (e: React.DragEvent) => {
+      if (!e.dataTransfer.types.includes(DRAG)) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "move";
+      setOver(mode);
+    },
+    onDragLeave: () => setOver((o) => (o === mode ? null : o)),
+    onDrop: (e: React.DragEvent) => {
+      setOver(null);
+      const id = e.dataTransfer.getData(DRAG);
+      if (!id) return;
+      e.preventDefault();
+      onDrop(mode, id);
+    },
+  });
   return (
-    <div
-      onDragOver={(e) => {
-        if (!e.dataTransfer.types.includes(DRAG)) return;
-        e.preventDefault();
-        e.dataTransfer.dropEffect = "move";
-        setOver(true);
-      }}
-      onDragLeave={() => setOver(false)}
-      onDrop={(e) => {
-        setOver(false);
-        const id = e.dataTransfer.getData(DRAG);
-        if (!id) return;
-        e.preventDefault();
-        onDrop(id);
-      }}
-      className={`group/tile card-tactile relative min-h-[4.25rem] overflow-hidden rounded-xl transition ${over ? "scale-[1.03]" : ""} ${picked ? "ring-2 ring-terracotta" : ""}`}
-      style={over ? { boxShadow: `0 0 0 3px ${act}` } : undefined}
-    >
+    <div className={`group/tile card-tactile relative min-h-[4.25rem] overflow-hidden rounded-xl transition ${picked ? "ring-2 ring-terracotta" : ""}`}>
       <span aria-hidden className="absolute inset-y-0 left-0 w-1.5" style={{ background: color }} />
       <button
         onClick={onGo}
@@ -879,16 +953,37 @@ function LabelTile({
           {usual && <span className="font-bold">· usual</span>}
         </span>
       </button>
-      <button
-        onClick={onPick}
-        aria-pressed={picked}
-        className={`absolute top-1 right-1 flex h-6 w-6 items-center justify-center rounded-full text-sm font-bold transition ${
-          picked ? "bg-terracotta text-cream" : "bg-oat text-muted opacity-70 hover:opacity-100"
-        }`}
-        title={picked ? "Picked: goes on as well as the label clicked" : "Add this label as well (without acting yet)"}
-      >
-        {picked ? "✓" : "+"}
-      </button>
+      {!dragging && (
+        <button
+          onClick={onPick}
+          aria-pressed={picked}
+          className={`absolute top-1 right-1 flex h-6 w-6 items-center justify-center rounded-full text-sm font-bold transition ${
+            picked ? "bg-terracotta text-cream" : "bg-oat text-muted opacity-70 hover:opacity-100"
+          }`}
+          title={picked ? "Picked: goes on as well as the label clicked" : "Add this label as well (without acting yet)"}
+        >
+          {picked ? "✓" : "+"}
+        </button>
+      )}
+      {/* Being dragged onto: two halves to let go on, Archive and Track. */}
+      {dragging && (
+        <div className="animate-fade-in absolute inset-0 grid grid-cols-2">
+          {(Object.keys(MODES) as Mode[]).map((m) => (
+            <div
+              key={m}
+              {...half(m)}
+              className="flex flex-col items-center justify-center px-1 text-center text-sm font-bold transition"
+              style={{
+                background: over === m ? MODES[m].act : `color-mix(in srgb, ${MODES[m].act} 18%, var(--color-cream))`,
+                color: over === m ? "var(--color-cream)" : MODES[m].act,
+              }}
+            >
+              <span className="truncate text-[0.6875rem] font-semibold opacity-80">{parts[parts.length - 1]}</span>
+              {MODES[m].name}
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

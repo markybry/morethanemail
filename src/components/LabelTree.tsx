@@ -10,6 +10,7 @@ import { useMail } from "./MailContext";
 import { LabelDot } from "./LabelDot";
 import { AllDot } from "./AllDot";
 import { LineIcon } from "./LineIcon";
+import { TRIAGE_DRAG, TRIAGE_DROP, type TriageDrop } from "@/lib/inbox";
 import { ThemeIcon, useTheme } from "./ThemeContext";
 import { makeLabelIcon } from "@/lib/labelColors";
 import { ARCHIVE_DROP, DELETE_DROP, IGNORE_DROP, useFileDragging, useFileOver } from "@/lib/fileDrop";
@@ -511,10 +512,12 @@ function NavRow({
           },
         }
       : {}),
-    ...(onLabelDrop
+    // A label dropped here (to move it inside), or an email from the Inbox (to triage under it).
+    ...(onLabelDrop || drop
       ? {
           onDragOver: (e: React.DragEvent) => {
-            if (!e.dataTransfer.types.includes(LABEL_DRAG)) return;
+            const takes = (onLabelDrop && e.dataTransfer.types.includes(LABEL_DRAG)) || (drop && e.dataTransfer.types.includes(TRIAGE_DRAG));
+            if (!takes) return;
             e.preventDefault();
             e.dataTransfer.dropEffect = "move";
             setLabelOver(true);
@@ -522,10 +525,16 @@ function NavRow({
           onDragLeave: () => setLabelOver(false),
           onDrop: (e: React.DragEvent) => {
             setLabelOver(false);
-            const id = e.dataTransfer.getData(LABEL_DRAG);
+            const threadId = drop ? e.dataTransfer.getData(TRIAGE_DRAG) : "";
+            if (threadId && drop) {
+              e.preventDefault();
+              window.dispatchEvent(new CustomEvent<TriageDrop>(TRIAGE_DROP, { detail: { threadId, labelId: drop } }));
+              return;
+            }
+            const id = onLabelDrop ? e.dataTransfer.getData(LABEL_DRAG) : "";
             if (!id) return;
             e.preventDefault();
-            if (id !== dragLabel) onLabelDrop(id);
+            if (id !== dragLabel) onLabelDrop?.(id);
           },
         }
       : {}),

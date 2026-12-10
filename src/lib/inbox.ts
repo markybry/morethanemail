@@ -8,6 +8,11 @@ import { fetchInboxTriage, fetchSentStarted } from "./reads";
 // opens (so the sidebar's count is live and the Inbox shows mail at once).
 
 export const INBOX_CACHE = "inbox:list";
+// An email dragged out of the Inbox (a browser drag). Dropped on a label in the
+// sidebar, the sidebar says so with TRIAGE_DROP and the Inbox asks: archive or track?
+export const TRIAGE_DRAG = "application/x-mte-triage";
+export const TRIAGE_DROP = "mte:triage-drop";
+export type TriageDrop = { threadId: string; labelId: string };
 export type InboxData = { list: BoardEmail[]; sent: BoardEmail[]; more: MailSearch[] };
 
 // Gmail's tabs whose mail stays out unless there's a reason (Updates always comes in).
