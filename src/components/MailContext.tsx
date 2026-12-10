@@ -28,10 +28,13 @@ type MailContextValue = {
   changeTick: number; // goes up each time that happens
   recentLabels: string[]; // label ids most recently applied, newest first
   noteLabelUsed: (labelId: string) => void;
+  inboxCount: number | null; // mail left to triage, as the Inbox view last counted it (null: not yet)
+  setInboxCount: (n: number) => void;
 };
 
 const RECENT_KEY = "mte.recentLabels";
 const LABELS_KEY = "mte.labels";
+const INBOX_COUNT_KEY = "mte.inboxCount";
 
 const MailContext = createContext<MailContextValue | null>(null);
 
@@ -151,6 +154,25 @@ export function MailProvider({ me, myName = "", children }: { me: string; myName
     });
   }, []);
   const recentLabels = useMemo(() => recent.filter((id) => labelNames.has(id)), [recent, labelNames]);
+  // The Inbox's count in the sidebar: as last counted (kept in this browser), so
+  // it shows before the Inbox view is opened again.
+  const countKey = `${INBOX_COUNT_KEY}:${me}`;
+  const [inboxCount, setCount] = useState<number | null>(null);
+  useEffect(() => {
+    try {
+      const v = Number(localStorage.getItem(countKey));
+      if (localStorage.getItem(countKey) !== null && Number.isFinite(v)) setCount(v);
+    } catch {}
+  }, [countKey]);
+  const setInboxCount = useCallback(
+    (n: number) => {
+      setCount(n);
+      try {
+        localStorage.setItem(countKey, String(n));
+      } catch {}
+    },
+    [countKey],
+  );
   const colorOfPath = useMemo(() => makeLabelColorer(labels), [labels]);
   const colorOf = useCallback(
     (labelId: string) => {
@@ -161,7 +183,7 @@ export function MailProvider({ me, myName = "", children }: { me: string; myName
   );
 
   return (
-    <MailContext.Provider value={{ me, myName, labels, labelsLoading, labelNames, colorOfPath, colorOf, reloadLabels, pinned, togglePin, setPins, openCount, reloadPins, boardChanged, changeTick, recentLabels, noteLabelUsed }}>
+    <MailContext.Provider value={{ me, myName, labels, labelsLoading, labelNames, colorOfPath, colorOf, reloadLabels, pinned, togglePin, setPins, openCount, reloadPins, boardChanged, changeTick, recentLabels, noteLabelUsed, inboxCount, setInboxCount }}>
       {children}
     </MailContext.Provider>
   );

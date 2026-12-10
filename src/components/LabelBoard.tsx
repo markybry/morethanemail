@@ -65,7 +65,7 @@ type BoardView = "lanes" | "calendar" | "emails";
 const VIEWS: { id: BoardView; name: string }[] = [
   { id: "lanes", name: "▥ Lanes" },
   { id: "calendar", name: "▦ Calendar" },
-  { id: "emails", name: "✉ Inbox" },
+  { id: "emails", name: "▤ Archive" },
 ];
 
 // Each lane gets its own colour (defined per theme in globals.css) and an
@@ -622,7 +622,7 @@ export function LabelBoard({
   };
 
   // Archive a list's mail (its ⋮ menu, or one row's), with one Undo. Cards in the
-  // list come off the board, counted as done (kept in the Inbox view). New mail
+  // list come off the board, counted as done (kept in Archive). New mail
   // shown at the top of the first list is archived as Gmail does it: out of the
   // Inbox and off the board, back if a newer message arrives.
   const bulkArchiving = useRef(false);
@@ -1936,7 +1936,7 @@ export function LabelBoard({
           columns={[
             { id: "side", name: "Today", count: null },
             ...(view !== "lanes"
-              ? [{ id: view, name: view === "emails" ? "Inbox" : "Calendar", count: null }]
+              ? [{ id: view, name: view === "emails" ? "Archive" : "Calendar", count: null }]
               : [...shownLanes.map((l, i) => ({ id: l.id, name: l.name, count: (i === 0 ? withNew(l) : l).threadIds.length })), { id: "add", name: "+ Status", count: null }]),
           ]}
         />
@@ -2548,7 +2548,7 @@ function Lane({
                       label: "Cards here are done",
                       checked: lane.finished,
                       run: () => onFinishedChange(!lane.finished),
-                      hint: "Cards in this list count as done (on the calendar and in the Inbox view)",
+                      hint: "Cards in this list count as done (on the calendar and in Archive)",
                     },
                   ]
                 : []),
@@ -2560,8 +2560,8 @@ function Lane({
                 confirm: `Archive ${lane.threadIds.length} email${lane.threadIds.length === 1 ? "" : "s"}?`,
                 hint:
                   cardCount < lane.threadIds.length
-                    ? "Cards come off the board (kept in the Inbox view); new mail is archived in Gmail, out of the Inbox"
-                    : "Off the board and counted as done. They're kept in the Inbox view.",
+                    ? "Cards come off the board (kept in Archive); new mail is archived in Gmail, out of the Inbox"
+                    : "Off the board and counted as done. They're kept in Archive.",
               },
               {
                 label: "Bring back last archived",
@@ -2602,7 +2602,7 @@ function Lane({
       <div ref={setNodeRef} className={`flex min-h-24 flex-1 flex-col gap-2.5 overflow-y-auto px-2.5 pb-2.5 ${over && (!rows || !rowsRelabel) ? "rounded-2xl bg-cream/50" : ""}`}>
         {cheer && lane.threadIds.length === 0 && (
           <p key="cheer" className="animate-pop rounded-2xl border-2 border-moss/50 bg-ok-bg px-3 py-4 text-center text-xs font-bold text-ok-ink">
-            <span className="animate-wiggle mr-1 inline-block">✓</span> Archived: they&apos;re in the Inbox view
+            <span className="animate-wiggle mr-1 inline-block">✓</span> Archived: they&apos;re in Archive
           </p>
         )}
         {loading && lane.threadIds.length === 0 && <Loading text="Loading mail" />}
@@ -2765,7 +2765,7 @@ function RowGroup({
                 run: onArchive,
                 tone: "file" as const,
                 confirm: `Archive ${threadIds.length} card${threadIds.length === 1 ? "" : "s"}?`,
-                hint: "Off the board and counted as done. They're kept in the Inbox view; Gmail is left alone.",
+                hint: "Off the board and counted as done. They're kept in Archive; Gmail is left alone.",
               },
             ]}
           />

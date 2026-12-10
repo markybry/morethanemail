@@ -53,7 +53,7 @@ const LABEL_DRAG = "application/x-mte-label";
 // A label is a lens: opening it shows the workflow filtered to that label.
 export function MailNav() {
   const { theme } = useTheme();
-  const { labels, labelsLoading, reloadLabels, pinned, togglePin, openCount, reloadPins, colorOf, recentLabels } = useMail();
+  const { labels, labelsLoading, reloadLabels, pinned, togglePin, openCount, reloadPins, colorOf, recentLabels, inboxCount } = useMail();
   // Labels applied lately (on this device), below the pinned ones.
   const recent = recentLabels.filter((id) => !pinned.includes(id)).slice(0, 5);
   const pathname = usePathname();
@@ -162,6 +162,18 @@ export function MailNav() {
   return (
     <div>
       <DeleteDrop />
+      {/* The Inbox: new mail to triage, before it has a label. Not a label itself, so first of all. */}
+      <div className="mt-1">
+        <NavRow href="/inbox" active={pathname === "/inbox"}>
+          <ThemeIcon icon={theme.icons.dashboard} size={16} className="mx-0.5 shrink-0" />
+          <span className="font-semibold text-side-strong">Inbox</span>
+          {inboxCount !== null && inboxCount > 0 && (
+            <span className="ml-auto rounded-full bg-side-accent/30 px-1.5 text-[0.6875rem] font-bold text-side-strong" title="Left to triage">
+              {inboxCount}
+            </span>
+          )}
+        </NavRow>
+      </div>
       {pinned.length > 0 && (
         <>
           <p className="mt-3 px-5 pb-1 text-xs font-bold tracking-widest text-side-muted uppercase">Pinned</p>

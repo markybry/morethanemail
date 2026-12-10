@@ -292,7 +292,7 @@ export function mcpServer(ctx: Ctx) {
     "archive_card",
     {
       title: "Archive a card",
-      description: "Take a card off the board (kept in the Inbox view). Mail not on the board is archived in Gmail instead (out of the Inbox).",
+      description: "Take a card off the board (kept in Archive). Mail not on the board is archived in Gmail instead (out of the Inbox).",
       inputSchema: { card_id: z.string() },
       annotations: { destructiveHint: true },
     },

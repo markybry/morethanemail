@@ -2084,6 +2084,116 @@ export async function setHiddenMany(threads: ThreadSnapshot[], hidden: boolean):
   return out;
 }
 
+// ---------- triage (the Inbox view) ----------
+
+// New mail is dealt with once, here: a label is either an archive or work being
+// tracked. Archive: given the labels (or none), out of Gmail's Inbox and off the
+// board until a newer message arrives. Track: given the labels, out of the Inbox,
+// at the top of the board's first list (To do). Returns each thread's labels after.
+export async function triageThreads(
+  threads: ThreadSnapshot[],
+  labelIds: string[],
+  to: "archive" | "track",
+): Promise<{ labelIds: Record<string, string[]>; error?: string }> {
+  const user = await requireUser();
+  const list = (Array.isArray(threads) ? threads : []).slice(0, 100);
+  const add = [...new Set(Array.isArray(labelIds) ? labelIds : [])].filter((l) => typeof l === "string" && l.startsWith("Label_"));
+  if (to !== "archive" && to !== "track") return { labelIds: {}, error: "Archive or track?" };
+  const out: Record<string, string[]> = {};
+  try {
+    const rows = [];
+    for (const s of list) rows.push(await upsertEmail(user.id, s));
+    for (const row of rows) {
+      if (isLocalThread(row.threadId)) {
+        const next = [...new Set([...row.labelIds.filter((l) => l !== INBOX), ...add])];
+        await db.email.update({ where: { id: row.id }, data: { labelIds: next } });
+        out[row.threadId] = next;
+        continue;
+      }
+      out[row.threadId] = await modifyThreadLabels(user, row.threadId, add, [INBOX]);
+      await db.email.update({ where: { id: row.id }, data: { labelIds: out[row.threadId] } });
+    }
+    const ids = rows.map((r) => r.id);
+    if (to === "archive") {
+      await db.$transaction([
+        db.email.updateMany({ where: { id: { in: ids } }, data: { hiddenAt: new Date() } }),
+        db.placement.deleteMany({ where: { emailId: { in: ids } } }),
+      ]);
+      revalidateBoards();
+    } else {
+      const ws = await ensureMainWorkflow(user);
+      const first = await db.lane.findFirst({
+        where: { workspaceId: ws.id, parentId: null, labelId: null, finished: false },
+        orderBy: { position: "asc" },
+        select: { id: true },
+      });
+      if (!first) return { labelIds: out, error: "The board has no list to put it in. Add one first." };
+      const already = await db.placement.findMany({
+        where: { laneId: first.id, emailId: { notIn: ids } },
+        orderBy: { position: "asc" },
+        select: { email: { select: { threadId: true } } },
+      });
+      const fresh = rows.map((r) => r.threadId);
+      await arrangeEmails(ws.id, { lanes: [{ laneId: first.id, threadIds: [...fresh, ...already.map((p) => p.email.threadId)] }], unsorted: [], snapshots: [] });
+    }
+    return { labelIds: out };
+  } catch (e) {
+    console.error("triageThreads failed", e);
+    return { labelIds: out, error: mailErrorMessage(e) };
+  }
+}
+
+// Undo for triageThreads: back in the Inbox to triage, the labels it was given taken off.
+export async function untriageThreads(threadIds: string[], addedLabelIds: string[]): Promise<{ labelIds: Record<string, string[]>; error?: string }> {
+  const user = await requireUser();
+  const remove = (Array.isArray(addedLabelIds) ? addedLabelIds : []).filter((l) => typeof l === "string" && l.startsWith("Label_"));
+  const ids = (Array.isArray(threadIds) ? threadIds : []).slice(0, 100);
+  const out: Record<string, string[]> = {};
+  try {
+    const rows = await db.email.findMany({ where: { userId: user.id, threadId: { in: ids } }, select: { id: true, threadId: true, labelIds: true } });
+    for (const row of rows) {
+      out[row.threadId] = isLocalThread(row.threadId)
+        ? row.labelIds.filter((l) => !remove.includes(l))
+        : await modifyThreadLabels(user, row.threadId, [INBOX], remove);
+      await db.email.update({ where: { id: row.id }, data: { labelIds: out[row.threadId], hiddenAt: null } });
+    }
+    await db.placement.deleteMany({ where: { emailId: { in: rows.map((r) => r.id) } } });
+    revalidateBoards();
+    return { labelIds: out };
+  } catch (e) {
+    console.error("untriageThreads failed", e);
+    return { labelIds: out, error: mailErrorMessage(e) };
+  }
+}
+
+// Where each sender's mail has gone before: the labels on cards from them, most
+// used first, keyed as senderKey keys them (an organisation's domain, or a
+// personal address). Offered first when triaging their new mail.
+export async function labelsBySender(froms: string[]): Promise<Record<string, string[]>> {
+  const user = await requireUser();
+  const keys = [...new Set((Array.isArray(froms) ? froms : []).slice(0, 200).map((f) => (typeof f === "string" ? senderKey(f) : null)))].filter(
+    (k): k is string => !!k,
+  );
+  if (!keys.length) return {};
+  const rows = await db.email.findMany({
+    where: { userId: user.id, OR: keys.map((k) => ({ from: { contains: k, mode: "insensitive" as const } })), labelIds: { isEmpty: false } },
+    orderBy: { date: "desc" },
+    take: 2000,
+    select: { from: true, labelIds: true },
+  });
+  const out: Record<string, string[]> = {};
+  for (const k of keys) {
+    const count = new Map<string, number>();
+    for (const r of rows) {
+      if (senderKey(r.from) !== k) continue;
+      for (const l of r.labelIds) if (l.startsWith("Label_")) count.set(l, (count.get(l) ?? 0) + 1);
+    }
+    const top = [...count].sort((a, b) => b[1] - a[1]).map(([l]) => l).slice(0, 4);
+    if (top.length) out[k] = top;
+  }
+  return out;
+}
+
 // ---------- pinned labels ----------
 
 // Labels pinned to the top of the sidebar, and the labels on every open card
