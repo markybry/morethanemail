@@ -8,6 +8,7 @@ import { createWorkspace, deleteLabel, moveLabel } from "@/app/actions";
 import type { MailLabel } from "@/lib/mail";
 import { useMail } from "./MailContext";
 import { LabelDot } from "./LabelDot";
+import { AllDot } from "./AllDot";
 import { ThemeIcon, useTheme } from "./ThemeContext";
 import { makeLabelIcon } from "@/lib/labelColors";
 import { ARCHIVE_DROP, DELETE_DROP, IGNORE_DROP, useFileDragging, useFileOver } from "@/lib/fileDrop";
@@ -252,7 +253,7 @@ export function MailNav() {
         onLabelDrop={(id) => move(id, "")}
         dropHint="Drop a label here to move it to the top level"
       >
-        <ThemeIcon icon={theme.icons.workspace} size={16} className="mx-0.5 shrink-0" />
+        <AllDot className="mx-1 h-3.5 w-3.5" />
         <span className="font-semibold text-side-strong">All</span>
         {/* Asking Gmail for the labels (they may have changed): a spinner while it does. */}
         {labelsLoading && labels.length > 0 && <SideSpinner className="ml-auto" label="Checking labels" />}

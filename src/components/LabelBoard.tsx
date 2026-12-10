@@ -51,6 +51,7 @@ import { cached, isFresh, remember } from "@/lib/clientCache";
 import { columnMap, EMPTY_CUSTOM, isEmptyCustom, resolveLanes, sectionMap, withDescendants, type BoardLane } from "@/lib/lanes";
 import { ARCHIVE_DROP, DELETE_DROP, IGNORE_DROP, fileTargetAt, setFileDrop } from "@/lib/fileDrop";
 import { LabelDot } from "./LabelDot";
+import { AllDot } from "./AllDot";
 
 // A label's list fetched this recently is shown without asking Gmail again.
 const LIST_FRESH_MS = 3 * 60_000;
@@ -2697,7 +2698,7 @@ function BoardTitle({ path, color, customised }: { path: string | null; color?: 
   const last = parts.pop()!;
   return (
     <h1 className="flex min-w-0 items-center justify-center gap-2 font-display text-xl leading-tight text-ink" title={path ? path.split("/").join(" › ") : "All: every card, whatever its label"}>
-      {path && <LabelDot color={color} className="h-3.5 w-3.5" />}
+      {path ? <LabelDot color={color} className="h-3.5 w-3.5" /> : <AllDot className="h-4 w-4" />}
       {parts.length > 0 && <span className="truncate text-base font-semibold text-muted">{parts.join(" › ")} ›</span>}
       <span className="truncate font-bold">{last}</span>
       {customised && (
