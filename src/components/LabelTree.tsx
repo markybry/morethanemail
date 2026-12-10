@@ -9,6 +9,7 @@ import type { MailLabel } from "@/lib/mail";
 import { useMail } from "./MailContext";
 import { LabelDot } from "./LabelDot";
 import { AllDot } from "./AllDot";
+import { LineIcon } from "./LineIcon";
 import { ThemeIcon, useTheme } from "./ThemeContext";
 import { makeLabelIcon } from "@/lib/labelColors";
 import { ARCHIVE_DROP, DELETE_DROP, IGNORE_DROP, useFileDragging, useFileOver } from "@/lib/fileDrop";
@@ -48,12 +49,15 @@ const lastOf = (path: string) => path.split("/").pop() ?? path;
 const hrefFor = (labelId: string) => `/l/${encodeURIComponent(labelId)}`;
 // A label being dragged in the sidebar, to reorganise (a browser drag, apart from the board's).
 const LABEL_DRAG = "application/x-mte-label";
+// Every row lines up in two columns: an icon (a top-level label's, Inbox's, All's),
+// then a label dot (or the same space), so the names all start at one edge.
+const ICON_SLOT = "flex w-5 shrink-0 items-center justify-center text-base leading-none";
+const DOT_SPACE = "mx-1.5 w-2.5 shrink-0";
 
 // The workflow first, then the user's labels one level at a time: a label with
 // sub-labels has a › that steps into them, and the heading steps back out.
 // A label is a lens: opening it shows the workflow filtered to that label.
 export function MailNav() {
-  const { theme } = useTheme();
   const { labels, labelsLoading, reloadLabels, pinned, togglePin, openCount, reloadPins, colorOf, recentLabels, inboxCount } = useMail();
   // Labels applied lately (on this device), below the pinned ones.
   const recent = recentLabels.filter((id) => !pinned.includes(id)).slice(0, 5);
@@ -164,12 +168,15 @@ export function MailNav() {
     <div>
       <DeleteDrop />
       {/* The Inbox: new mail to triage, before it has a label. Not a label itself, so first of all. */}
-      <div className="mt-1">
-        <NavRow href="/inbox" active={pathname === "/inbox"}>
-          <ThemeIcon icon={theme.icons.dashboard} size={16} className="mx-0.5 shrink-0" />
-          <span className="font-semibold text-side-strong">Inbox</span>
+      <div className="mt-2">
+        <NavRow href="/inbox" active={pathname === "/inbox"} primary>
+          <span className={ICON_SLOT}>
+            <LineIcon name="inbox" size={17} />
+          </span>
+          <span className={DOT_SPACE} />
+          <span className="text-side-strong">Inbox</span>
           {inboxCount !== null && inboxCount > 0 && (
-            <span className="ml-auto rounded-full bg-side-accent/30 px-1.5 text-[0.6875rem] font-bold text-side-strong" title="Left to triage">
+            <span className="ml-auto rounded-full bg-terracotta px-2 text-xs font-extrabold text-cream shadow-sm" title="Left to triage">
               {inboxCount}
             </span>
           )}
@@ -185,6 +192,7 @@ export function MailNav() {
             const color = colorOf(id);
             return (
               <NavRow key={id} labelId={id} href={hrefFor(id)} active={activeId === id} activeColor={color}>
+                <span className={ICON_SLOT} />
                 <LabelDot color={color} className="mx-1.5 h-2.5 w-2.5" />
                 <span className="truncate font-semibold text-side-strong" title={label.name}>
                   {label.name.split("/").join(" › ")}
@@ -212,6 +220,7 @@ export function MailNav() {
             const color = colorOf(id);
             return (
               <NavRow key={id} labelId={id} href={hrefFor(id)} active={activeId === id} activeColor={color}>
+                <span className={ICON_SLOT} />
                 <LabelDot color={color} className="mx-1.5 h-2.5 w-2.5" />
                 <span className="truncate text-side-strong" title={label.name}>
                   {label.name.split("/").join(" › ")}
@@ -252,9 +261,13 @@ export function MailNav() {
         active={activeId === "INBOX"}
         onLabelDrop={(id) => move(id, "")}
         dropHint="Drop a label here to move it to the top level"
+        primary
       >
-        <AllDot className="mx-1 h-3.5 w-3.5" />
-        <span className="font-semibold text-side-strong">All</span>
+        <span className={ICON_SLOT}>
+          <AllDot className="h-4 w-4" />
+        </span>
+        <span className={DOT_SPACE} />
+        <span className="text-side-strong">All</span>
         {/* Asking Gmail for the labels (they may have changed): a spinner while it does. */}
         {labelsLoading && labels.length > 0 && <SideSpinner className="ml-auto" label="Checking labels" />}
       </NavRow>
@@ -356,7 +369,7 @@ function LabelRow({
   const content = (
     <>
       {topLevel && (
-        <span className="w-5 shrink-0 text-center text-base leading-none group-hover:animate-wiggle" aria-hidden>
+        <span className={`${ICON_SLOT} group-hover:animate-wiggle`} aria-hidden>
           <ThemeIcon icon={iconOf(node.path)} size={16} />
         </span>
       )}
@@ -469,8 +482,10 @@ function NavRow({
   dragLabel,
   onLabelDrop,
   dropHint,
+  primary,
   children,
 }: {
+  primary?: boolean; // Inbox and All: the main places, raised and a little bigger
   labelId?: string; // a label: mail dropped on it is filed under it
   dragLabel?: string; // a label that can be picked up and dropped on another, to move it
   onLabelDrop?: (labelId: string) => void; // a label dropped here
@@ -515,14 +530,23 @@ function NavRow({
         }
       : {}),
   };
-  const className = `group mx-2 flex w-[calc(100%-1rem)] items-center gap-1.5 rounded-xl py-1 pr-3 pl-3 text-left text-sm transition hover:translate-x-0.5 hover:bg-white/10 ${
-    active || over ? "text-side-strong" : ""
-  } ${over ? "bg-side-accent/25 ring-2 ring-side-accent" : ""}`;
+  const className = `group mx-2 flex w-[calc(100%-1rem)] items-center gap-1.5 rounded-xl pr-3 pl-3 text-left transition hover:translate-x-0.5 hover:bg-white/10 ${
+    primary
+      ? `my-0.5 py-1.5 text-[0.9375rem] font-bold ${active || over ? "" : "bg-white/[0.06] shadow-[inset_0_1px_0_rgb(255_255_255/0.08),0_2px_5px_-2px_rgb(0_0_0/0.45)] ring-1 ring-side-strong/10"}`
+      : "py-1 text-sm"
+  } ${active || over ? "text-side-strong" : ""} ${over ? "bg-side-accent/25 ring-2 ring-side-accent" : ""}`;
+  // Inbox and All have no colour of their own: open, they take the sidebar's accent.
+  const lit = active && !activeColor && primary;
   // The open label is raised off the felt: its colour, a lit top edge and a shadow under it.
   const style =
     active && activeColor
       ? { background: `${activeColor}33`, boxShadow: `inset 3px 0 0 ${activeColor}, inset 0 1px 0 rgb(255 255 255 / 0.1), 0 3px 8px -3px rgb(0 0 0 / 0.45)` }
-      : undefined;
+      : lit
+        ? {
+            background: "color-mix(in srgb, var(--color-side-accent) 22%, transparent)",
+            boxShadow: "inset 3px 0 0 var(--color-side-accent), inset 0 1px 0 rgb(255 255 255 / 0.1), 0 3px 8px -3px rgb(0 0 0 / 0.45)",
+          }
+        : undefined;
   return href ? (
     <Link href={href} onClick={onClick} className={className} style={style} data-file-drop={drop} title={dropHint} {...dnd}>
       {children}
