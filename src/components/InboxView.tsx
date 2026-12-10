@@ -2,12 +2,13 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { allowSender, backToInbox, createWorkspace, ignoreSenders, trashCard, triageThreads, unignoreSender, untrashCard, untriageThreads } from "@/app/actions";
-import { fetchInboxTriage, fetchMoreTriage, fetchRecentlyArchived, fetchSentStarted, labelsBySender } from "@/lib/reads";
-import { cached, remember } from "@/lib/clientCache";
+import { fetchMoreTriage, fetchRecentlyArchived, labelsBySender } from "@/lib/reads";
+import { remember } from "@/lib/clientCache";
 import { tracked } from "@/lib/pendingSaves";
 import { byCardDate, cardLabelIds, gmailLinkOf, hasOwnLabel, openInGmail, senderAddress } from "@/lib/cards";
 import { senderKey } from "@/lib/senders";
 import { senderName, timeAgo } from "@/lib/format";
+import { cachedInbox, INBOX_CACHE, inboxIsFresh, loadInbox, OTHER_TABS, toTriage, type InboxData } from "@/lib/inbox";
 import type { MailSearch } from "@/lib/mail";
 import type { BoardEmail, ThreadSnapshot } from "@/lib/types";
 import { useMail } from "./MailContext";
@@ -19,18 +20,24 @@ import { ThreadView } from "./ThreadView";
 // The Inbox: new mail, dealt with once. Each item (or several from one sender)
 // is archived onto labels, or put on the board (To do) under them, or deleted.
 // A label is either an archive or work being tracked; only here is that asked.
+// The switch at the top says which; a label's tile then does it in one click.
 
-const CACHE_KEY = "inbox:list";
 const DRAG = "application/x-mte-triage";
-const TILES = 9;
-// Gmail's tabs whose mail stays out unless there's a reason (Updates always comes in).
-const OTHER_TABS = ["CATEGORY_PROMOTIONS", "CATEGORY_SOCIAL", "CATEGORY_FORUMS"];
+const TILES = 10;
+const SWIPE = 90; // px a card is swiped (phone) before letting go acts
+const FRESH_MS = 60_000; // fetched this lately (the app does it when it opens): not asked again
 
 type Mode = "archive" | "track";
 type Undo = { text: string; run: () => Promise<void> };
 
+const MODES: Record<Mode, { name: string; btn: string; act: string; hint: string }> = {
+  archive: { name: "Archive", btn: "btn-file", act: "var(--color-act-file)", hint: "Out of the Inbox, kept under the label" },
+  track: { name: "Track", btn: "btn-add", act: "var(--color-act-add)", hint: "On the board, top of the first list" },
+};
+
 const snapshot = (e: BoardEmail): ThreadSnapshot => ({ threadId: e.threadId, subject: e.subject, from: e.from, snippet: e.snippet, date: e.date, labelIds: e.labelIds });
 const ownLabels = (e: BoardEmail | undefined) => (e ? cardLabelIds(e).filter((id) => id.startsWith("Label_")) : []);
+const count = (n: number) => (n === 1 ? "1 email" : `${n} emails`);
 
 export function InboxView({ ignoredSenders, allowedSenders }: { ignoredSenders: string[]; allowedSenders: string[] }) {
   const { labels, labelNames, colorOf, pinned, recentLabels, noteLabelUsed, boardChanged, reloadLabels, setInboxCount } = useMail();
@@ -41,7 +48,8 @@ export function InboxView({ ignoredSenders, allowedSenders }: { ignoredSenders: 
   const [order, setOrder] = useState<string[]>([]);
   const [sent, setSent] = useState<Set<string>>(new Set()); // conversations the user started
   const [more, setMore] = useState<MailSearch[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [loaded, setLoaded] = useState(false); // something to show (remembered or fresh)
+  const [checking, setChecking] = useState(false); // asking Gmail now
   const [loadingMore, setLoadingMore] = useState(false);
   const [note, setNote] = useState("");
   const [gone, setGone] = useState<Set<string>>(new Set()); // dealt with here (Undo can bring one back)
@@ -49,37 +57,39 @@ export function InboxView({ ignoredSenders, allowedSenders }: { ignoredSenders: 
   const [allowed, setAllowed] = useState(() => new Set(allowedSenders));
   const [bySender, setBySender] = useState<Record<string, string[]>>({});
 
-  const take = useCallback((list: BoardEmail[], sentList: BoardEmail[]) => {
+  const take = useCallback((list: BoardEmail[], sentList: BoardEmail[], replace = false) => {
     setEmails((prev) => {
       const next = { ...prev };
       for (const e of [...list, ...sentList]) next[e.threadId] = e;
       return next;
     });
-    setOrder((prev) => [...new Set([...prev, ...list.map((e) => e.threadId), ...sentList.map((e) => e.threadId)])]);
-    if (sentList.length) setSent((prev) => new Set([...prev, ...sentList.map((e) => e.threadId)]));
+    const ids = [...list, ...sentList].map((e) => e.threadId);
+    setOrder((prev) => [...new Set(replace ? ids : [...prev, ...ids])]);
+    setSent((prev) => new Set([...(replace ? [] : prev), ...sentList.map((e) => e.threadId)]));
   }, []);
-
-  const load = useCallback(async () => {
-    const hit = cached<{ list: BoardEmail[]; sent: BoardEmail[] }>(CACHE_KEY);
-    if (hit) {
-      take(hit.list, hit.sent);
-      setLoading(false);
-    }
-    const [res, s] = await Promise.all([fetchInboxTriage(), fetchSentStarted().catch(() => ({ emails: [] as BoardEmail[] }))]);
-    if (res.error) {
-      setNote(res.error);
-      setLoading(false);
-      return;
-    }
-    setNote("");
-    // Fresh from Gmail: what's there now replaces the remembered copy.
-    setOrder([]);
-    setSent(new Set());
-    take(res.emails, s.emails ?? []);
-    setMore(res.more ?? []);
-    remember(CACHE_KEY, { list: res.emails, sent: s.emails ?? [] }, true);
-    setLoading(false);
-  }, [take]);
+  const show = useCallback(
+    (d: InboxData) => {
+      take(d.list, d.sent, true);
+      setMore(d.more);
+      setLoaded(true);
+    },
+    [take],
+  );
+  // What's remembered shows at once; Gmail is asked unless that was moments ago.
+  const load = useCallback(
+    async (force = false) => {
+      const hit = cachedInbox();
+      if (hit) show(hit);
+      if (hit && !force && inboxIsFresh(FRESH_MS)) return;
+      setChecking(true);
+      const r = await loadInbox().finally(() => setChecking(false));
+      setLoaded(true);
+      if (r.error) return setNote(r.error);
+      setNote("");
+      if (r.data) show(r.data);
+    },
+    [show],
+  );
   useEffect(() => void load(), [load]);
 
   const loadMore = async () => {
@@ -91,34 +101,18 @@ export function InboxView({ ignoredSenders, allowedSenders }: { ignoredSenders: 
     setMore(res.more ?? []);
   };
 
-  // What's still to triage: not on the board, not archived, not on another card,
-  // not from an ignored sender, and not Promotions/Social/Forums mail without a
-  // reason to see it (starred, labelled, a safe sender).
-  const inTray = useCallback(
-    (e: BoardEmail) => {
-      const ids = cardLabelIds(e);
-      return ids.some((id) => OTHER_TABS.includes(id)) && !ids.includes("STARRED") && !hasOwnLabel(e) && !allowed.has(senderAddress(e.from));
-    },
-    [allowed],
-  );
   const queue = useMemo(
-    () =>
-      order
-        .filter((id) => {
-          const e = emails[id];
-          return !!e && !gone.has(id) && !e.local && !e.hidden && !e.done && !e.partOf && !e.homeId && !ignored.has(senderAddress(e.from)) && !inTray(e);
-        })
-        .sort((a, b) => byCardDate(emails[a], emails[b])),
-    [order, emails, gone, ignored, inTray],
+    () => order.filter((id) => !gone.has(id) && toTriage(emails[id], ignored, allowed)).sort((a, b) => byCardDate(emails[a], emails[b])),
+    [order, emails, gone, ignored, allowed],
   );
   useEffect(() => {
-    if (!loading) setInboxCount(queue.length);
-  }, [loading, queue.length, setInboxCount]);
+    if (loaded && !checking) setInboxCount(queue.length);
+  }, [loaded, checking, queue.length, setInboxCount]);
   // The remembered copy follows what's done here, so coming back doesn't show it again.
   useEffect(() => {
     if (!gone.size) return;
-    const hit = cached<{ list: BoardEmail[]; sent: BoardEmail[] }>(CACHE_KEY);
-    if (hit) remember(CACHE_KEY, { list: hit.list.filter((e) => !gone.has(e.threadId)), sent: hit.sent.filter((e) => !gone.has(e.threadId)) });
+    const hit = cachedInbox();
+    if (hit) remember(INBOX_CACHE, { ...hit, list: hit.list.filter((e) => !gone.has(e.threadId)), sent: hit.sent.filter((e) => !gone.has(e.threadId)) });
   }, [gone]);
 
   // Where each sender's mail went before: those labels are offered first.
@@ -141,6 +135,10 @@ export function InboxView({ ignoredSenders, allowedSenders }: { ignoredSenders: 
     if (curIndex >= 0) lastIndex.current = curIndex;
   }, [curIndex]);
   const current = currentId ? emails[currentId] : undefined;
+  const usual = useMemo(
+    () => (current ? (bySender[senderKey(current.from) ?? ""] ?? []).filter((id) => labelNames.has(id)) : []),
+    [current, bySender, labelNames],
+  );
 
   // Others picked to go with it (the same sender's, or ticked in the list).
   const [extra, setExtra] = useState<Set<string>>(new Set());
@@ -152,40 +150,42 @@ export function InboxView({ ignoredSenders, allowedSenders }: { ignoredSenders: 
   }, [current, currentId, queue, emails]);
   const allSameSender = sameSender.length > 0 && sameSender.every((id) => extra.has(id));
 
-  // The labels it will be given: its own to start with, then as picked.
+  // Labels picked to go on as well as the tile clicked: its own to start with.
   const [picked, setPicked] = useState<{ id: string | null; labels: string[] }>({ id: null, labels: [] });
   const chosen = picked.id === currentId ? picked.labels : ownLabels(current);
   const toggleLabel = (labelId: string) => setPicked({ id: currentId, labels: chosen.includes(labelId) ? chosen.filter((l) => l !== labelId) : [...chosen, labelId] });
 
+  const [q, setQ] = useState("");
   const choose = (id: string) => {
     setCur(id);
     setExtra(new Set());
     setQ("");
   };
 
+  // ----- archive or track -----
+  const [mode, setMode] = useState<Mode>("archive");
+  const m = MODES[mode];
+
   // ----- the label tiles -----
-  const [q, setQ] = useState("");
   const search = useRef<HTMLInputElement>(null);
   const tiles = useMemo(() => {
-    const exists = (id: string) => labelNames.has(id);
     const query = q.trim().toLowerCase();
     if (query)
       return labels
         .filter((l) => l.id.startsWith("Label_") && l.name.toLowerCase().includes(query))
         .sort((a, b) => Number(!a.name.toLowerCase().startsWith(query)) - Number(!b.name.toLowerCase().startsWith(query)) || a.name.localeCompare(b.name))
         .slice(0, TILES)
-        .map((l) => ({ id: l.id, why: "" }));
-    const out: { id: string; why: string }[] = [];
-    const add = (ids: string[], why: string) => {
-      for (const id of ids) if (exists(id) && !out.some((t) => t.id === id)) out.push({ id, why });
+        .map((l) => ({ id: l.id, usual: false }));
+    const out: { id: string; usual: boolean }[] = [];
+    const add = (ids: string[], isUsual = false) => {
+      for (const id of ids) if (labelNames.has(id) && !out.some((t) => t.id === id)) out.push({ id, usual: isUsual });
     };
-    add(chosen, "");
-    add(ownLabels(current), "");
-    add(current ? (bySender[senderKey(current.from) ?? ""] ?? []) : [], "suggested");
-    add(pinned, "");
-    add(recentLabels, "");
+    add(usual, true);
+    add(chosen);
+    add(pinned);
+    add(recentLabels);
     return out.slice(0, Math.max(TILES, chosen.length));
-  }, [q, labels, labelNames, chosen, current, bySender, pinned, recentLabels]);
+  }, [q, labels, labelNames, chosen, usual, pinned, recentLabels]);
   const exact = labels.some((l) => l.name.toLowerCase() === q.trim().toLowerCase());
   const [making, setMaking] = useState(false);
   const makeLabel = async () => {
@@ -193,35 +193,14 @@ export function InboxView({ ignoredSenders, allowedSenders }: { ignoredSenders: 
     if (!name || making) return;
     setMaking(true);
     const res = await createWorkspace(name).finally(() => setMaking(false));
-    if (res.error || !res.label) return setNote(res.error ?? "Couldn't make that label.");
+    if (res.error || !res.label) return setError(res.error ?? "Couldn't make that label.");
     reloadLabels(res.label);
     setPicked({ id: currentId, labels: [...chosen, res.label.id] });
     setQ("");
   };
 
-  // ----- archived lately: any can go back to the Inbox -----
-  const [archived, setArchived] = useState<BoardEmail[]>([]);
-  const [archivedOpen, setArchivedOpen] = useState(false);
-  const loadArchived = useCallback(() => void fetchRecentlyArchived().then(setArchived, () => {}), []);
-  useEffect(loadArchived, [loadArchived]);
-  const sendBack = async (e: BoardEmail) => {
-    setArchived((prev) => prev.filter((x) => x.threadId !== e.threadId));
-    const res = await tracked(backToInbox([e.threadId])).catch(() => ({ labelIds: {} as Record<string, string[]>, error: "Couldn't do that. Check your connection." }));
-    if (res.error) {
-      setError(res.error);
-      return loadArchived();
-    }
-    const back = { ...e, hidden: false, homeId: null, labelIds: res.labelIds[e.threadId] ?? e.labelIds };
-    setEmails((prev) => ({ ...prev, [e.threadId]: back }));
-    setOrder((prev) => (prev.includes(e.threadId) ? prev : [e.threadId, ...prev]));
-    restore([e.threadId]);
-    choose(e.threadId);
-    boardChanged();
-  };
-
   // ----- acting -----
   const [error, setError] = useState("");
-  const [overDelete, setOverDelete] = useState(false); // something dragged over Delete
   const [undo, setUndo] = useState<Undo | null>(null);
   useEffect(() => {
     if (!undo) return;
@@ -231,33 +210,37 @@ export function InboxView({ ignoredSenders, allowedSenders }: { ignoredSenders: 
   const drop = (ids: string[]) => setGone((prev) => new Set([...prev, ...ids]));
   const restore = (ids: string[]) => setGone((prev) => new Set([...prev].filter((x) => !ids.includes(x))));
   const nameOf = (id: string) => (labelNames.get(id) ?? "").split("/").join(" › ");
-  const count = (n: number) => (n === 1 ? "1 email" : `${n} emails`);
 
-  const act = async (mode: Mode, ids: string[], labelIds: string[]) => {
+  // Archived lately: any of it back to the Inbox, after Undo has gone.
+  const [archived, setArchived] = useState<BoardEmail[]>([]);
+  const [archivedOpen, setArchivedOpen] = useState(false);
+  const loadArchived = useCallback(() => void fetchRecentlyArchived().then(setArchived, () => {}), []);
+  useEffect(loadArchived, [loadArchived]);
+
+  const act = async (how: Mode, ids: string[], labelIds: string[]) => {
     const list = ids.map((id) => emails[id]).filter((e): e is BoardEmail => !!e);
     if (!list.length) return;
+    const unique = [...new Set(labelIds)];
     // The labels each one didn't have yet, so Undo takes off only those.
-    const added = [...new Set(labelIds)].filter((l) => list.some((e) => !cardLabelIds(e).includes(l)));
+    const added = unique.filter((l) => list.some((e) => !cardLabelIds(e).includes(l)));
     setError("");
     drop(ids);
     setExtra(new Set());
-    const res = await tracked(triageThreads(list.map(snapshot), labelIds, mode)).catch(() => ({ labelIds: {}, error: "Couldn't save that. Check your connection." }));
+    const res = await tracked(triageThreads(list.map(snapshot), unique, how)).catch(() => ({ labelIds: {}, error: "Couldn't save that. Check your connection." }));
     if (res.error) {
       restore(ids);
-      setError(res.error);
-      return;
+      return setError(res.error);
     }
     setEmails((prev) => {
       const next = { ...prev };
       for (const [t, l] of Object.entries(res.labelIds)) if (next[t]) next[t] = { ...next[t], labelIds: l };
       return next;
     });
-    labelIds.forEach(noteLabelUsed);
+    unique.forEach(noteLabelUsed);
     boardChanged();
-    if (mode === "archive") loadArchived();
-    const where = labelIds.length ? labelIds.map(nameOf).join(", ") : "no label";
+    if (how === "archive") loadArchived();
     setUndo({
-      text: `${mode === "archive" ? "Archived" : "On the board"} · ${count(ids.length)} · ${where}`,
+      text: `${how === "archive" ? "Archived" : "Tracked"} ${count(ids.length)} · ${unique.length ? unique.map(nameOf).join(", ") : "no label"}`,
       run: async () => {
         const back = await tracked(untriageThreads(ids, added));
         if (back.error) return setError(back.error);
@@ -265,7 +248,7 @@ export function InboxView({ ignoredSenders, allowedSenders }: { ignoredSenders: 
         loadArchived();
         setEmails((prev) => {
           const next = { ...prev };
-          for (const [t, l] of Object.entries(back.labelIds)) if (next[t]) next[t] = { ...next[t], labelIds: l, hidden: false };
+          for (const [t, l] of Object.entries(back.labelIds)) if (next[t]) next[t] = { ...next[t], labelIds: l, hidden: false, homeId: null };
           return next;
         });
         boardChanged();
@@ -273,6 +256,7 @@ export function InboxView({ ignoredSenders, allowedSenders }: { ignoredSenders: 
     });
   };
   const remove = async (ids: string[]) => {
+    if (!ids.length) return;
     setError("");
     drop(ids);
     setExtra(new Set());
@@ -282,7 +266,7 @@ export function InboxView({ ignoredSenders, allowedSenders }: { ignoredSenders: 
       return setError(res.error);
     }
     setUndo({
-      text: `Deleted · ${count(ids.length)}`,
+      text: `Deleted ${count(ids.length)}`,
       run: async () => {
         const back = await tracked(untrashCard(ids));
         if (back.error) return setError(back.error);
@@ -312,16 +296,31 @@ export function InboxView({ ignoredSenders, allowedSenders }: { ignoredSenders: 
     setAllowed((prev) => new Set([...prev, a]));
     await tracked(allowSender(a)).catch(() => setError("Couldn't save that. Check your connection."));
   };
+  const sendBack = async (e: BoardEmail) => {
+    setArchived((prev) => prev.filter((x) => x.threadId !== e.threadId));
+    const res = await tracked(backToInbox([e.threadId])).catch(() => ({ labelIds: {} as Record<string, string[]>, error: "Couldn't do that. Check your connection." }));
+    if (res.error) {
+      setError(res.error);
+      return loadArchived();
+    }
+    setEmails((prev) => ({ ...prev, [e.threadId]: { ...e, hidden: false, homeId: null, labelIds: res.labelIds[e.threadId] ?? e.labelIds } }));
+    setOrder((prev) => (prev.includes(e.threadId) ? prev : [e.threadId, ...prev]));
+    restore([e.threadId]);
+    choose(e.threadId);
+    boardChanged();
+  };
 
   // What an action works on: the item in hand and those picked with it.
   const targets = currentId ? [currentId, ...batch] : [];
-  const archive = (labelIds = chosen) => void act("archive", targets, labelIds);
-  const track = (labelIds = chosen) => void act("track", targets, labelIds);
+  const withLabel = (labelId: string) => [...new Set([...chosen, labelId])];
+  const go = (how: Mode, labelIds: string[]) => void act(how, targets, labelIds);
   // Something dragged onto a tile: the item in hand (with its batch), or a row from the list.
-  const dropOn = (mode: Mode, labelId: string, dragged: string) => {
-    if (dragged === currentId) return void act(mode, targets, [...new Set([...chosen, labelId])]);
-    void act(mode, [dragged], [...new Set([...ownLabels(emails[dragged]), labelId])]);
+  const dropOn = (labelId: string | null, dragged: string) => {
+    if (dragged === currentId) return go(mode, labelId ? withLabel(labelId) : chosen);
+    void act(mode, [dragged], labelId ? [...new Set([...ownLabels(emails[dragged]), labelId])] : ownLabels(emails[dragged]));
   };
+  // A swipe (phone): its labels, or else the sender's usual one.
+  const swipeLabels = chosen.length ? chosen : usual.slice(0, 1);
 
   // ----- keys -----
   const keys = useRef<(e: KeyboardEvent) => void>(() => {});
@@ -332,17 +331,21 @@ export function InboxView({ ignoredSenders, allowedSenders }: { ignoredSenders: 
       const next = queue[Math.max(0, Math.min(queue.length - 1, curIndex + d))];
       if (next) choose(next);
     };
+    const digit = /^Digit([1-9]|0)$/.exec(e.code)?.[1];
+    const tile = digit ? tiles[digit === "0" ? 9 : Number(digit) - 1] : undefined;
     if (e.key === "ArrowDown" || e.key === "j") step(1);
     else if (e.key === "ArrowUp" || e.key === "k") step(-1);
-    else if (e.key === "a" && currentId) archive();
-    else if (e.key === "t" && currentId) track();
+    else if (tile && e.shiftKey) toggleLabel(tile.id);
+    else if (tile && currentId) go(mode, withLabel(tile.id));
+    else if (e.key === "m") setMode((x) => (x === "archive" ? "track" : "archive"));
+    else if (e.key === "a" && currentId) go("archive", chosen);
+    else if (e.key === "t" && currentId) go("track", chosen);
     else if ((e.key === "Delete" || e.key === "#") && currentId) void remove(targets);
     else if (e.key === "g" && current) openInGmail(current);
     else if (e.key === "u" && undo) {
       void undo.run();
       setUndo(null);
     } else if (e.key === "/") search.current?.focus();
-    else if (/^[1-9]$/.test(e.key) && tiles[Number(e.key) - 1]) toggleLabel(tiles[Number(e.key) - 1].id);
     else return;
     e.preventDefault();
   };
@@ -353,26 +356,27 @@ export function InboxView({ ignoredSenders, allowedSenders }: { ignoredSenders: 
   }, []);
 
   const [listOpen, setListOpen] = useState(false); // on a phone, the queue folds away
+  const next = curIndex >= 0 ? emails[queue[curIndex + 1]] : undefined;
 
   // ----- the page -----
-  if (loading && !queue.length) return <Loading big className="p-8" />;
   return (
-    <div className="flex h-full min-h-0 flex-col md:flex-row">
+    <div className="flex h-full min-h-0 flex-col max-md:overflow-y-auto md:flex-row">
       {/* The queue. */}
-      <aside className={`paper flex min-h-0 shrink-0 flex-col border-line md:w-80 md:border-r ${listOpen ? "max-md:max-h-[45vh]" : ""}`}>
-        <div className="flex items-center gap-2 px-4 py-3">
-          <h1 className="font-display text-lg font-semibold text-walnut">Inbox</h1>
-          <span className="rounded-full bg-accent-soft px-2 text-sm font-bold text-accent-ink" title="Left to triage">
+      <aside className="paper flex min-h-0 shrink-0 flex-col border-line md:w-80 md:border-r">
+        <div className="flex items-center gap-2 px-4 pt-3 pb-2">
+          <h1 className="font-display text-xl font-semibold text-walnut">Inbox</h1>
+          <span className="rounded-full bg-terracotta px-2 text-sm font-extrabold text-cream" title="Left to triage">
             {queue.length}
             {more.length > 0 && "+"}
           </span>
-          {loading && <Loading text="Checking" className="ml-auto text-xs" />}
-          <button onClick={() => setListOpen((o) => !o)} className="btn ml-auto md:hidden">
-            {listOpen ? "Hide list" : "List"}
+          {checking && <Loading text="Checking Gmail" className="ml-1 text-xs" />}
+          <button onClick={() => setListOpen((o) => !o)} className="btn ml-auto md:hidden" aria-expanded={listOpen}>
+            {listOpen ? "Hide list" : `List (${queue.length})`}
           </button>
         </div>
         {note && <p className="mx-4 mb-2 rounded-lg bg-warn-bg px-2 py-1 text-xs text-warn-ink">{note}</p>}
-        <ul className={`min-h-0 flex-1 space-y-1 overflow-y-auto px-2 pb-3 ${listOpen ? "" : "max-md:hidden"}`}>
+        <ul className={`min-h-0 flex-1 space-y-1 overflow-y-auto px-2 pb-3 ${listOpen ? "max-md:max-h-[50vh]" : "max-md:hidden"}`}>
+          {!loaded && <li className="px-2 py-6 text-center text-sm text-muted">Checking Gmail…</li>}
           {queue.map((id) => (
             <QueueRow
               key={id}
@@ -380,13 +384,13 @@ export function InboxView({ ignoredSenders, allowedSenders }: { ignoredSenders: 
               why={whyOf(emails[id], sent.has(id), allowed)}
               current={id === currentId}
               ticked={batch.includes(id)}
+              canTick={id !== currentId}
               onOpen={() => {
                 choose(id);
                 setListOpen(false);
               }}
               onTick={() => setExtra((prev) => (prev.has(id) ? new Set([...prev].filter((x) => x !== id)) : new Set([...prev, id])))}
               onDelete={() => void remove([id])}
-              canTick={id !== currentId}
             />
           ))}
           {more.length > 0 && (
@@ -397,9 +401,8 @@ export function InboxView({ ignoredSenders, allowedSenders }: { ignoredSenders: 
             </li>
           )}
         </ul>
-        {/* Archived lately: any of it back to the Inbox, after Undo has gone. */}
         {archived.length > 0 && (
-          <div className={`border-t border-dashed border-line-strong px-2 pt-2 pb-3 ${listOpen ? "" : "max-md:hidden"}`}>
+          <div className={`border-t border-dashed border-line-strong px-2 pt-2 pb-3 ${listOpen || !current ? "" : "max-md:hidden"}`}>
             <button onClick={() => setArchivedOpen((o) => !o)} className="btn w-full justify-between py-1.5" aria-expanded={archivedOpen}>
               <span>Recently archived</span>
               <span className="text-muted">
@@ -418,7 +421,7 @@ export function InboxView({ ignoredSenders, allowedSenders }: { ignoredSenders: 
                       </span>
                     </span>
                     <button onClick={() => void sendBack(e)} className="btn btn-file shrink-0" title="Back to the Inbox to triage again (keeps its labels)">
-                      ↩ Back to Inbox
+                      ↩ Back
                     </button>
                   </li>
                 ))}
@@ -430,42 +433,63 @@ export function InboxView({ ignoredSenders, allowedSenders }: { ignoredSenders: 
 
       {!current ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
-          <ThemeIcon icon={theme.icons.sorted} size={56} className="text-5xl" />
-          <p className="font-display text-xl font-semibold text-walnut">{theme.text.sorted}</p>
-          <p className="text-sm text-muted">Nothing left to triage. New mail comes in here.</p>
-          {undo && <UndoBar undo={undo} onDone={() => setUndo(null)} />}
-          {error && <p className="text-sm text-bad-ink">{error}</p>}
+          {loaded ? (
+            <>
+              <ThemeIcon icon={theme.icons.sorted} size={56} className="text-5xl" />
+              <p className="font-display text-xl font-semibold text-walnut">{theme.text.sorted}</p>
+              <p className="text-sm text-muted">Nothing left to triage. New mail comes in here.</p>
+            </>
+          ) : (
+            <Loading big />
+          )}
         </div>
       ) : (
         <>
-          {/* The item in hand. Dragged onto a tile, it goes there. */}
-          <section className="flex min-h-0 min-w-0 flex-1 flex-col max-md:min-h-[40vh]">
-            <div
-              draggable
-              onDragStart={(e) => {
-                e.dataTransfer.setData(DRAG, current.threadId);
-                e.dataTransfer.effectAllowed = "move";
-              }}
-              className="card-tactile m-3 mb-0 cursor-grab rounded-2xl p-4 active:cursor-grabbing md:m-4 md:mb-0"
-              title="Drag onto a label's Archive or Track"
+          {/* The item in hand: read it here; drag it onto a label, or swipe it (phone). */}
+          <section className="flex min-h-0 min-w-0 flex-1 flex-col">
+            <SwipeCard
+              enabled
+              left={{ name: "Archive", color: MODES.archive.act, labels: swipeLabels.map(nameOf) }}
+              right={{ name: "Track", color: MODES.track.act, labels: swipeLabels.map(nameOf) }}
+              onLeft={() => go("archive", swipeLabels)}
+              onRight={() => go("track", swipeLabels)}
             >
-              <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-                <span className="truncate font-semibold text-ink">{senderName(current.from)}</span>
-                <span className="truncate text-xs text-muted">{senderAddress(current.from)}</span>
-                <span className="ml-auto shrink-0 text-xs text-muted">{timeAgo(current.date)}</span>
-              </div>
-              <h2 className="mt-1 font-display text-xl leading-snug font-semibold text-walnut">{current.subject || "(no subject)"}</h2>
-              <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                {whyOf(current, sent.has(current.threadId), allowed) && (
-                  <span className="rounded-full bg-info-bg px-2 text-xs font-semibold text-info-ink">{whyOf(current, sent.has(current.threadId), allowed)}</span>
+              <div
+                draggable
+                onDragStart={(e) => {
+                  e.dataTransfer.setData(DRAG, current.threadId);
+                  e.dataTransfer.effectAllowed = "move";
+                }}
+                className="card-tactile cursor-grab rounded-2xl p-4 active:cursor-grabbing md:p-5"
+                title="Drag onto a label"
+              >
+                <div className="flex items-center gap-3">
+                  <Avatar name={senderName(current.from)} color={usual[0] ? colorOf(usual[0]) : undefined} />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-baseline gap-2">
+                      <span className="truncate font-semibold text-ink">{senderName(current.from)}</span>
+                      <span className="ml-auto shrink-0 text-xs text-muted" title={new Date(current.date).toLocaleString()}>
+                        {timeAgo(current.date)}
+                      </span>
+                    </div>
+                    <div className="truncate text-xs text-muted">{senderAddress(current.from)}</div>
+                  </div>
+                </div>
+                <h2 className="mt-3 font-display text-xl leading-snug font-semibold text-walnut md:text-2xl">{current.subject || "(no subject)"}</h2>
+                {(whyOf(current, sent.has(current.threadId), allowed) || ownLabels(current).length > 0) && (
+                  <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                    {whyOf(current, sent.has(current.threadId), allowed) && (
+                      <span className="rounded-full bg-info-bg px-2 text-xs font-semibold text-info-ink">{whyOf(current, sent.has(current.threadId), allowed)}</span>
+                    )}
+                    {ownLabels(current).map((l) => (
+                      <span key={l} className="inline-flex items-center gap-1 rounded-full bg-oat px-2 text-xs text-bark">
+                        <LabelDot color={colorOf(l)} />
+                        {nameOf(l)}
+                      </span>
+                    ))}
+                  </div>
                 )}
-                {ownLabels(current).map((l) => (
-                  <span key={l} className="inline-flex items-center gap-1 rounded-full bg-oat px-2 text-xs text-bark">
-                    <LabelDot color={colorOf(l)} />
-                    {nameOf(l)}
-                  </span>
-                ))}
-                <span className="ml-auto flex flex-wrap gap-1.5">
+                <div className="mt-3 flex flex-wrap gap-1.5">
                   {gmailLinkOf(current) && (
                     <a href={gmailLinkOf(current)!} target="_blank" rel="noreferrer" className="btn" title="Open in Gmail (G)">
                       Gmail ↗
@@ -479,30 +503,62 @@ export function InboxView({ ignoredSenders, allowedSenders }: { ignoredSenders: 
                   <button onClick={() => void ignore(current)} className="btn btn-warn" title="Their mail stays out of the Inbox from now on (Settings lists them)">
                     Ignore sender
                   </button>
-                  <button onClick={() => void remove(targets)} className="btn btn-danger" title="To Gmail's Trash (Delete key)">
+                  <button onClick={() => void remove(targets)} className="btn btn-danger ml-auto" title="To Gmail's Trash (Delete key)">
                     🗑 Delete{targets.length > 1 ? ` ${targets.length}` : ""}
                   </button>
-                </span>
+                </div>
+                {sameSender.length > 0 && (
+                  <button
+                    onClick={() => setExtra(allSameSender ? new Set() : new Set(sameSender))}
+                    aria-pressed={allSameSender}
+                    className="btn mt-3 w-full py-1.5 text-sm"
+                  >
+                    {allSameSender ? `✓ Together with ${sameSender.length} more from ${senderName(current.from)}` : `+ ${sameSender.length} more from ${senderName(current.from)}: do them together`}
+                  </button>
+                )}
+                {batch.length > 0 && !allSameSender && <p className="mt-2 text-xs font-semibold text-accent-ink">Together with {batch.length} ticked in the list</p>}
+                <p className="mt-3 text-xs text-muted md:hidden">
+                  Swipe ← archive · track →{swipeLabels.length ? ` under ${swipeLabels.map(nameOf).join(", ")}` : ", no label"}
+                </p>
               </div>
-              {sameSender.length > 0 && (
-                <button
-                  onClick={() => setExtra(allSameSender ? new Set() : new Set(sameSender))}
-                  aria-pressed={allSameSender}
-                  className="btn mt-3 w-full py-1.5 text-sm"
-                >
-                  {allSameSender ? `✓ With ${sameSender.length} more from ${senderName(current.from)}` : `+ ${sameSender.length} more from ${senderName(current.from)}: do them together`}
+            </SwipeCard>
+            <div className="min-h-0 flex-1 px-3 pb-3 md:overflow-y-auto md:px-5 md:pb-5">
+              <div className="paper rounded-2xl border border-line p-3 md:p-4">
+                <ThreadView key={current.threadId} threadId={current.threadId} highlight={{ from: current.from, date: current.date, text: current.snippet }} />
+              </div>
+              {next && (
+                <button onClick={() => choose(next.threadId)} className="mt-2 w-full truncate px-1 text-left text-xs text-muted hover:text-terracotta">
+                  Next: {senderName(next.from)} – {next.subject || "(no subject)"} ↓
                 </button>
               )}
-              {batch.length > 0 && !allSameSender && <p className="mt-2 text-xs font-semibold text-accent-ink">With {batch.length} more ticked in the list</p>}
-            </div>
-            <div className="min-h-0 flex-1 overflow-y-auto px-3 py-3 md:px-4">
-              <ThreadView key={current.threadId} threadId={current.threadId} highlight={{ from: current.from, date: current.date, text: current.snippet }} />
             </div>
           </section>
 
-          {/* Where it goes: a label's tile, Archive or Track; or no label; or Delete. */}
-          <aside className="paper flex min-h-0 shrink-0 flex-col border-line md:w-[26rem] md:border-l">
-            <div className="px-3 pt-3">
+          {/* Where it goes: Archive or Track, then a label's tile does it. */}
+          <aside className="paper flex min-h-0 shrink-0 flex-col border-line md:w-[25rem] md:border-l">
+            <div className="space-y-2 px-3 pt-3">
+              <div role="radiogroup" aria-label="Archive or track" className="grid grid-cols-2 gap-1 rounded-2xl bg-oat p-1 ring-1 ring-line">
+                {(Object.keys(MODES) as Mode[]).map((k) => (
+                  <button
+                    key={k}
+                    role="radio"
+                    aria-checked={mode === k}
+                    onClick={() => setMode(k)}
+                    onDragOver={(e) => {
+                      if (e.dataTransfer.types.includes(DRAG)) setMode(k);
+                    }}
+                    className={`rounded-xl py-2.5 text-base font-bold transition ${mode === k ? "text-cream shadow-md" : "text-bark hover:bg-cream/60"}`}
+                    style={mode === k ? { background: MODES[k].act } : undefined}
+                    title={`${MODES[k].hint} (M switches)`}
+                  >
+                    {k === "archive" ? "▤ " : "▥ "}
+                    {MODES[k].name}
+                  </button>
+                ))}
+              </div>
+              <p className="px-1 text-xs text-muted">
+                {m.hint}. Click a label{targets.length > 1 ? ` (${count(targets.length)})` : ""}.
+              </p>
               <input
                 ref={search}
                 type="search"
@@ -513,11 +569,11 @@ export function InboxView({ ignoredSenders, allowedSenders }: { ignoredSenders: 
                     setQ("");
                     e.currentTarget.blur();
                   }
-                  if (e.key === "Enter") {
-                    if (tiles[0] && q.trim()) {
-                      toggleLabel(tiles[0].id);
+                  if (e.key === "Enter" && q.trim()) {
+                    if (tiles[0]) {
+                      go(mode, withLabel(tiles[0].id));
                       setQ("");
-                    } else if (q.trim() && !exact) void makeLabel();
+                    } else if (!exact) void makeLabel();
                   }
                 }}
                 placeholder="Find or make a label (/)"
@@ -525,68 +581,68 @@ export function InboxView({ ignoredSenders, allowedSenders }: { ignoredSenders: 
                 className="field w-full rounded-xl px-3 py-2 text-base"
               />
               {q.trim() && !exact && (
-                <button onClick={() => void makeLabel()} disabled={making} className="btn btn-add mt-2 w-full py-1.5 text-sm">
+                <button onClick={() => void makeLabel()} disabled={making} className="btn btn-add w-full py-1.5 text-sm">
                   + Make label “{q.trim()}”
                 </button>
               )}
             </div>
-            <div className="grid min-h-0 flex-1 auto-rows-min grid-cols-2 gap-2 overflow-y-auto p-3 md:grid-cols-1 lg:grid-cols-1">
+            <div className="grid min-h-0 flex-1 auto-rows-min grid-cols-2 gap-2 overflow-y-auto p-3">
               {tiles.map((t, i) => (
                 <LabelTile
                   key={t.id}
                   n={i + 1}
                   name={labelNames.get(t.id) ?? ""}
                   color={colorOf(t.id)}
-                  suggested={t.why === "suggested"}
+                  usual={t.usual}
                   picked={chosen.includes(t.id)}
+                  act={m.act}
+                  onGo={() => go(mode, withLabel(t.id))}
                   onPick={() => toggleLabel(t.id)}
-                  onArchive={() => archive([...new Set([...chosen, t.id])])}
-                  onTrack={() => track([...new Set([...chosen, t.id])])}
-                  onDrop={(mode, dragged) => dropOn(mode, t.id, dragged)}
+                  onDrop={(dragged) => dropOn(t.id, dragged)}
                 />
               ))}
               {tiles.length === 0 && <p className="col-span-full px-1 text-sm text-muted">No labels match.</p>}
             </div>
             <div className="space-y-2 border-t border-line p-3">
-              <p className="text-xs text-muted">
-                {targets.length > 1 ? `${count(targets.length)}, ` : ""}
-                {chosen.length ? `labelled ${chosen.map(nameOf).join(", ")}` : "no label picked"}
-              </p>
-              <div className="grid grid-cols-2 gap-2">
-                <button onClick={() => archive()} className="btn btn-file py-3 text-base" title="Out of the Inbox, kept under its labels (A)">
-                  Archive{chosen.length ? "" : ", no label"}
-                </button>
-                <button onClick={() => track()} className="btn btn-add py-3 text-base" title="On the board, top of the first list (T)">
-                  Track{chosen.length ? "" : ", no label"}
-                </button>
-              </div>
-              <button
-                onClick={() => void remove(targets)}
-                onDragOver={(e) => {
-                  if (!e.dataTransfer.types.includes(DRAG)) return;
-                  e.preventDefault();
-                  e.dataTransfer.dropEffect = "move";
-                  setOverDelete(true);
-                }}
-                onDragLeave={() => setOverDelete(false)}
-                onDrop={(e) => {
-                  setOverDelete(false);
-                  const id = e.dataTransfer.getData(DRAG);
-                  if (!id) return;
-                  e.preventDefault();
-                  void remove(id === currentId ? targets : [id]);
-                }}
-                className={`btn btn-danger w-full py-3 text-base ${overDelete ? "scale-105 ring-2 ring-[var(--color-act-danger)]" : ""}`}
-                title="To Gmail's Trash (Delete key). Drag an email here too."
+              <DropButton
+                onClick={() => go(mode, chosen)}
+                onDropped={(id) => dropOn(null, id)}
+                className={`btn ${m.btn} w-full py-3 text-base`}
+                title={`${m.name} with the labels picked (${mode === "archive" ? "A" : "T"})`}
               >
-                🗑 Delete{targets.length > 1 ? ` ${count(targets.length)}` : ""}
-              </button>
-              {error && <p className="text-sm text-bad-ink">{error}</p>}
-              {undo && <UndoBar undo={undo} onDone={() => setUndo(null)} />}
-              <p className="hidden text-[0.6875rem] text-faint md:block">Keys: ↑↓ move · 1–9 pick a label · A archive · T track · Delete · G Gmail · U undo · / find</p>
+                {m.name} {chosen.length ? `under ${chosen.map(nameOf).join(", ")}` : "with no label"}
+              </DropButton>
+              <p className="hidden text-[0.6875rem] text-faint md:block">
+                Keys: ↑↓ move · 1–0 a label · ⇧+number add a label · M switch · A archive · T track · Delete · G Gmail · U undo · / find
+              </p>
             </div>
           </aside>
         </>
+      )}
+
+      {/* Undo, and anything that went wrong: floating, where it's seen. */}
+      {(undo || error) && (
+        <div className="pointer-events-none fixed inset-x-0 bottom-5 z-50 flex justify-center px-4">
+          <div role="status" className="animate-rise pointer-events-auto flex max-w-xl items-center gap-3 rounded-2xl bg-ink px-4 py-2.5 text-sm text-cream shadow-xl">
+            <span className="min-w-0 flex-1 truncate">{error || undo?.text}</span>
+            {undo && !error && (
+              <button
+                onClick={() => {
+                  void undo.run();
+                  setUndo(null);
+                }}
+                className="btn shrink-0"
+              >
+                Undo
+              </button>
+            )}
+            {error && (
+              <button onClick={() => setError("")} className="btn shrink-0" aria-label="Dismiss">
+                ✕
+              </button>
+            )}
+          </div>
+        </div>
       )}
     </div>
   );
@@ -602,6 +658,84 @@ function whyOf(e: BoardEmail, startedByMe: boolean, allowed: Set<string>): strin
   if (ids.some((id) => OTHER_TABS.includes(id)) && allowed.has(senderAddress(e.from))) return "Safe sender";
   if (ids.includes("CATEGORY_UPDATES")) return "Updates";
   return null;
+}
+
+// The sender's first letter in a circle, tinted with their usual label's colour.
+function Avatar({ name, color }: { name: string; color?: string }) {
+  const letter = (name.match(/[A-Za-z0-9]/)?.[0] ?? "?").toUpperCase();
+  return (
+    <span
+      aria-hidden
+      className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full font-display text-lg font-bold text-ink ring-1 ring-black/10"
+      style={{ background: color ? `color-mix(in srgb, ${color} 35%, var(--color-cream))` : "var(--color-oat)" }}
+    >
+      {letter}
+    </span>
+  );
+}
+
+// On a phone, swiped left or right far enough, it acts (the colour behind says which).
+function SwipeCard({
+  enabled,
+  left,
+  right,
+  onLeft,
+  onRight,
+  children,
+}: {
+  enabled: boolean;
+  left: { name: string; color: string; labels: string[] };
+  right: { name: string; color: string; labels: string[] };
+  onLeft: () => void;
+  onRight: () => void;
+  children: React.ReactNode;
+}) {
+  const start = useRef<{ x: number; y: number; sideways: boolean | null } | null>(null);
+  const [dx, setDx] = useState(0);
+  const side = dx < 0 ? left : right;
+  const past = Math.abs(dx) >= SWIPE;
+  return (
+    <div className="relative m-3 md:m-5 md:mb-3">
+      {dx !== 0 && (
+        <div
+          aria-hidden
+          className={`absolute inset-0 flex items-center rounded-2xl px-5 text-cream ${dx < 0 ? "justify-end" : "justify-start"}`}
+          style={{ background: side.color, opacity: past ? 1 : 0.55 }}
+        >
+          <span className="text-right font-bold">
+            {side.name}
+            <span className="block text-xs font-normal">{side.labels.length ? side.labels.join(", ") : "no label"}</span>
+          </span>
+        </div>
+      )}
+      <div
+        onTouchStart={(e) => {
+          if (!enabled) return;
+          start.current = { x: e.touches[0].clientX, y: e.touches[0].clientY, sideways: null };
+        }}
+        onTouchMove={(e) => {
+          const s = start.current;
+          if (!s) return;
+          const x = e.touches[0].clientX - s.x;
+          const y = e.touches[0].clientY - s.y;
+          // Up or down first: it's a scroll, not a swipe.
+          if (s.sideways === null && Math.abs(x) + Math.abs(y) > 10) s.sideways = Math.abs(x) > Math.abs(y);
+          if (s.sideways) setDx(x);
+        }}
+        onTouchEnd={() => {
+          const d = dx;
+          start.current = null;
+          setDx(0);
+          if (d <= -SWIPE) onLeft();
+          else if (d >= SWIPE) onRight();
+        }}
+        className="relative"
+        style={{ transform: dx ? `translateX(${dx}px) rotate(${dx / 60}deg)` : undefined, transition: dx ? "none" : "transform 0.2s" }}
+      >
+        {children}
+      </div>
+    </div>
+  );
 }
 
 function QueueRow({
@@ -630,130 +764,151 @@ function QueueRow({
         e.dataTransfer.setData(DRAG, email.threadId);
         e.dataTransfer.effectAllowed = "move";
       }}
-      className={`list-row group flex items-start gap-2 px-2 py-1.5 ${current ? "ring-2 ring-terracotta" : ""}`}
+      className={`group relative flex items-start gap-2 overflow-hidden rounded-xl py-2 pr-2 pl-3 transition ${
+        current ? "bg-accent-soft shadow-sm ring-1 ring-terracotta/40" : "hover:bg-oat/70"
+      }`}
     >
-      <input
-        type="checkbox"
-        checked={ticked}
-        disabled={!canTick}
-        onChange={onTick}
-        aria-label="Do this one with the email in hand"
-        className="mt-1 h-4 w-4 shrink-0 accent-[var(--color-terracotta)] disabled:opacity-30"
-      />
+      {current && <span aria-hidden className="absolute inset-y-0 left-0 w-1 bg-terracotta" />}
       <button onClick={onOpen} className="min-w-0 flex-1 text-left">
-        <span className="flex items-baseline gap-1">
+        <span className="flex items-baseline gap-1.5">
+          {email.unread && <span className="h-1.5 w-1.5 shrink-0 self-center rounded-full bg-terracotta" title="Unread" />}
           <span className={`min-w-0 flex-1 truncate text-sm ${email.unread ? "font-bold text-ink" : "text-bark"}`}>{senderName(email.from)}</span>
           <span className="shrink-0 text-[0.6875rem] text-muted">{timeAgo(email.date)}</span>
         </span>
-        <span className={`block truncate text-sm ${email.unread ? "font-semibold text-ink" : "text-bark"}`}>{email.subject || "(no subject)"}</span>
-        {why && <span className="text-[0.6875rem] text-info-ink">{why}</span>}
+        <span className={`block truncate text-sm ${email.unread ? "font-semibold text-ink" : "text-muted"}`}>{email.subject || "(no subject)"}</span>
+        {why && <span className="text-[0.6875rem] font-semibold text-info-ink">{why}</span>}
       </button>
-      {/* Straight to the Trash, without opening it (always there on a phone). */}
-      <button
-        onClick={onDelete}
-        className="btn btn-danger btn-icon shrink-0 self-center opacity-100 transition md:opacity-0 md:group-hover:opacity-100 md:focus:opacity-100"
-        aria-label={`Delete ${email.subject || "this email"}`}
-        title="Delete (to Gmail's Trash)"
-      >
-        🗑
-      </button>
+      <span className={`flex shrink-0 flex-col items-center gap-1 self-center ${ticked ? "" : "md:opacity-0 md:group-hover:opacity-100 md:focus-within:opacity-100"}`}>
+        {canTick && (
+          <input
+            type="checkbox"
+            checked={ticked}
+            onChange={onTick}
+            aria-label="Do this one together with the email open"
+            title="Do together with the email open"
+            className="h-4 w-4 accent-[var(--color-terracotta)]"
+          />
+        )}
+        <button onClick={onDelete} className="btn btn-danger btn-icon" aria-label={`Delete ${email.subject || "this email"}`} title="Delete (to Gmail's Trash)">
+          🗑
+        </button>
+      </span>
     </li>
   );
 }
 
-// A label as a big target: pick it (to give several), or send the item straight
-// there, archived or on the board. Drag the item onto either half too.
+// A label as one big target: click (or drop the email on it) and it's done, in
+// the mode switched on above. The corner + adds it without acting, to give several.
 function LabelTile({
   n,
   name,
   color,
-  suggested,
+  usual,
   picked,
+  act,
+  onGo,
   onPick,
-  onArchive,
-  onTrack,
   onDrop,
 }: {
   n: number;
   name: string;
   color?: string;
-  suggested: boolean;
+  usual: boolean;
   picked: boolean;
+  act: string;
+  onGo: () => void;
   onPick: () => void;
-  onArchive: () => void;
-  onTrack: () => void;
-  onDrop: (mode: Mode, threadId: string) => void;
+  onDrop: (threadId: string) => void;
 }) {
-  const [over, setOver] = useState<Mode | null>(null);
+  const [over, setOver] = useState(false);
   const parts = name.split("/");
-  const half = (mode: Mode) => ({
-    onDragOver: (e: React.DragEvent) => {
-      if (!e.dataTransfer.types.includes(DRAG)) return;
-      e.preventDefault();
-      e.dataTransfer.dropEffect = "move";
-      setOver(mode);
-    },
-    onDragLeave: () => setOver(null),
-    onDrop: (e: React.DragEvent) => {
-      setOver(null);
-      const id = e.dataTransfer.getData(DRAG);
-      if (!id) return;
-      e.preventDefault();
-      onDrop(mode, id);
-    },
-  });
+  const key = n <= 9 ? String(n) : n === 10 ? "0" : "";
   return (
     <div
-      className={`card-tactile relative overflow-hidden rounded-xl transition ${picked ? "ring-2 ring-terracotta" : ""}`}
-      style={color ? { boxShadow: `inset 4px 0 0 ${color}` } : undefined}
+      onDragOver={(e) => {
+        if (!e.dataTransfer.types.includes(DRAG)) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = "move";
+        setOver(true);
+      }}
+      onDragLeave={() => setOver(false)}
+      onDrop={(e) => {
+        setOver(false);
+        const id = e.dataTransfer.getData(DRAG);
+        if (!id) return;
+        e.preventDefault();
+        onDrop(id);
+      }}
+      className={`group/tile card-tactile relative min-h-[4.25rem] overflow-hidden rounded-xl transition ${over ? "scale-[1.03]" : ""} ${picked ? "ring-2 ring-terracotta" : ""}`}
+      style={over ? { boxShadow: `0 0 0 3px ${act}` } : undefined}
     >
-      <button onClick={onPick} aria-pressed={picked} className="flex w-full items-center gap-2 py-2 pr-2 pl-3 text-left" title={`Pick ${parts.join(" › ")} (${n <= 9 ? n : ""})`}>
-        <span className="w-4 shrink-0 text-center text-xs font-bold text-faint">{n <= 9 ? n : ""}</span>
-        <LabelDot color={color} className="h-2.5 w-2.5 shrink-0" />
-        <span className="min-w-0 flex-1">
-          {parts.length > 1 && <span className="block truncate text-[0.6875rem] leading-tight text-muted">{parts.slice(0, -1).join(" › ")}</span>}
-          <span className="block truncate text-sm leading-tight font-semibold text-ink">{parts[parts.length - 1]}</span>
+      <span aria-hidden className="absolute inset-y-0 left-0 w-1.5" style={{ background: color }} />
+      <button
+        onClick={onGo}
+        className="flex h-full w-full flex-col justify-center py-2.5 pr-7 pl-4 text-left transition hover:text-cream"
+        onMouseEnter={(e) => (e.currentTarget.style.background = act)}
+        onMouseLeave={(e) => (e.currentTarget.style.background = "")}
+        title={parts.join(" › ")}
+      >
+        <span className="flex items-center gap-1.5">
+          <LabelDot color={color} className="h-2.5 w-2.5 shrink-0" />
+          <span className="truncate text-[0.6875rem] leading-tight opacity-70">{parts.length > 1 ? parts.slice(0, -1).join(" › ") : " "}</span>
         </span>
-        {suggested && <span className="shrink-0 text-[0.6875rem] font-bold text-terracotta">usual</span>}
-        <span className={`shrink-0 text-base ${picked ? "text-terracotta" : "text-faint"}`} aria-hidden>
-          {picked ? "✓" : "○"}
+        <span className="mt-0.5 block truncate text-base leading-tight font-bold">{parts[parts.length - 1]}</span>
+        <span className="mt-0.5 flex items-center gap-1.5 text-[0.6875rem] leading-tight opacity-70">
+          {key && <span className="font-mono font-bold">{key}</span>}
+          {usual && <span className="font-bold">· usual</span>}
         </span>
       </button>
-      <div className="grid grid-cols-2 gap-1.5 px-2 pb-2">
-        <button
-          onClick={onArchive}
-          {...half("archive")}
-          className={`btn btn-file py-2.5 text-sm ${over === "archive" ? "scale-105 ring-2 ring-[var(--color-act-file)]" : ""}`}
-          title={`Archive under ${parts.join(" › ")}`}
-        >
-          Archive
-        </button>
-        <button
-          onClick={onTrack}
-          {...half("track")}
-          className={`btn btn-add py-2.5 text-sm ${over === "track" ? "scale-105 ring-2 ring-[var(--color-act-add)]" : ""}`}
-          title={`On the board under ${parts.join(" › ")}`}
-        >
-          Track
-        </button>
-      </div>
+      <button
+        onClick={onPick}
+        aria-pressed={picked}
+        className={`absolute top-1 right-1 flex h-6 w-6 items-center justify-center rounded-full text-sm font-bold transition ${
+          picked ? "bg-terracotta text-cream" : "bg-oat text-muted opacity-70 hover:opacity-100"
+        }`}
+        title={picked ? "Picked: goes on as well as the label clicked" : "Add this label as well (without acting yet)"}
+      >
+        {picked ? "✓" : "+"}
+      </button>
     </div>
   );
 }
 
-function UndoBar({ undo, onDone }: { undo: Undo; onDone: () => void }) {
+// A button that takes a dragged email too.
+function DropButton({
+  onClick,
+  onDropped,
+  className,
+  title,
+  children,
+}: {
+  onClick: () => void;
+  onDropped: (threadId: string) => void;
+  className: string;
+  title: string;
+  children: React.ReactNode;
+}) {
+  const [over, setOver] = useState(false);
   return (
-    <div role="status" className="animate-fade-in flex items-center gap-2 rounded-xl bg-ink px-3 py-2 text-sm text-cream">
-      <span className="min-w-0 flex-1 truncate">{undo.text}</span>
-      <button
-        onClick={() => {
-          void undo.run();
-          onDone();
-        }}
-        className="btn shrink-0"
-      >
-        Undo
-      </button>
-    </div>
+    <button
+      onClick={onClick}
+      onDragOver={(e) => {
+        if (!e.dataTransfer.types.includes(DRAG)) return;
+        e.preventDefault();
+        setOver(true);
+      }}
+      onDragLeave={() => setOver(false)}
+      onDrop={(e) => {
+        setOver(false);
+        const id = e.dataTransfer.getData(DRAG);
+        if (!id) return;
+        e.preventDefault();
+        onDropped(id);
+      }}
+      className={`${className} ${over ? "scale-[1.02]" : ""} truncate`}
+      title={title}
+    >
+      {children}
+    </button>
   );
 }

@@ -5,6 +5,7 @@ import { setPinnedLabels } from "@/app/actions";
 import { fetchLabels, fetchPins } from "@/lib/reads";
 import type { MailLabel } from "@/lib/mail";
 import { makeLabelColorer } from "@/lib/labelColors";
+import { inboxIsFresh, loadInbox, toTriage } from "@/lib/inbox";
 
 type MailContextValue = {
   me: string; // the signed-in user's address, to tell their own messages apart
@@ -35,11 +36,22 @@ type MailContextValue = {
 const RECENT_KEY = "mte.recentLabels";
 const LABELS_KEY = "mte.labels";
 const INBOX_COUNT_KEY = "mte.inboxCount";
+const INBOX_REFRESH_MS = 3 * 60_000;
 
 const MailContext = createContext<MailContextValue | null>(null);
 
 // The user's Gmail labels, shared by the sidebar tree and the email cards' label chips.
-export function MailProvider({ me, myName = "", children }: { me: string; myName?: string; children: React.ReactNode }) {
+export function MailProvider({
+  me,
+  myName = "",
+  senders,
+  children,
+}: {
+  me: string;
+  myName?: string;
+  senders?: { ignored: string[]; allowed: string[] }; // for counting the Inbox
+  children: React.ReactNode;
+}) {
   const [labels, setLabels] = useState<MailLabel[]>([]);
   const [labelsLoading, setLabelsLoading] = useState(true);
 
@@ -173,6 +185,27 @@ export function MailProvider({ me, myName = "", children }: { me: string; myName
     },
     [countKey],
   );
+  // The Inbox is fetched quietly when the app opens, and again when the tab comes
+  // back after a while: the count is live, and the Inbox shows its mail at once.
+  const sendersRef = useRef(senders);
+  useEffect(() => {
+    sendersRef.current = senders;
+  });
+  useEffect(() => {
+    const check = () => {
+      if (document.visibilityState !== "visible" || inboxIsFresh(INBOX_REFRESH_MS)) return;
+      void loadInbox().then((r) => {
+        if (!r.data) return;
+        const ignored = new Set(sendersRef.current?.ignored ?? []);
+        const allowed = new Set(sendersRef.current?.allowed ?? []);
+        const all = [...r.data.list, ...r.data.sent];
+        setInboxCount(new Set(all.filter((e) => toTriage(e, ignored, allowed)).map((e) => e.threadId)).size);
+      });
+    };
+    check();
+    document.addEventListener("visibilitychange", check);
+    return () => document.removeEventListener("visibilitychange", check);
+  }, [setInboxCount]);
   const colorOfPath = useMemo(() => makeLabelColorer(labels), [labels]);
   const colorOf = useCallback(
     (labelId: string) => {

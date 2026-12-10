@@ -12,13 +12,13 @@ import { Logo } from "./Logo";
 import { NavProgress } from "./NavProgress";
 import { BoardToggles, LeftToggle } from "./PanelToggle";
 
-type User = { name: string; email: string; isDemo: boolean };
+type User = { name: string; email: string; isDemo: boolean; ignoredSenders: string[]; allowedSenders: string[] };
 
 // The signed-in frame: sidebar plus page. Phones get a top bar with a menu button.
 export function AppShell({ user, theme, children }: { user: User; theme: ThemeId; children: React.ReactNode }) {
   return (
     <ThemeProvider initial={theme}>
-      <MailProvider me={user.email} myName={user.name}>
+      <MailProvider me={user.email} myName={user.name} senders={{ ignored: user.ignoredSenders, allowed: user.allowedSenders }}>
         <Frame user={user}>{children}</Frame>
       </MailProvider>
     </ThemeProvider>
