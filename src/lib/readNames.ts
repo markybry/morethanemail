@@ -5,7 +5,6 @@
 // another, gone from view while its save waits, and lost if the page is left).
 export const READ_NAMES = [
   "fetchLabelEmails",
-  "fetchLabelTriage",
   "fetchInboxTriage",
   "fetchMoreTriage",
   "fetchEmailsBetween",

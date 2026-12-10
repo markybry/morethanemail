@@ -109,30 +109,6 @@ const NOT_OTHER_TABS = "-category:social -category:promotions -category:forums";
 // still to sort. A thread with a message since then counts (a reply brings it).
 const sinceStart = (user: { startDate: Date | null }) => (user.startDate ? ` after:${Math.floor(user.startDate.getTime() / 1000)}` : "");
 
-// A label's board, first list: its mail that may still need sorting. What's in
-// the Inbox under it or a sub-label, and what a Gmail filter labelled without the
-// Inbox (the last week's, read or not), from any tab: a label of the user's lifts it. Other
-// labelled mail out of the Inbox has been filed: anything that still matters is
-// in a list (those cards come from the database, and unlabelled Inbox mail is
-// sorted on All, by giving it a label).
-export async function fetchLabelTriage(labelId: string): Promise<ListResult> {
-  const user = await requireUser();
-  try {
-    const labels = await labelWithSubLabels(user, labelId);
-    if (user.isDemo) return { emails: await withStoredMeta(user.id, (await listThreads(user, { labels })).threads) };
-    const any = labelsSearch(labels);
-    const start = sinceStart(user);
-    const { threads, more } = await listSearches(user, [
-      { q: `in:inbox ${any}${start}`, max: 50 },
-      { q: `-in:inbox ${any} ${UNSORTED_FILTERED}${start}`, max: 50 },
-    ]);
-    return { emails: await withStoredMeta(user.id, threads), more };
-  } catch (e) {
-    console.error("fetchLabelTriage failed", e);
-    return { emails: [], error: mailErrorMessage(e) };
-  }
-}
-
 // The All board's first list: the Inbox mail that matters. Unlabelled mail from
 // Gmail's Primary tab, starred mail, each top-level label's mail (any tab), and
 // safe senders' mail from the other tabs. Each label is asked for on its own, as

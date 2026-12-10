@@ -21,7 +21,7 @@ import {
 import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable } from "@dnd-kit/sortable";
 import { CSS, getEventCoordinates } from "@dnd-kit/utilities";
 import { addThreadToCard, rememberSenders, archiveDoneCards, unarchiveCards, restoreLastArchive, applyLaneTemplate, arrangeEmails, createLane, createWorkspace, deleteLaneTemplate, deleteTicket, deleteLane, ignoreSenders, unignoreSender, markOpened, linkCards, messagesToCard, chatToCard, addMessagesToCard, removeThreadFromCard, renameLane, setHidden, setHiddenMany, createTicket, trashCard, unlinkCards, untrashCard, reorderLanes, saveLaneCustom, saveLaneTemplate, setEmailLabels, setLaneFinished, updateTask } from "@/app/actions";
-import { fetchInboxTriage, fetchLabelTriage, fetchMoreTriage, fetchSentStarted, fetchChats, refreshEmails } from "@/lib/reads";
+import { fetchChats, refreshEmails } from "@/lib/reads";
 import type { ChatDTO, BoardEmail, LaneCustom, LaneDTO, LaneTemplateDTO, ThreadSnapshot, WorkspaceDTO } from "@/lib/types";
 import { CardFace, CardBoardContext, type CardAge, type DropLine } from "./CardFace";
 import { EmailPanel, UNSORTED, type CardChoice } from "./EmailPanel";
@@ -44,17 +44,14 @@ import { ChatImport } from "./ChatImport";
 import { Chevron } from "./PanelToggle";
 import { useMedia, useStoredFlag } from "@/lib/stored";
 import { FileUnder } from "./FileUnder";
-import { Loading, Spinner } from "./Loading";
 import type { Due } from "./DuePicker";
-import type { MailSearch } from "@/lib/mail";
-import { cached, isFresh, remember } from "@/lib/clientCache";
+import { isFresh, remember } from "@/lib/clientCache";
 import { columnMap, EMPTY_CUSTOM, isEmptyCustom, resolveLanes, sectionMap, withDescendants, type BoardLane } from "@/lib/lanes";
 import { ARCHIVE_DROP, DELETE_DROP, IGNORE_DROP, fileTargetAt, setFileDrop } from "@/lib/fileDrop";
 import { LabelDot } from "./LabelDot";
 import { AllDot } from "./AllDot";
 
 // A label's list fetched this recently is shown without asking Gmail again.
-const LIST_FRESH_MS = 3 * 60_000;
 // When the cards on the board were last checked for new replies (any label).
 const CARDS_CHECKED = "cardsChecked";
 
@@ -310,13 +307,6 @@ export function LabelBoard({
     emailsRef.current = emails;
   }, [placed, emails]);
 
-  // ----- the label's emails from Gmail (unsorted column) -----
-  // The first column shows what's left to triage, or everything recent (newest
-  // first, cards already in a status included) so nothing active is out of sight.
-  const [recentIds, setRecentIds] = useState<string[]>([]);
-  // New emails you sent (conversations you started, not in the inbox): the Inbox
-  // column shows them too, so they can go on the board like incoming mail.
-  const [sentIds, setSentIds] = useState<string[]>([]);
   const [view, setView] = useState<BoardView>("lanes");
   // Senders ignored earlier (listed in Settings) stay out of the Inbox column.
   // Allowed senders' Promotions/Social mail shows with Primary, not in the tray.
@@ -337,131 +327,6 @@ export function LabelBoard({
     const t = setTimeout(() => setJustDone(null), 1600);
     return () => clearTimeout(t);
   }, [justDone]);
-  // The remembered copy follows what's done here (deleted, filed, moved), so
-  // coming back doesn't briefly show it as it was.
-  const listKey = useRef<string | null>(null);
-  useEffect(() => {
-    if (!listKey.current) return;
-    const pick = (ids: string[]) => ({ emails: ids.map((id) => emails[id]).filter((e): e is BoardEmail => !!e) });
-    remember(listKey.current, { list: pick(recentIds), sent: triageInbox ? pick(sentIds) : undefined });
-  }, [emails, recentIds, sentIds, triageInbox]);
-  // Show the list as it was last time straight away (kept in this tab), then
-  // the fresh one from Gmail. The remembered copy never overwrites what the
-  // page brought from the database, and changes nothing on the server.
-  const showList = useCallback(
-    (res: { emails: BoardEmail[] }, fromCache: boolean) => {
-      if (fromCache) mergeEmails(res.emails.filter((e) => !emailsRef.current[e.threadId]));
-      else mergeEmails(res.emails);
-      // Emails added to a card show as that card.
-      const cardIds = [...new Set(res.emails.map((e) => e.partOf ?? e.threadId))];
-      setRecentIds(cardIds);
-      const missing = cardIds.filter((id) => !emailsRef.current[id] && !res.emails.some((e) => e.threadId === id));
-      if (missing.length && !fromCache) void refreshEmails(missing).then((r) => mergeEmails(r.emails));
-      // Cards already in a status, done or archived cards, and emails added to a
-      // card, aren't unsorted. Nothing moves by itself: a reply shows on the card.
-      const ids = res.emails
-        .filter((e) => !e.hidden && !placedRef.current.has(e.threadId) && !(e.homeId && e.homeId !== workspace.id) && !e.partOf && !e.done)
-        .map((e) => e.threadId);
-      // Tickets with no email aren't in Gmail's list; keep the unsorted ones.
-      const tickets = Object.values(emailsRef.current)
-        .filter((e) => e.local && !placedRef.current.has(e.threadId))
-        .map((e) => e.threadId);
-      setUnsorted([...tickets, ...ids]);
-    },
-    [workspace.id, mergeEmails],
-  );
-  const showSent = useCallback(
-    (sent: { emails: BoardEmail[] }, fromCache: boolean) => {
-      if (fromCache) mergeEmails(sent.emails.filter((e) => !emailsRef.current[e.threadId]));
-      else mergeEmails(sent.emails);
-      const fresh = sent.emails
-        .filter((e) => !e.hidden && !placedRef.current.has(e.threadId) && !(e.homeId && e.homeId !== workspace.id) && !e.done)
-        .map((e) => e.threadId);
-      setSentIds(sent.emails.map((e) => e.threadId));
-      setUnsorted((prev) => [...prev, ...fresh.filter((id) => !prev.includes(id))]);
-    },
-    [workspace.id, mergeEmails],
-  );
-  // What Gmail still has for the first list beyond what's shown: the searches to
-  // carry on, page by page, as the list is scrolled to its end.
-  const [more, setMore] = useState<MailSearch[]>([]);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const moreKey = `more:list:${listLabelId}`;
-  // The next page, added below what's there.
-  const loadMore = async () => {
-    if (loadingMore || !more.length) return;
-    setLoadingMore(true);
-    const res = await fetchMoreTriage(more).finally(() => setLoadingMore(false));
-    if (res.error) return setListNote(res.error);
-    mergeEmails(res.emails);
-    const cardIds = [...new Set(res.emails.map((e) => e.partOf ?? e.threadId))];
-    setRecentIds((prev) => [...prev, ...cardIds.filter((id) => !prev.includes(id))]);
-    const ids = res.emails
-      .filter((e) => !e.hidden && !placedRef.current.has(e.threadId) && !(e.homeId && e.homeId !== workspace.id) && !e.partOf && !e.done)
-      .map((e) => e.threadId);
-    setUnsorted((prev) => [...prev, ...ids.filter((id) => !prev.includes(id))]);
-    setMore(res.more ?? []);
-    remember(moreKey, res.more ?? []);
-  };
-  // Only the latest load shows (the source or filter can change while one is out).
-  const loadSeq = useRef(0);
-  // When Gmail asks the app to slow down, the list says so and tries again a
-  // little later, rather than showing an empty first list as if there were nothing.
-  const [listNote, setListNote] = useState("");
-  // Asking Gmail for the first list's mail now: the list shows a spinner.
-  const [listLoading, setListLoading] = useState(false);
-  const loadRef = useRef<(attempt?: number, force?: boolean) => Promise<void>>(async () => {});
-  useEffect(() => () => void ++loadSeq.current, []);
-  // force: ask Gmail now, past the remembered copy (after mail was cleared from the list).
-  const load = useCallback(
-    async (attempt = 0, force = false) => {
-      const seq = ++loadSeq.current;
-      if (!triageInbox && !force) setSentIds([]);
-      const key = `list:${listLabelId}`;
-      const hit = force ? null : cached<{ list: { emails: BoardEmail[] }; sent?: { emails: BoardEmail[] } }>(key);
-      if (hit) {
-        showList(hit.list, true);
-        if (hit.sent) showSent(hit.sent, true);
-        setMore(cached<MailSearch[]>(`more:${key}`) ?? []);
-        // Fetched moments ago: don't ask Gmail again (the board's own checks
-        // for new replies still run).
-        if (isFresh(key, LIST_FRESH_MS)) {
-          listKey.current = key;
-          return;
-        }
-      }
-      setListLoading(true);
-      // All: the Inbox mail that matters (not Gmail's whole Promotions pile). A label:
-      // its mail still to sort (in the Inbox, or new from a filter that skips it).
-      const res = await (triageInbox ? fetchInboxTriage() : fetchLabelTriage(listLabelId)).finally(
-        () => seq === loadSeq.current && setListLoading(false),
-      );
-      if (seq !== loadSeq.current) return;
-      if (res.error) {
-        const again = attempt < 3;
-        setListNote(again ? "Gmail is busy, so some mail may be missing here. Trying again in a moment…" : res.error);
-        if (again) setTimeout(() => seq === loadSeq.current && void loadRef.current(attempt + 1), 20_000 * (attempt + 1));
-        return;
-      }
-      setListNote("");
-      showList(res, false);
-      setMore(res.more ?? []);
-      remember(`more:${key}`, res.more ?? []);
-      let sent: { emails: BoardEmail[] } | undefined;
-      if (triageInbox) {
-        const s = await fetchSentStarted();
-        if (seq !== loadSeq.current) return;
-        if (!s.error) {
-          sent = s;
-          showSent(s, false);
-        }
-      }
-      remember(key, { list: { emails: res.emails }, sent }, true);
-      listKey.current = key;
-    },
-    [listLabelId, triageInbox, showList, showSent],
-  );
-
   useEffect(() => {
     try {
       const v = localStorage.getItem(VIEW_KEY);
@@ -469,11 +334,8 @@ export function LabelBoard({
     } catch {}
   }, []);
 
-  useEffect(() => {
-    loadRef.current = load;
-  }, [load]);
   // New mail isn't fetched for the board: it's triaged in the Inbox (above All in
-  // the sidebar). Boards show only what's on them. (load stays for a direct ask.)
+  // the sidebar). Boards show only what's on them.
 
   // Emails sorted into lanes may be far down the label; refresh them directly
   // so new replies show. Also fetch an email linked to directly (?thread=).
@@ -580,8 +442,6 @@ export function LabelBoard({
   const persist = async (threadId: string, from: string | undefined, to: string, cols: Columns, before: Columns) => {
     if (from === to && to === UNSORTED) return false;
     acted.current = Date.now();
-    // Taken back out of the workflow: it shows in the first column again, Recent included.
-    if (to === UNSORTED) setRecentIds((prev) => (prev.includes(threadId) ? prev : [threadId, ...prev]));
     if (from !== to && to !== UNSORTED) {
       const now = new Date().toISOString();
       setLanes((prev) => prev.map((l) => (l.id === to ? { ...l, since: { ...l.since, [threadId]: now } } : l)));
@@ -958,7 +818,7 @@ export function LabelBoard({
   // Mail the user started stays out: triage shows it from Sent.
   async function backToInbox(threadId: string) {
     const e = emailsRef.current[threadId] ?? emails[threadId];
-    if (!e || e.local || e.labelIds.includes("INBOX") || sentIds.includes(threadId)) return;
+    if (!e || e.local || e.labelIds.includes("INBOX")) return;
     const was = e.labelIds;
     setCardLabels(threadId, new Map([[threadId, [...was, "INBOX"]]]));
     const res = await setEmailLabels(threadId, ["INBOX"], []).catch(() => null);
@@ -1253,7 +1113,6 @@ export function LabelBoard({
     const child = emails[childId];
     const card = emails[cardId];
     if (!child || !card) return apply(snap);
-    const before = { recentIds, sentIds };
     const drop = (ids: string[]) => ids.filter((t) => t !== childId);
     // A card has one status: its own, or (as the server does) the dropped one's if
     // it had none, in the dropped one's place. So a ticket in Active dropped onto
@@ -1269,15 +1128,11 @@ export function LabelBoard({
       unsorted: drop(cols.unsorted).filter((t) => !gives || t !== cardId),
     });
     apply(linked(snap));
-    setRecentIds(drop);
-    setSentIds(drop);
     setEmails((prev) => ({ ...prev, [childId]: { ...child, partOf: cardId } }));
     setJustLinked(cardId);
     acted.current = Date.now();
     const restore = () => {
       apply(snap);
-      setRecentIds(before.recentIds);
-      setSentIds(before.sentIds);
       setEmails((prev) => ({ ...prev, [childId]: child }));
     };
     const res = await tracked(linkCards(cardId, snapshotOf(child))).catch(() => null);
@@ -1313,8 +1168,6 @@ export function LabelBoard({
             prev.map((l) => (l.id === laneId ? { ...l, threadIds: [...drop(l.threadIds).slice(0, at), childId, ...drop(l.threadIds).slice(at)] } : l)),
           );
         else setUnsorted((prev) => byDate([...drop(prev), childId]));
-        if (before.recentIds.includes(childId)) setRecentIds((prev) => [childId, ...drop(prev)]);
-        if (before.sentIds.includes(childId)) setSentIds((prev) => [childId, ...drop(prev)]);
       },
     });
   }
@@ -1446,15 +1299,13 @@ export function LabelBoard({
     if (!e || ids.length === 0) return false;
     acted.current = Date.now();
     if (selected === threadId) setSelected(null); // closed; nothing else opens by itself
-    const before = { lanes, unsorted, recentIds };
+    const before = { lanes, unsorted };
     markGone(threadId, true);
     const restore = () => {
       markGone(threadId, false);
       apply({ lanes: before.lanes, unsorted: before.unsorted });
-      setRecentIds(before.recentIds);
     };
     apply({ lanes: lanes.map((l) => ({ ...l, threadIds: l.threadIds.filter((x) => x !== threadId) })), unsorted: unsorted.filter((x) => x !== threadId) });
-    setRecentIds((prev) => prev.filter((x) => x !== threadId));
     const res = await trashCard(ids);
     if (res.error) {
       restore();
@@ -1469,7 +1320,6 @@ export function LabelBoard({
         if (back.error) return setSaveError(back.error);
         markGone(threadId, false);
         setUnsorted((prev) => byDate([...prev.filter((x) => x !== threadId), threadId]));
-        setRecentIds((prev) => (prev.includes(threadId) ? prev : [threadId, ...prev]));
       },
     });
     return true;
@@ -1940,7 +1790,6 @@ export function LabelBoard({
               emails={emails}
               labelId={sourceLabelId}
               isFirst={i === 0}
-              loading={i === 0 && listLoading}
               isLast={i === shownLanes.length - 1}
               inherited={!isOwn(lane)}
               aboveName={aboveName}
@@ -1968,9 +1817,6 @@ export function LabelBoard({
               cheer={justDone === lane.id}
               onArchive={(ids) => archiveDone(lane.id, ids ?? lane.threadIds)}
               onRestoreArchived={() => void restoreArchived(lane.id)}
-              moreToLoad={i === 0 && more.length > 0}
-              loadingMore={i === 0 && loadingMore}
-              onLoadMore={() => void loadMore()}
               cardCount={own.threadIds.length}
               onNew={async (t) => void (await newCard(t, { laneId: lane.id }))}
               onFromWhatsApp={() => setChatCardLane(lane.id)}
@@ -2118,14 +1964,6 @@ export function LabelBoard({
             Undo
           </button>
           <button onClick={() => setUndo(null)} className="btn btn-icon" aria-label="Dismiss">
-            <span className="glyph">✕</span>
-          </button>
-        </div>
-      )}
-      {listNote && !saveError && (
-        <div role="status" className="card-tactile fixed inset-x-4 bottom-4 z-40 mx-auto flex max-w-md items-start gap-2 rounded-2xl px-3 py-2 text-sm text-amber-800">
-          <span className="flex-1">{listNote}</span>
-          <button onClick={() => setListNote("")} className="btn btn-icon" aria-label="Dismiss">
             <span className="glyph">✕</span>
           </button>
         </div>
@@ -2332,7 +2170,6 @@ function Lane({
   emails,
   labelId,
   isFirst,
-  loading,
   isLast,
   inherited,
   aboveName,
@@ -2359,9 +2196,6 @@ function Lane({
   onArchive,
   onRestoreArchived,
   cardCount,
-  moreToLoad,
-  loadingMore,
-  onLoadMore,
   onNew,
   onFromWhatsApp,
   width,
@@ -2373,7 +2207,6 @@ function Lane({
   emails: Record<string, BoardEmail>;
   labelId: string;
   isFirst: boolean;
-  loading: boolean; // its mail is being fetched from Gmail now
   isLast: boolean;
   inherited: boolean; // it flows down from the board above: changes are for this label
   aboveName: string;
@@ -2400,9 +2233,6 @@ function Lane({
   onArchive: (ids?: string[]) => void; // archive its cards, or just these (one row's): off the board, done
   onRestoreArchived: () => void; // its last archive back on the board
   cardCount: number; // cards really in it, not new mail shown at the top of the first list
-  moreToLoad: boolean; // the first list: Gmail has more mail for it than is shown
-  loadingMore: boolean;
-  onLoadMore: () => void;
   onNew: (title: string) => Promise<void>; // a new card with no email, in this status
   onFromWhatsApp: () => void; // a new card from pasted WhatsApp messages, in this status
   width: ReturnType<typeof useStoredWidth>;
@@ -2447,7 +2277,6 @@ function Lane({
             ↩ {replies} new
           </span>
         )}
-        {loading && <Spinner label="Checking Gmail for mail" className="ml-1" />}
         {inherited && lane.name !== lane.inheritedName && (
           <button
             onClick={() => onRename(lane.inheritedName)}
@@ -2530,7 +2359,6 @@ function Lane({
             <span className="animate-wiggle mr-1 inline-block">✓</span> Archived: they&apos;re in Archive
           </p>
         )}
-        {loading && lane.threadIds.length === 0 && <Loading text="Loading mail" />}
         {rows ? (
           // Empty ones go last, so showing them doesn't push the cards down.
           [...rows]
@@ -2546,7 +2374,6 @@ function Lane({
         ) : (
           <Cell {...cell} threadIds={lane.threadIds} showEmpty />
         )}
-        {(moreToLoad || loadingMore) && <LoadMore busy={loadingMore} onLoad={onLoadMore} />}
       </div>
       <div className="space-y-2 px-2.5 pb-2.5">
         {addingSection && (
@@ -2957,41 +2784,3 @@ function ColumnTabs({
   );
 }
 
-// The end of the first list when Gmail has more for it: loads the next page when
-// scrolled down to (coming into view, not while it stays in view, so a page
-// that adds nothing visible doesn't set off the next), or on a click.
-function LoadMore({ busy, onLoad }: { busy: boolean; onLoad: () => void }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const load = useRef(onLoad);
-  const busyNow = useRef(busy);
-  useEffect(() => {
-    load.current = onLoad;
-    busyNow.current = busy;
-  });
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    let inView = false;
-    const seen = new IntersectionObserver(
-      (entries) => {
-        const now = entries.some((e) => e.isIntersecting);
-        if (now && !inView && !busyNow.current) load.current();
-        inView = now;
-      },
-      { rootMargin: "100px" },
-    );
-    seen.observe(el);
-    return () => seen.disconnect();
-  }, []);
-  return (
-    <div ref={ref} className="flex justify-center py-2">
-      {busy ? (
-        <Spinner label="Loading more mail" />
-      ) : (
-        <button onClick={onLoad} className="btn">
-          Load more mail
-        </button>
-      )}
-    </div>
-  );
-}

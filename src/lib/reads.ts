@@ -15,7 +15,6 @@ const read = <K extends ReadName>(fn: K) =>
   }) as unknown as (typeof Actions)[K];
 
 export const fetchLabelEmails = read("fetchLabelEmails");
-export const fetchLabelTriage = read("fetchLabelTriage");
 export const fetchInboxTriage = read("fetchInboxTriage");
 export const fetchMoreTriage = read("fetchMoreTriage");
 export const fetchEmailsBetween = read("fetchEmailsBetween");
