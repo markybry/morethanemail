@@ -36,3 +36,4 @@ export const fetchPins = read("fetchPins");
 export const fetchWaiting = read("fetchWaiting");
 export const fetchRecentlyOpened = read("fetchRecentlyOpened");
 export const labelsBySender = read("labelsBySender");
+export const fetchRecentlyArchived = read("fetchRecentlyArchived");

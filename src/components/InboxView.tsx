@@ -1,8 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { allowSender, createWorkspace, ignoreSenders, trashCard, triageThreads, unignoreSender, untrashCard, untriageThreads } from "@/app/actions";
-import { fetchInboxTriage, fetchMoreTriage, fetchSentStarted, labelsBySender } from "@/lib/reads";
+import { allowSender, backToInbox, createWorkspace, ignoreSenders, trashCard, triageThreads, unignoreSender, untrashCard, untriageThreads } from "@/app/actions";
+import { fetchInboxTriage, fetchMoreTriage, fetchRecentlyArchived, fetchSentStarted, labelsBySender } from "@/lib/reads";
 import { cached, remember } from "@/lib/clientCache";
 import { tracked } from "@/lib/pendingSaves";
 import { byCardDate, cardLabelIds, gmailLinkOf, hasOwnLabel, openInGmail, senderAddress } from "@/lib/cards";
@@ -199,6 +199,26 @@ export function InboxView({ ignoredSenders, allowedSenders }: { ignoredSenders: 
     setQ("");
   };
 
+  // ----- archived lately: any can go back to the Inbox -----
+  const [archived, setArchived] = useState<BoardEmail[]>([]);
+  const [archivedOpen, setArchivedOpen] = useState(false);
+  const loadArchived = useCallback(() => void fetchRecentlyArchived().then(setArchived, () => {}), []);
+  useEffect(loadArchived, [loadArchived]);
+  const sendBack = async (e: BoardEmail) => {
+    setArchived((prev) => prev.filter((x) => x.threadId !== e.threadId));
+    const res = await tracked(backToInbox([e.threadId])).catch(() => ({ labelIds: {} as Record<string, string[]>, error: "Couldn't do that. Check your connection." }));
+    if (res.error) {
+      setError(res.error);
+      return loadArchived();
+    }
+    const back = { ...e, hidden: false, homeId: null, labelIds: res.labelIds[e.threadId] ?? e.labelIds };
+    setEmails((prev) => ({ ...prev, [e.threadId]: back }));
+    setOrder((prev) => (prev.includes(e.threadId) ? prev : [e.threadId, ...prev]));
+    restore([e.threadId]);
+    choose(e.threadId);
+    boardChanged();
+  };
+
   // ----- acting -----
   const [error, setError] = useState("");
   const [overDelete, setOverDelete] = useState(false); // something dragged over Delete
@@ -234,6 +254,7 @@ export function InboxView({ ignoredSenders, allowedSenders }: { ignoredSenders: 
     });
     labelIds.forEach(noteLabelUsed);
     boardChanged();
+    if (mode === "archive") loadArchived();
     const where = labelIds.length ? labelIds.map(nameOf).join(", ") : "no label";
     setUndo({
       text: `${mode === "archive" ? "Archived" : "On the board"} · ${count(ids.length)} · ${where}`,
@@ -241,6 +262,7 @@ export function InboxView({ ignoredSenders, allowedSenders }: { ignoredSenders: 
         const back = await tracked(untriageThreads(ids, added));
         if (back.error) return setError(back.error);
         restore(ids);
+        loadArchived();
         setEmails((prev) => {
           const next = { ...prev };
           for (const [t, l] of Object.entries(back.labelIds)) if (next[t]) next[t] = { ...next[t], labelIds: l, hidden: false };
@@ -375,6 +397,35 @@ export function InboxView({ ignoredSenders, allowedSenders }: { ignoredSenders: 
             </li>
           )}
         </ul>
+        {/* Archived lately: any of it back to the Inbox, after Undo has gone. */}
+        {archived.length > 0 && (
+          <div className={`border-t border-dashed border-line-strong px-2 pt-2 pb-3 ${listOpen ? "" : "max-md:hidden"}`}>
+            <button onClick={() => setArchivedOpen((o) => !o)} className="btn w-full justify-between py-1.5" aria-expanded={archivedOpen}>
+              <span>Recently archived</span>
+              <span className="text-muted">
+                {archived.length} {archivedOpen ? "▴" : "▾"}
+              </span>
+            </button>
+            {archivedOpen && (
+              <ul className="mt-1.5 max-h-[40vh] space-y-1 overflow-y-auto">
+                {archived.map((e) => (
+                  <li key={e.threadId} className="list-row flex items-center gap-2 px-2 py-1.5">
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm text-bark">{senderName(e.from)}</span>
+                      <span className="block truncate text-xs text-muted">
+                        {e.subject || "(no subject)"}
+                        {ownLabels(e).length > 0 && ` · ${ownLabels(e).map(nameOf).join(", ")}`}
+                      </span>
+                    </span>
+                    <button onClick={() => void sendBack(e)} className="btn btn-file shrink-0" title="Back to the Inbox to triage again (keeps its labels)">
+                      ↩ Back to Inbox
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
       </aside>
 
       {!current ? (

@@ -2166,6 +2166,24 @@ export async function untriageThreads(threadIds: string[], addedLabelIds: string
   }
 }
 
+// What was archived lately (from the Inbox or a list's Remove), newest first, so
+// any of it can go back to the Inbox after Undo has gone.
+export async function fetchRecentlyArchived(): Promise<BoardEmail[]> {
+  const user = await requireUser();
+  const rows = await db.email.findMany({
+    where: { userId: user.id, parentId: null, hiddenAt: { gte: new Date(Date.now() - 14 * 86_400_000) }, placements: { none: {} } },
+    orderBy: { hiddenAt: "desc" },
+    take: 40,
+    include: emailInclude,
+  });
+  return rows.map((e) => toBoardEmail(e)).filter((e) => e.hidden);
+}
+
+// Back to the Inbox to triage again, keeping its labels.
+export async function backToInbox(threadIds: string[]): Promise<{ labelIds: Record<string, string[]>; error?: string }> {
+  return untriageThreads(threadIds, []);
+}
+
 // Where each sender's mail has gone before: the labels on cards from them, most
 // used first, keyed as senderKey keys them (an organisation's domain, or a
 // personal address). Offered first when triaging their new mail.

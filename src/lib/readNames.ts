@@ -26,6 +26,7 @@ export const READ_NAMES = [
   "fetchWaiting",
   "fetchRecentlyOpened",
   "labelsBySender",
+  "fetchRecentlyArchived",
 ] as const;
 
 export type ReadName = (typeof READ_NAMES)[number];
