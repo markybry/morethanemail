@@ -962,17 +962,34 @@ function EntryChip({ entry, onEdit, roomy }: { entry: CalendarEntryDTO; onEdit: 
   );
 }
 
+// Done: quiet, so the day's open work stands out. The card's name leads, with a
+// small tick; under it who it was with and what was done.
 function EntryFace({ entry, roomy }: { entry: CalendarEntryDTO; roomy?: boolean }) {
-  const done = entry.kind === "done";
+  if (entry.kind === "done") {
+    const what = entry.title && entry.title !== "Done" ? entry.title : entry.detail;
+    const sub = [entry.who, what].filter(Boolean).join(" · ");
+    return (
+      <div
+        className={`relative overflow-hidden rounded-lg border border-line bg-oat/50 opacity-85 transition hover:opacity-100 hover:shadow-md ${
+          roomy ? "py-2 pr-3 pl-4" : "py-0.5 pr-1.5 pl-2.5"
+        }`}
+      >
+        <LabelEdge labelIds={entry.labelIds ?? []} className={roomy ? "w-1.5" : "w-1"} />
+        <div className={`flex items-baseline gap-1 ${roomy ? "text-sm" : "text-[0.6875rem]"} leading-tight`}>
+          <span className="shrink-0 text-ok-ink" aria-hidden title="Done">
+            ✓
+          </span>
+          <span className="min-w-0 flex-1 truncate text-bark">{entry.cardTitle || entry.title}</span>
+        </div>
+        {sub && <div className={`text-muted ${roomy ? "line-clamp-2 text-xs" : "truncate text-[0.625rem]"} leading-tight`}>{sub}</div>}
+      </div>
+    );
+  }
   return (
-    <div
-      className={`rounded-lg border transition hover:shadow-md ${done ? "border-moss/40 bg-ok-bg" : "border-terracotta/30 bg-accent-soft/70"} ${
-        roomy ? "px-3 py-2" : "px-1.5 py-0.5"
-      }`}
-    >
+    <div className={`rounded-lg border border-terracotta/30 bg-accent-soft/70 transition hover:shadow-md ${roomy ? "px-3 py-2" : "px-1.5 py-0.5"}`}>
       <div className={`flex items-baseline gap-1 ${roomy ? "text-sm" : "text-[0.6875rem]"} leading-tight`}>
-        <span className={`shrink-0 ${done ? "text-ok-ink" : "text-accent-ink"}`} aria-hidden>
-          {done ? "✓" : "◆"}
+        <span className="shrink-0 text-accent-ink" aria-hidden>
+          ◆
         </span>
         <span className="min-w-0 flex-1 truncate text-ink">{entry.title}</span>
       </div>

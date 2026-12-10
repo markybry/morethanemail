@@ -21,7 +21,18 @@ export type ChatMessageDTO = { id: string; chatId: string; chat: string; sender:
 export type ChatDTO = { id: string; name: string; labelIds: string[]; total: number; toSort: number; last: { sender: string; text: string; sentAt: string } | null };
 
 // The calendar's own entries on cards (kept in the app), and linked meetings, with their card.
-export type CalendarEntryDTO = { id: string; kind: "dated" | "done"; title: string; start: string; cardId: string; cardTitle: string };
+// who: the card's sender ("" for a ticket). detail: for a done entry, what was done (the card's summary or ticked tasks).
+export type CalendarEntryDTO = {
+  id: string;
+  kind: "dated" | "done";
+  title: string;
+  start: string;
+  cardId: string;
+  cardTitle: string;
+  labelIds: string[];
+  who: string;
+  detail: string;
+};
 export type CalendarMeetingDTO = { id: string; title: string; start: string; end: string; allDay: boolean; htmlLink: string; cardId: string; cardTitle: string };
 export type EventDTO = { id: string; eventId: string; title: string; start: string; end: string; allDay: boolean; htmlLink: string; cancelled: boolean };
 // Something the user did to a card, newest first. kind: moved | ticket | task | taskDone | thread (notes come from notes).

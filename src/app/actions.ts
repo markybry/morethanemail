@@ -1432,14 +1432,41 @@ export async function removeMessageFromCard(messageId: string): Promise<{ card?:
 
 // ---------- calendar entries ----------
 
-const entryCard = { select: { threadId: true, title: true, subject: true } } as const;
-const entryDTO = (e: { id: string; kind: string; title: string; start: Date; email: { threadId: string; title: string | null; subject: string } }): CalendarEntryDTO => ({
+const entryCard = {
+  select: {
+    threadId: true,
+    title: true,
+    subject: true,
+    from: true,
+    summary: true,
+    labelIds: true,
+    workspaceId: true,
+    tasks: { where: { done: true }, select: { title: true }, orderBy: { position: "desc" }, take: 3 },
+  },
+} as const;
+type EntryCard = {
+  threadId: string;
+  title: string | null;
+  subject: string;
+  from: string;
+  summary: string;
+  labelIds: string[];
+  workspaceId: string | null;
+  tasks: { title: string }[];
+};
+// What a card says was done, at a glance: where things stand, else the
+// ticked-off tasks. (A done entry the user renamed shows their words instead.)
+const doneDetail = (c: EntryCard) => c.summary.trim().split("\n")[0] || c.tasks.map((t) => `✓ ${t.title}`).join(" · ");
+const entryDTO = (e: { id: string; kind: string; title: string; start: Date; email: EntryCard }): CalendarEntryDTO => ({
   id: e.id,
   kind: e.kind === "done" ? "done" : "dated",
   title: e.title,
   start: e.start.toISOString(),
   cardId: e.email.threadId,
   cardTitle: e.email.title || e.email.subject,
+  labelIds: e.email.labelIds,
+  who: e.email.workspaceId ? "" : senderName(e.email.from),
+  detail: e.kind === "done" ? doneDetail(e.email) : "",
 });
 
 // What the calendar shows for a range besides tasks and mail: the cards' own
