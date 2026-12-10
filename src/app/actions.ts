@@ -2176,13 +2176,27 @@ export async function untriageThreads(threadIds: string[], addedLabelIds: string
 // any of it can go back to the Inbox after Undo has gone.
 export async function fetchRecentlyArchived(): Promise<BoardEmail[]> {
   const user = await requireUser();
-  const rows = await db.email.findMany({
-    where: { userId: user.id, parentId: null, hiddenAt: { gte: new Date(Date.now() - 14 * 86_400_000) }, placements: { none: {} } },
-    orderBy: { hiddenAt: "desc" },
-    take: 40,
-    include: emailInclude,
-  });
-  return rows.map((e) => toBoardEmail(e)).filter((e) => e.hidden);
+  const since = new Date(Date.now() - 14 * 86_400_000);
+  const [archived, tracked] = await Promise.all([
+    db.email.findMany({
+      where: { userId: user.id, parentId: null, hiddenAt: { gte: since }, placements: { none: {} } },
+      orderBy: { hiddenAt: "desc" },
+      take: 40,
+      include: emailInclude,
+    }),
+    // Tracked from the Inbox and not touched since: still marked New on a board.
+    db.email.findMany({
+      where: { userId: user.id, parentId: null, placements: { some: { fresh: true, archivedAt: null, movedAt: { gte: since } } } },
+      take: 40,
+      include: { ...emailInclude, placements: { select: { workspaceId: true, archivedAt: true, fresh: true, movedAt: true, lane: { select: { id: true, finished: true } } } } },
+    }),
+  ]);
+  const when = (e: (typeof tracked)[number]) => e.placements[0]?.movedAt ?? e.date;
+  const list = [
+    ...archived.map((e) => ({ at: e.hiddenAt!, card: toBoardEmail(e) })).filter((x) => x.card.hidden),
+    ...tracked.map((e) => ({ at: when(e), card: toBoardEmail(e) })),
+  ];
+  return list.sort((x, y) => +y.at - +x.at).slice(0, 40).map((x) => x.card);
 }
 
 // Back to the Inbox to triage again, keeping its labels.

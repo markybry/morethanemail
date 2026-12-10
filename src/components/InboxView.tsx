@@ -203,11 +203,6 @@ export function InboxView({ ignoredSenders, allowedSenders }: { ignoredSenders: 
   // ----- acting -----
   const [error, setError] = useState("");
   const [undo, setUndo] = useState<Undo | null>(null);
-  useEffect(() => {
-    if (!undo) return;
-    const t = setTimeout(() => setUndo(null), 10_000);
-    return () => clearTimeout(t);
-  }, [undo]);
   const drop = (ids: string[]) => {
     actedAt.current = Date.now();
     setGone((prev) => new Set([...prev, ...ids]));
@@ -248,7 +243,7 @@ export function InboxView({ ignoredSenders, allowedSenders }: { ignoredSenders: 
     });
     unique.forEach(noteLabelUsed);
     boardChanged();
-    if (how === "archive") loadArchived();
+    loadArchived();
     setUndo({
       text: `${how === "archive" ? "Archived" : "Tracked"} ${count(ids.length)} · ${unique.length ? unique.map(nameOf).join(", ") : "no label"}`,
       run: async () => {
@@ -467,7 +462,7 @@ export function InboxView({ ignoredSenders, allowedSenders }: { ignoredSenders: 
         {archived.length > 0 && (
           <div className={`border-t border-dashed border-line-strong px-2 pt-2 pb-3 ${listOpen || !current ? "" : "max-md:hidden"}`}>
             <button onClick={() => setArchivedOpen((o) => !o)} className="btn w-full justify-between py-1.5" aria-expanded={archivedOpen}>
-              <span>Recently archived</span>
+              <span>Just done</span>
               <span className="text-muted">
                 {archived.length} {archivedOpen ? "▴" : "▾"}
               </span>
@@ -479,11 +474,12 @@ export function InboxView({ ignoredSenders, allowedSenders }: { ignoredSenders: 
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-sm text-bark">{senderName(e.from)}</span>
                       <span className="block truncate text-xs text-muted">
+                        <span className="mr-1 font-semibold" style={{ color: (e.fresh ? MODES.track : MODES.archive).act }}>{e.fresh ? "Tracked" : "Archived"}</span>
                         {e.subject || "(no subject)"}
                         {ownLabels(e).length > 0 && ` · ${ownLabels(e).map(nameOf).join(", ")}`}
                       </span>
                     </span>
-                    <button onClick={() => void sendBack(e)} className="btn btn-file shrink-0" title="Back to the Inbox to triage again (keeps its labels)">
+                    <button onClick={() => void sendBack(e)} className="btn btn-file shrink-0" title={e.fresh ? "Off the board and back to the Inbox to triage again (keeps its labels)" : "Back to the Inbox to triage again (keeps its labels)"}>
                       ↩ Back
                     </button>
                   </li>
