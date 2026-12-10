@@ -201,6 +201,7 @@ export function InboxView({ ignoredSenders, allowedSenders }: { ignoredSenders: 
 
   // ----- acting -----
   const [error, setError] = useState("");
+  const [overDelete, setOverDelete] = useState(false); // something dragged over Delete
   const [undo, setUndo] = useState<Undo | null>(null);
   useEffect(() => {
     if (!undo) return;
@@ -362,6 +363,7 @@ export function InboxView({ ignoredSenders, allowedSenders }: { ignoredSenders: 
                 setListOpen(false);
               }}
               onTick={() => setExtra((prev) => (prev.has(id) ? new Set([...prev].filter((x) => x !== id)) : new Set([...prev, id])))}
+              onDelete={() => void remove([id])}
               canTick={id !== currentId}
             />
           ))}
@@ -425,6 +427,9 @@ export function InboxView({ ignoredSenders, allowedSenders }: { ignoredSenders: 
                   )}
                   <button onClick={() => void ignore(current)} className="btn btn-warn" title="Their mail stays out of the Inbox from now on (Settings lists them)">
                     Ignore sender
+                  </button>
+                  <button onClick={() => void remove(targets)} className="btn btn-danger" title="To Gmail's Trash (Delete key)">
+                    🗑 Delete{targets.length > 1 ? ` ${targets.length}` : ""}
                   </button>
                 </span>
               </div>
@@ -504,8 +509,26 @@ export function InboxView({ ignoredSenders, allowedSenders }: { ignoredSenders: 
                   Track{chosen.length ? "" : ", no label"}
                 </button>
               </div>
-              <button onClick={() => void remove(targets)} className="btn btn-danger w-full py-2 text-sm" title="To Gmail's Trash (Delete)">
-                Delete{targets.length > 1 ? ` ${count(targets.length)}` : ""}
+              <button
+                onClick={() => void remove(targets)}
+                onDragOver={(e) => {
+                  if (!e.dataTransfer.types.includes(DRAG)) return;
+                  e.preventDefault();
+                  e.dataTransfer.dropEffect = "move";
+                  setOverDelete(true);
+                }}
+                onDragLeave={() => setOverDelete(false)}
+                onDrop={(e) => {
+                  setOverDelete(false);
+                  const id = e.dataTransfer.getData(DRAG);
+                  if (!id) return;
+                  e.preventDefault();
+                  void remove(id === currentId ? targets : [id]);
+                }}
+                className={`btn btn-danger w-full py-3 text-base ${overDelete ? "scale-105 ring-2 ring-[var(--color-act-danger)]" : ""}`}
+                title="To Gmail's Trash (Delete key). Drag an email here too."
+              >
+                🗑 Delete{targets.length > 1 ? ` ${count(targets.length)}` : ""}
               </button>
               {error && <p className="text-sm text-bad-ink">{error}</p>}
               {undo && <UndoBar undo={undo} onDone={() => setUndo(null)} />}
@@ -538,6 +561,7 @@ function QueueRow({
   canTick,
   onOpen,
   onTick,
+  onDelete,
 }: {
   email: BoardEmail;
   why: string | null;
@@ -546,6 +570,7 @@ function QueueRow({
   canTick: boolean;
   onOpen: () => void;
   onTick: () => void;
+  onDelete: () => void;
 }) {
   return (
     <li
@@ -554,7 +579,7 @@ function QueueRow({
         e.dataTransfer.setData(DRAG, email.threadId);
         e.dataTransfer.effectAllowed = "move";
       }}
-      className={`list-row flex items-start gap-2 px-2 py-1.5 ${current ? "ring-2 ring-terracotta" : ""}`}
+      className={`list-row group flex items-start gap-2 px-2 py-1.5 ${current ? "ring-2 ring-terracotta" : ""}`}
     >
       <input
         type="checkbox"
@@ -571,6 +596,15 @@ function QueueRow({
         </span>
         <span className={`block truncate text-sm ${email.unread ? "font-semibold text-ink" : "text-bark"}`}>{email.subject || "(no subject)"}</span>
         {why && <span className="text-[0.6875rem] text-info-ink">{why}</span>}
+      </button>
+      {/* Straight to the Trash, without opening it (always there on a phone). */}
+      <button
+        onClick={onDelete}
+        className="btn btn-danger btn-icon shrink-0 self-center opacity-100 transition md:opacity-0 md:group-hover:opacity-100 md:focus:opacity-100"
+        aria-label={`Delete ${email.subject || "this email"}`}
+        title="Delete (to Gmail's Trash)"
+      >
+        🗑
       </button>
     </li>
   );
