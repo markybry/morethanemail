@@ -39,7 +39,6 @@ export default async function LabelPage({
       initialThreadId={openThread}
       templates={templates}
       ignoredSenders={user.ignoredSenders}
-      allowedSenders={user.allowedSenders}
       knownSenders={user.knownSenders}
       forgottenSenders={user.forgottenSenders}
     />

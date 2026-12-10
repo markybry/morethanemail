@@ -126,7 +126,7 @@ export function mcpServer(ctx: Ctx) {
     { name: "more-than-email", version: "1.0.0" },
     {
       instructions:
-        "More Than Email: the user's Gmail as one board. Cards (an email thread, several linked, or a ticket with no email) sit in lists (statuses such as Not started, Active, Waiting, Paused, Done; a list can have sections). New mail not on the board yet is triage. Labels are Gmail labels, nested with '/'. Use get_board or get_triage to find card ids, get_card for a card's tasks, notes and emails, read_email for an email's full text. Changes show on the card. Ask the user before moving, archiving, linking or relabelling unless they asked for it.",
+        "More Than Email: the user's Gmail as one board. Cards (an email thread, several linked, or a ticket with no email) sit in lists (statuses such as Not started, Active, Waiting, Paused, Done; a list can have sections). New mail not on the board yet waits in the Inbox, to be archived under labels or tracked on the board (triage). Labels are Gmail labels, nested with '/'. Use get_board or get_triage to find card ids, get_card for a card's tasks, notes and emails, read_email for an email's full text. Changes show on the card. Ask the user before moving, archiving, linking or relabelling unless they asked for it.",
     },
   );
 
@@ -263,7 +263,7 @@ export function mcpServer(ctx: Ctx) {
     "move_card",
     {
       title: "Move a card",
-      description: 'Put a card in a list (by name, e.g. "Active" or "Waiting › Needs assessment", or id), at the end. "triage" takes it off the board, back to sort.',
+      description: 'Put a card in a list (by name, e.g. "Active" or "Waiting › Needs assessment", or id), at the end. "inbox" (or "triage") takes it off the board, back to the Inbox to sort.',
       inputSchema: { card_id: z.string(), list: z.string() },
     },
     as(ctx, async ({ card_id, list }: { card_id: string; list: string }) => {
@@ -271,7 +271,7 @@ export function mcpServer(ctx: Ctx) {
       const e = await cardFor(b.user.id, card_id);
       if (typeof e === "string") return fail(e);
       const from = listOf(b, card_id);
-      const toTriage = /^(triage|unsorted|off board|none)$/i.test(list.trim());
+      const toTriage = /^(inbox|triage|unsorted|off board|none)$/i.test(list.trim());
       const to = toTriage ? null : findList(b, list);
       if (typeof to === "string") return fail(to);
       if (to && from?.id === to.id) return ok({ unchanged: true, list: listName(b.lanes, to) });
@@ -282,7 +282,7 @@ export function mcpServer(ctx: Ctx) {
       await arrangeEmails(b.ws.id, { lanes, unsorted: to ? [] : [card_id], snapshots: to ? [snapshot(e)] : [] });
       // Back to sort: back in Gmail's Inbox, as the board does it.
       if (!to && !e.local && !e.labelIds.includes("INBOX")) await setEmailLabels(card_id, ["INBOX"], []);
-      const where = to ? listName(b.lanes, to) : "triage";
+      const where = to ? listName(b.lanes, to) : "the Inbox";
       await note(b.user.id, card_id, `moved to ${where}`);
       return ok({ moved: card_id, list: where });
     }),
@@ -423,7 +423,7 @@ export function mcpServer(ctx: Ctx) {
     "create_ticket",
     {
       title: "Create a ticket",
-      description: "A new card with no email: in a list, or in triage if none is given; optionally with a label and a description.",
+      description: "A new card with no email: in a list, or at the top of the first list if none is given; optionally with a label and a description.",
       inputSchema: { title: z.string().min(1), list: z.string().optional(), label: z.string().optional(), description: z.string().optional() },
     },
     as(ctx, async ({ title, list, label, description }: { title: string; list?: string; label?: string; description?: string }) => {
@@ -435,7 +435,7 @@ export function mcpServer(ctx: Ctx) {
       const card = await createTicket(b.ws.id, title.trim(), l?.id, to ? { laneId: to.id } : {});
       if (description) await updateTicket(card.threadId, { snippet: description });
       await note(b.user.id, card.threadId, "ticket created");
-      return ok({ card: card.threadId, list: to ? listName(b.lanes, to) : "triage", label: l?.name });
+      return ok({ card: card.threadId, list: to ? listName(b.lanes, to) : "first list", label: l?.name });
     }),
   );
 

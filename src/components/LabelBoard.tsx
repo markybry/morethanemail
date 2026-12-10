@@ -34,7 +34,7 @@ import { ThemeIcon, useTheme } from "./ThemeContext";
 import { CalendarBoard } from "./CalendarBoard";
 import { NewCardForm } from "./NewCard";
 import { ListView } from "./ListView";
-import { burstAtCard, Bursts, Visitor } from "./Celebrate";
+import { burstAtCard, Bursts } from "./Celebrate";
 import { DOCK_ID } from "./TriageDock";
 import { tracked } from "@/lib/pendingSaves";
 import { useRightOpen } from "@/lib/panels";
@@ -58,8 +58,6 @@ const LIST_FRESH_MS = 3 * 60_000;
 // When the cards on the board were last checked for new replies (any label).
 const CARDS_CHECKED = "cardsChecked";
 
-// Gmail's inbox tabs other than Primary: their mail goes in the Inbox's tray.
-const OTHER_TABS = ["CATEGORY_PROMOTIONS", "CATEGORY_SOCIAL", "CATEGORY_FORUMS"];
 
 const VIEW_KEY = "mte.boardView"; // the last view picked: "lanes" (the default), "calendar" or "emails"
 type BoardView = "lanes" | "calendar" | "emails";
@@ -133,7 +131,6 @@ export function LabelBoard({
   initialThreadId,
   templates: initialTemplates,
   ignoredSenders: initialIgnored,
-  allowedSenders: initialAllowed,
   knownSenders: initialKnown,
   forgottenSenders,
 }: {
@@ -142,7 +139,6 @@ export function LabelBoard({
   initialThreadId?: string;
   templates: LaneTemplateDTO[];
   ignoredSenders: string[];
-  allowedSenders: string[];
   knownSenders: string[];
   forgottenSenders: string[];
 }) {
@@ -321,17 +317,13 @@ export function LabelBoard({
   // New emails you sent (conversations you started, not in the inbox): the Inbox
   // column shows them too, so they can go on the board like incoming mail.
   const [sentIds, setSentIds] = useState<string[]>([]);
-  const [prefsReady, setPrefsReady] = useState(false);
   const [view, setView] = useState<BoardView>("lanes");
   // Senders ignored earlier (listed in Settings) stay out of the Inbox column.
   // Allowed senders' Promotions/Social mail shows with Primary, not in the tray.
   // Kept here too so a choice made from the tray takes effect straight away.
   const [ignoredList, setIgnoredList] = useState(initialIgnored);
-  const [allowedList, setAllowedList] = useState(initialAllowed);
   useEffect(() => setIgnoredList(initialIgnored), [initialIgnored]);
-  useEffect(() => setAllowedList(initialAllowed), [initialAllowed]);
   const ignored = useMemo(() => new Set(ignoredList), [ignoredList]);
-  const allowed = useMemo(() => new Set(allowedList), [allowedList]);
   // Senders the user has worked on mail from (listed in Settings): their mail in the tray is flagged.
   const [knownList, setKnownList] = useState(initialKnown);
   useEffect(() => setKnownList(initialKnown), [initialKnown]);
@@ -475,15 +467,13 @@ export function LabelBoard({
       const v = localStorage.getItem(VIEW_KEY);
       if (v === "calendar" || v === "lanes" || v === "emails") setView(v);
     } catch {}
-    setPrefsReady(true);
   }, []);
 
   useEffect(() => {
     loadRef.current = load;
   }, [load]);
-  useEffect(() => {
-    if (prefsReady) void load();
-  }, [prefsReady, load]);
+  // New mail isn't fetched for the board: it's triaged in the Inbox (above All in
+  // the sidebar). Boards show only what's on them. (load stays for a direct ask.)
 
   // Emails sorted into lanes may be far down the label; refresh them directly
   // so new replies show. Also fetch an email linked to directly (?thread=).
@@ -773,26 +763,6 @@ export function LabelBoard({
     (e: BoardEmail | undefined) => triageInbox && !!e && !e.local && ignored.has(senderAddress(e.from)),
     [triageInbox, ignored],
   );
-  // Mail in triage when it's a label's: that label or one under it (the board's own
-  // label is the board's test, so its tickets with no email count too).
-  const inTriageLabel = useCallback(
-    (e: BoardEmail | undefined) => {
-      if (triageLabelId === sourceLabelId) return inLens(e);
-      if (!e) return false;
-      const prefix = `${labelNames.get(triageLabelId) ?? ""}/`;
-      return cardLabelIds(e).some((id) => id === triageLabelId || !!labelNames.get(id)?.startsWith(prefix));
-    },
-    [triageLabelId, sourceLabelId, inLens, labelNames],
-  );
-  const triageUnsorted = useMemo(
-    () =>
-      [
-        ...unsorted.filter((t) => inTriageLabel(emails[t])),
-      ]
-        .filter((t) => !emails[t]?.hidden && !isIgnored(emails[t]))
-        .sort((a, b) => Number(!!emails[b]?.local) - Number(!!emails[a]?.local) || byCardDate(emails[a], emails[b])),
-    [unsorted, emails, inTriageLabel, isIgnored],
-  );
   const shownUnsorted = useMemo(
     () =>
       inFirstColumn
@@ -800,46 +770,6 @@ export function LabelBoard({
         .sort((a, b) => Number(!!emails[b]?.local) - Number(!!emails[a]?.local) || byCardDate(emails[a], emails[b])),
     [inFirstColumn, emails, isIgnored],
   );
-  // The Inbox column is Gmail's inbox as it is: every thread there, newest first,
-  // including cards in a status, Done or Filed (tagged). Archiving takes one out.
-  // Tickets with no email that aren't in a status sit at the top.
-  function isSentOnly(t: string) {
-    const e = emails[t];
-    return !!e && !e.partOf && !e.done && !e.hidden && !cardLabelIds(e).includes("INBOX") && !lanes.some((l) => l.threadIds.includes(t));
-  }
-  const shownInbox = useMemo(
-    () => [
-      ...unsorted.filter((t) => emails[t]?.local && !emails[t].hidden),
-      ...[
-        // In the Inbox, or labelled by a Gmail filter that skipped it and still unread.
-        ...recentIds.filter((t) => {
-          const e = emails[t];
-          if (!e || e.local || e.hidden || isIgnored(e)) return false;
-          const ids = cardLabelIds(e);
-          return ids.includes("INBOX") || (hasOwnLabel(e) && ids.includes("UNREAD"));
-        }),
-        ...sentIds.filter((t) => isSentOnly(t) && !recentIds.includes(t)),
-      ].sort((a, b) => byCardDate(emails[a], emails[b])),
-    ],
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [unsorted, recentIds, sentIds, emails, isIgnored, lanes],
-  );
-  // Gmail's Promotions, Social and Forums mail stays out of triage
-  // unless it has one of the user's labels, is starred, or its sender is a safe
-  // sender (Settings), or it's already been dealt with (in a status, Done or
-  // filed). Gmail's Important flag doesn't lift it.
-  const inTray = useCallback(
-    (t: string) => {
-      const e = emails[t];
-      if (!triageInbox || !e || e.local || e.done || e.hidden || hasOwnLabel(e)) return false;
-      if (lanes.some((l) => l.threadIds.includes(t))) return false;
-      if (allowed.has(senderAddress(e.from))) return false;
-      const ids = cardLabelIds(e);
-      return !ids.includes("STARRED") && ids.some((id) => OTHER_TABS.includes(id));
-    },
-    [triageInbox, emails, lanes, allowed],
-  );
-  const inboxMain = useMemo(() => shownInbox.filter((t) => !inTray(t)), [shownInbox, inTray]);
   // Learn senders from what the user does with mail: put it in a status, filed it
   // or gave it a label (here or in Gmail). The server leaves out their own address.
   useEffect(() => {
@@ -904,13 +834,6 @@ export function LabelBoard({
   useEffect(() => {
     if (pulledId) setUnsorted((prev) => (prev.includes(pulledId) ? prev : [pulledId, ...prev]));
   }, [pulledId]);
-  const triageIds = useMemo(
-    () => [
-      ...(pulledId ? [pulledId] : []),
-      ...(triageInbox ? inboxMain : triageUnsorted).filter((t) => t !== pulledId && !placed.has(t) && !gone.has(t) && !emails[t]?.done),
-    ],
-    [pulledId, triageInbox, inboxMain, triageUnsorted, placed, gone, emails],
-  );
 
   const wide = useMedia("(min-width: 768px)", true);
   // The sidebar shows its File area beside the lanes and the Inbox view: mail and
@@ -919,31 +842,6 @@ export function LabelBoard({
     setFileDrop({ ready: view === "lanes" || view === "emails" });
     return () => setFileDrop({ ready: false });
   }, [view]);
-  // The first list holds a batch of new mail at a time. Clearing some of it by
-  // hand (moved, archived, deleted, filed) asks Gmail again a moment later, so
-  // mail that didn't fit comes up instead of the list looking empty when it isn't.
-  const triageCount = triageIds.length;
-  const lastCount = useRef(triageCount);
-  useEffect(() => {
-    const before = lastCount.current;
-    lastCount.current = triageCount;
-    if (triageCount >= before || Date.now() - acted.current > 5000) return;
-    const t = setTimeout(function again() {
-      if (bulkArchiving.current) return void setTimeout(again, 1500);
-      void loadRef.current(0, true);
-    }, 2500);
-    return () => clearTimeout(t);
-  }, [triageCount]);
-  // Triage just emptied, by hand: someone comes by to say so.
-  const [visit, setVisit] = useState(false);
-  const hadTriage = useRef(false);
-  useEffect(() => {
-    if (triageIds.length > 0) hadTriage.current = true;
-    else if (hadTriage.current && !fromDock) {
-      hadTriage.current = false;
-      if (Date.now() - acted.current < 4000) setVisit(true);
-    }
-  }, [triageIds.length, fromDock]);
   // A triage row is as wide as the board: while dragged it's a card under the pointer.
   const dockCardWidth = Math.min(laneWidth.width || 300, 300);
   const cardUnderPointer: Modifier = ({ activatorEvent, draggingNodeRect, transform }) => {
@@ -1873,10 +1771,19 @@ export function LabelBoard({
     () => shownLanes.filter((l) => !l.finished).flatMap((l) => l.threadIds.filter((t) => emails[t]).map((t) => ({ card: emails[t], status: l.name }))),
     [shownLanes, emails],
   );
-  // Mail not in a list yet, newest first, at the top of the first list.
+  // New mail isn't shown here: it's triaged in the Inbox. Only an email opened
+  // from a link (not on the board yet) and tickets not in a list sit at the top
+  // of the first list, to put somewhere.
+  const loose = useMemo(
+    () => [
+      ...(pulledId ? [pulledId] : []),
+      ...unsorted.filter((t) => t !== pulledId && emails[t]?.local && !emails[t].hidden && !placed.has(t) && !gone.has(t) && inLens(emails[t])),
+    ],
+    [pulledId, unsorted, emails, placed, gone, inLens],
+  );
   const withNew = (lane: BoardLane): BoardLane => ({
     ...lane,
-    threadIds: [...triageIds.filter((t) => emails[t] && !emails[t].partOf && !lane.threadIds.includes(t)), ...lane.threadIds],
+    threadIds: [...loose.filter((t) => emails[t] && !emails[t].partOf && !lane.threadIds.includes(t)), ...lane.threadIds],
   });
   const sidePanel = (
     <SidePanel
@@ -2169,7 +2076,6 @@ export function LabelBoard({
         )}
         </div>
 
-        {view === "lanes" && visit && <Visitor lift={!!undo || !!saveError} onDone={() => setVisit(false)} />}
       </div>
       {wide && sideOpen && (
         <aside
@@ -2608,14 +2514,10 @@ function Lane({
         )}
         {loading && lane.threadIds.length === 0 && <Loading text="Loading mail" />}
         {rows ? (
-          // Empty ones go last, so showing them doesn't push the cards down. On All,
-          // the first list's unlabelled cards are Triage, at the top: still to sort.
-          // Given a label, a card moves into that label's row: work to start.
+          // Empty ones go last, so showing them doesn't push the cards down.
           [...rows]
-            .map((r) => (isFirst && r.key === GENERAL && !r.path ? { ...r, name: "Triage" } : r))
             .sort(
               (a, b) =>
-                Number(b.name === "Triage" && !b.path) - Number(a.name === "Triage" && !a.path) ||
                 Number(!lane.threadIds.some((t) => rowOf(emails[t]) === a.key)) - Number(!lane.threadIds.some((t) => rowOf(emails[t]) === b.key)),
             )
             .map((r) => {

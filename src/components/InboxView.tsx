@@ -16,6 +16,7 @@ import { ThemeIcon, useTheme } from "./ThemeContext";
 import { LabelDot } from "./LabelDot";
 import { Loading } from "./Loading";
 import { ThreadView } from "./ThreadView";
+import { Visitor } from "./Celebrate";
 
 // The Inbox: new mail, dealt with once. Each item (or several from one sender)
 // is archived onto labels, or put on the board (To do) under them, or deleted.
@@ -207,7 +208,10 @@ export function InboxView({ ignoredSenders, allowedSenders }: { ignoredSenders: 
     const t = setTimeout(() => setUndo(null), 10_000);
     return () => clearTimeout(t);
   }, [undo]);
-  const drop = (ids: string[]) => setGone((prev) => new Set([...prev, ...ids]));
+  const drop = (ids: string[]) => {
+    actedAt.current = Date.now();
+    setGone((prev) => new Set([...prev, ...ids]));
+  };
   const restore = (ids: string[]) => setGone((prev) => new Set([...prev].filter((x) => !ids.includes(x))));
   const nameOf = (id: string) => (labelNames.get(id) ?? "").split("/").join(" › ");
 
@@ -355,6 +359,18 @@ export function InboxView({ ignoredSenders, allowedSenders }: { ignoredSenders: 
     return () => window.removeEventListener("keydown", on);
   }, []);
 
+  // Emptied by hand just now: someone comes by to say so.
+  const [visit, setVisit] = useState(false);
+  const hadMail = useRef(false);
+  const actedAt = useRef(0);
+  useEffect(() => {
+    if (queue.length > 0) hadMail.current = true;
+    else if (hadMail.current && !checking) {
+      hadMail.current = false;
+      if (Date.now() - actedAt.current < 4000) setVisit(true);
+    }
+  }, [queue.length, checking]);
+
   const [listOpen, setListOpen] = useState(false); // on a phone, the queue folds away
   const next = curIndex >= 0 ? emails[queue[curIndex + 1]] : undefined;
 
@@ -432,16 +448,19 @@ export function InboxView({ ignoredSenders, allowedSenders }: { ignoredSenders: 
       </aside>
 
       {!current ? (
-        <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
-          {loaded ? (
-            <>
-              <ThemeIcon icon={theme.icons.sorted} size={56} className="text-5xl" />
-              <p className="font-display text-xl font-semibold text-walnut">{theme.text.sorted}</p>
-              <p className="text-sm text-muted">Nothing left to triage. New mail comes in here.</p>
-            </>
-          ) : (
-            <Loading big />
-          )}
+        <div className="flex min-h-[50vh] flex-1 flex-col">
+          <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
+            {loaded ? (
+              <>
+                <ThemeIcon icon={theme.icons.sorted} size={56} className="text-5xl" />
+                <p className="font-display text-xl font-semibold text-walnut">{theme.text.sorted}</p>
+                <p className="text-sm text-muted">Nothing left to triage. New mail comes in here.</p>
+              </>
+            ) : (
+              <Loading big />
+            )}
+          </div>
+          {visit && <Visitor lift={!!undo || !!error} onDone={() => setVisit(false)} />}
         </div>
       ) : (
         <>

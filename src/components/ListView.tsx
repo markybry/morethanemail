@@ -19,11 +19,10 @@ import { LabelDot } from "./LabelDot";
 const FILED_KEY = "filed";
 const ALL_FRESH_MS = 3 * 60_000;
 
-// The Inbox tab: everything
-// under the label (all labelled mail in the Workspace), older mail
-// included, plus labelled cards with no email. Only labelled things are filed:
-// the rest is ignored or deleted. Cards show their status; rows that are just
-// an email, with nothing added, are marked so.
+// The Archive tab: what's archived under the label, older mail included, plus
+// labelled cards with no email. Not what's on the board (Lanes shows that) nor
+// what's still in the Inbox to triage. Rows that are just an email, with nothing
+// added, are marked so.
 export function ListView({
   labelId,
   isInbox,
@@ -108,7 +107,7 @@ export function ListView({
       <div className="min-h-0 flex-1 space-y-5 overflow-y-auto pb-6">
         <div
           className="paper rounded-2xl border border-line"
-          title={`${isInbox ? "Everything under your labels" : `Everything labelled ${labelName}`}, older mail included. Only labelled things are filed. ✉ marks a plain email with nothing added.`}
+          title={`Archived ${isInbox ? "under your labels" : `under ${labelName}`}, older mail included: not on the board and not waiting in the Inbox. ✉ marks a plain email with nothing added.`}
         >
           {done && filed && (
             <AllMail
@@ -244,8 +243,12 @@ function AllMail({
         {(() => {
           // Tickets first (anything that became a card: in a list, off the board, or with
           // something added), then the plain emails. The Inbox isn't only for emails.
+          // Archived only: not on the board (that's Lanes), and out of the Inbox (still
+          // to triage there) or done.
+          const archived = (e: BoardEmail) => !statusOf(e.threadId) && (e.hidden || e.done || e.local || !cardLabelIds(e).includes("INBOX"));
           const all = [...pinned.filter((e) => !searched || matchesText(e, searched)), ...(items ?? []).filter((e) => !pinned.some((p) => p.threadId === e.threadId))]
             .map((item) => emails[item.threadId] ?? item) // live state, so edits in the open card show here
+            .filter(archived)
             .sort(SORTS[sort].compare);
           const isTicket = (e: BoardEmail) => !isPlainEmail(e) || !!statusOf(e.threadId) || !!e.hidden;
           const tickets = all.filter(isTicket);
@@ -261,7 +264,7 @@ function AllMail({
               plain={isPlainEmail(e)}
               when={e.date}
               onOpen={onOpen}
-              action={e.hidden ? { label: "Back to triage", run: () => onUnfile(e.threadId) } : undefined}
+              action={e.hidden ? { label: "Back to Inbox", run: () => onUnfile(e.threadId) } : undefined}
             />
           );
           const heading = (key: string, name: string, n: number) => (
