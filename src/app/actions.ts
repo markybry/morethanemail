@@ -2104,6 +2104,9 @@ export async function triageThreads(
   try {
     const rows = [];
     for (const s of list) rows.push(await upsertEmail(user.id, s));
+    // Tracked work lives under a label: never on the board with none.
+    if (to === "track" && !add.length && rows.some((r) => !r.labelIds.some((l) => l.startsWith("Label_"))))
+      return { labelIds: {}, error: "Track needs a label: pick one, then Track." };
     for (const row of rows) {
       if (isLocalThread(row.threadId)) {
         const next = [...new Set([...row.labelIds.filter((l) => l !== INBOX), ...add])];

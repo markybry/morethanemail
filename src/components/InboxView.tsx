@@ -225,6 +225,12 @@ export function InboxView({ ignoredSenders, allowedSenders }: { ignoredSenders: 
     const list = ids.map((id) => emails[id]).filter((e): e is BoardEmail => !!e);
     if (!list.length) return;
     const unique = [...new Set(labelIds)];
+    // Tracked work lives under a label: with none, there's nowhere to track it.
+    if (how === "track" && list.some((e) => !unique.length && !ownLabels(e).length)) {
+      setError("Track needs a label: pick one, then Track.");
+      search.current?.focus();
+      return;
+    }
     // The labels each one didn't have yet, so Undo takes off only those.
     const added = unique.filter((l) => list.some((e) => !cardLabelIds(e).includes(l)));
     setError("");
@@ -337,11 +343,12 @@ export function InboxView({ ignoredSenders, allowedSenders }: { ignoredSenders: 
   // Something dragged onto a tile: the item in hand (with its batch), or a row from the list.
   const dropOn = (labelId: string | null, dragged: string, how: Mode = mode) => {
     setDragging(false);
-    if (dragged === currentId) return go(how, labelId ? withLabel(labelId) : chosen);
+    if (dragged === currentId) return go(how, labelId ? withLabel(labelId) : []);
     void act(how, [dragged], labelId ? [...new Set([...ownLabels(emails[dragged]), labelId])] : ownLabels(emails[dragged]));
   };
   // A swipe (phone): its labels, or else the sender's usual one.
   const swipeLabels = chosen.length ? chosen : usual.slice(0, 1);
+  const canTrack = swipeLabels.length > 0;
 
   // Dropped on a label in the sidebar: asked, archive or track under it?
   const [ask, setAsk] = useState<TriageDrop | null>(null);
@@ -509,7 +516,7 @@ export function InboxView({ ignoredSenders, allowedSenders }: { ignoredSenders: 
             <SwipeCard
               enabled
               left={{ name: "Archive", color: MODES.archive.act, labels: swipeLabels.map(nameOf) }}
-              right={{ name: "Track", color: MODES.track.act, labels: swipeLabels.map(nameOf) }}
+              right={canTrack ? { name: "Track", color: MODES.track.act, labels: swipeLabels.map(nameOf) } : null}
               onLeft={() => go("archive", swipeLabels)}
               onRight={() => go("track", swipeLabels)}
             >
@@ -577,7 +584,7 @@ export function InboxView({ ignoredSenders, allowedSenders }: { ignoredSenders: 
                 )}
                 {batch.length > 0 && !allSameSender && <p className="mt-2 text-xs font-semibold text-accent-ink">Together with {batch.length} ticked in the list</p>}
                 <p className="mt-3 text-xs text-muted md:hidden">
-                  Swipe ← archive · track →{swipeLabels.length ? ` under ${swipeLabels.map(nameOf).join(", ")}` : ", no label"}
+                  {canTrack ? `Swipe ← archive · track → under ${swipeLabels.map(nameOf).join(", ")}` : "Swipe ← archive · pick a label to track"}
                 </p>
               </div>
             </SwipeCard>
@@ -661,14 +668,28 @@ export function InboxView({ ignoredSenders, allowedSenders }: { ignoredSenders: 
               {tiles.length === 0 && <p className="col-span-full px-1 text-sm text-muted">No labels match.</p>}
             </div>
             <div className="space-y-2 border-t border-line p-3">
-              <DropButton
-                onClick={() => go(mode, chosen)}
-                onDropped={(id) => dropOn(null, id)}
-                className={`btn ${m.btn} w-full py-3 text-base`}
-                title={`${m.name} with the labels picked (${mode === "archive" ? "A" : "T"})`}
-              >
-                {m.name} {chosen.length ? `under ${chosen.map(nameOf).join(", ")}` : "with no label"}
-              </DropButton>
+              {dragging ? (
+                <DropButton
+                  onClick={() => {}}
+                  onDropped={(id) => dropOn(null, id, "archive")}
+                  className={`btn ${MODES.archive.btn} w-full py-3 text-base`}
+                  title="Archive it with no label added"
+                >
+                  Drop here: Archive with no label
+                </DropButton>
+              ) : mode === "track" && !chosen.length ? (
+                <p className="rounded-xl border border-dashed border-line px-3 py-3 text-center text-sm text-muted">
+                  Tracked work lives under a label: pick one above
+                </p>
+              ) : (
+                <button
+                  onClick={() => go(mode, chosen)}
+                  className={`btn ${m.btn} w-full truncate py-3 text-base`}
+                  title={`${m.name} with the labels picked (${mode === "archive" ? "A" : "T"})`}
+                >
+                  {m.name} {chosen.length ? `under ${chosen.map(nameOf).join(", ")}` : "with no label"}
+                </button>
+              )}
               <p className="hidden text-[0.6875rem] text-faint md:block">
                 Keys: ↑↓ move · 1–0 a label · ⇧+number add a label · M switch · A archive · T track · Delete · G Gmail · U undo · / find
               </p>
@@ -776,14 +797,14 @@ function SwipeCard({
 }: {
   enabled: boolean;
   left: { name: string; color: string; labels: string[] };
-  right: { name: string; color: string; labels: string[] };
+  right: { name: string; color: string; labels: string[] } | null;
   onLeft: () => void;
   onRight: () => void;
   children: React.ReactNode;
 }) {
   const start = useRef<{ x: number; y: number; sideways: boolean | null } | null>(null);
   const [dx, setDx] = useState(0);
-  const side = dx < 0 ? left : right;
+  const side = dx < 0 || !right ? left : right;
   const past = Math.abs(dx) >= SWIPE;
   return (
     <div className="relative m-3 md:m-5 md:mb-3">
@@ -811,14 +832,14 @@ function SwipeCard({
           const y = e.touches[0].clientY - s.y;
           // Up or down first: it's a scroll, not a swipe.
           if (s.sideways === null && Math.abs(x) + Math.abs(y) > 10) s.sideways = Math.abs(x) > Math.abs(y);
-          if (s.sideways) setDx(x);
+          if (s.sideways) setDx(right ? x : Math.min(0, x));
         }}
         onTouchEnd={() => {
           const d = dx;
           start.current = null;
           setDx(0);
           if (d <= -SWIPE) onLeft();
-          else if (d >= SWIPE) onRight();
+          else if (d >= SWIPE && right) onRight();
         }}
         className="relative"
         style={{ transform: dx ? `translateX(${dx}px) rotate(${dx / 60}deg)` : undefined, transition: dx ? "none" : "transform 0.2s" }}
