@@ -752,7 +752,9 @@ export function LabelBoard({
           threadIds: [l, ...lanes.filter((x) => x.id !== l.id)]
             .filter((x) => columns.get(x.id) === l.id)
             .flatMap((x) => x.threadIds)
-            .filter((t) => inLens(emails[t])),
+            .filter((t) => inLens(emails[t]))
+            // New from the Inbox, not opened yet: first, as they need attention (a stable sort keeps the rest in order).
+            .sort((a, b) => Number(!!emails[b]?.fresh) - Number(!!emails[a]?.fresh)),
         }))
         .filter((l) => (l.hidden ? l.threadIds.length > 0 : true)),
     [board, lanes, columns, emails, inLens],
@@ -1747,8 +1749,24 @@ export function LabelBoard({
 
   // Opening a card notes when, for Today's "Opened today".
   useEffect(() => {
-    if (selected) void markOpened(selected).catch(() => {});
+    if (!selected) return;
+    void markOpened(selected).catch(() => {});
+    // Opened: no longer new (the server notes it too).
+    setEmails((prev) => (prev[selected]?.fresh ? { ...prev, [selected]: { ...prev[selected], fresh: false } } : prev));
   }, [selected]);
+  // Moved to another list by hand: no longer new either.
+  const laneWas = useRef(laneOfCard);
+  useEffect(() => {
+    const before = laneWas.current;
+    laneWas.current = laneOfCard;
+    const moved = [...laneOfCard].filter(([t, l]) => before.has(t) && before.get(t) !== l && emailsRef.current[t]?.fresh).map(([t]) => t);
+    if (!moved.length) return;
+    setEmails((prev) => {
+      const next = { ...prev };
+      for (const t of moved) if (next[t]) next[t] = { ...next[t], fresh: false };
+      return next;
+    });
+  }, [laneOfCard]);
 
   // Opening a thread on a card marks that thread seen (Gmail itself is untouched).
   const seenThread = (cardId: string, threadId: string) => {

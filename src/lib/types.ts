@@ -76,6 +76,7 @@ export type BoardEmail = ThreadSnapshot & {
   doneLaneId: string | null; // that finished status
   hidden: boolean; // filed (in Inbox) until a newer message arrives
   seenAt: string | null; // seen up to then (opened, or put in a status)
+  fresh: boolean; // tracked from the Inbox, not opened or moved since: marked New, at the top of its list
   activity: ActivityDTO[]; // the card's latest few changes, newest first
 };
 

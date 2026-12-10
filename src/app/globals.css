@@ -1759,3 +1759,12 @@ html .card-tactile[data-reply] {
 html .paper .card-tactile[data-reply] {
   background-color: color-mix(in srgb, var(--color-info-bg) 45%, var(--color-row));
 }
+/* New from the Inbox, not opened yet: outlined in the accent, as a reply is in blue. */
+html .card-tactile[data-new] {
+  outline: 2px solid var(--color-terracotta);
+  outline-offset: -1px;
+  background-color: color-mix(in srgb, var(--color-accent-soft) 45%, var(--color-cream));
+}
+html .paper .card-tactile[data-new] {
+  background-color: color-mix(in srgb, var(--color-accent-soft) 45%, var(--color-row));
+}

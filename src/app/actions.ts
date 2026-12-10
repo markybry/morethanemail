@@ -1187,7 +1187,8 @@ export async function arrangeEmails(
               // A card put in a status is on show there (not archived), even back in the one it
               // was archived from (a reply brought it back to sort).
               archivedAt: null,
-              ...(laneBefore.get(idOf.get(t)!) !== l.laneId ? { movedAt: new Date() } : {}),
+              // Moved by hand: no longer new (triage marks its own after this).
+              ...(laneBefore.get(idOf.get(t)!) !== l.laneId ? { movedAt: new Date(), fresh: false } : {}),
             },
           }),
         ),
@@ -2135,6 +2136,8 @@ export async function triageThreads(
       });
       const fresh = rows.map((r) => r.threadId);
       await arrangeEmails(ws.id, { lanes: [{ laneId: first.id, threadIds: [...fresh, ...already.map((p) => p.email.threadId)] }], unsorted: [], snapshots: [] });
+      // New on the board: marked so, at the top, until opened or moved.
+      await db.placement.updateMany({ where: { emailId: { in: ids } }, data: { fresh: true } });
     }
     return { labelIds: out };
   } catch (e) {
@@ -2316,6 +2319,8 @@ export async function triageWaiting(threadIds: string[]): Promise<{ emails: Boar
 export async function markOpened(threadId: string): Promise<void> {
   const user = await requireUser();
   await db.email.updateMany({ where: { userId: user.id, threadId }, data: { openedAt: new Date() } });
+  // Opened: no longer new on the board.
+  await db.placement.updateMany({ where: { fresh: true, email: { userId: user.id, threadId } }, data: { fresh: false } });
 }
 
 // Opened lately, wherever they are (a thread added to a card shows as the card),

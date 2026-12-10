@@ -67,7 +67,7 @@ function latestHappenings(email: BoardEmail, me: string): Happening[] {
   for (const n of email.notes) out.push({ key: `n:${n.id}`, at: n.createdAt, icon: "✎", text: n.body });
   email.activity.forEach((a, i) => {
     const text = {
-      moved: a.detail ? `Moved to ${a.detail}` : "Back to triage",
+      moved: a.detail ? `Moved to ${a.detail}` : "Back to the Inbox",
       ticket: "Ticket created",
       task: `Next action added: ${a.detail}`,
       taskDone: `Done: ${a.detail}`,
@@ -112,6 +112,8 @@ export function CardFace({
   // band across the top of the card (taken out of the latest happenings below).
   const fresh = email.local ? [] : email.threads.filter((t) => t.newReply);
   const reply = email.newReply ? (fresh[0] ?? latest) : null;
+  // Tracked from the Inbox and not opened yet: needs a first look (a reply says so instead).
+  const isNew = email.fresh && !reply && !dragging;
   const replyWho = reply ? (me && senderAddress(reply.from) === me.toLowerCase() ? "You" : senderName(reply.from)) : "";
   const happenings = latestHappenings(email, me).filter((h) => !reply || h.key !== `m:${reply.threadId}`);
   const lastChange = happenings[0]?.at ?? latest.date;
@@ -130,13 +132,27 @@ export function CardFace({
     <div
       data-aged={aged ? (aged.old ? "old" : "") : undefined}
       data-reply={reply ? "" : undefined}
+      data-new={isNew ? "" : undefined}
       style={aged ? ({ "--age": aged.level.toFixed(2) } as CSSProperties) : undefined}
       title={aged?.hint}
       className={`card-tactile group/card animate-rise relative cursor-grab overflow-hidden rounded-2xl ${compact ? "p-2.5 pl-4" : "p-3 pl-4"} ${tall ? "min-h-28 md:pb-9" : ""} transition duration-200 hover:-translate-y-0.5 active:translate-y-px ${
-        reply ? "" : age?.stale ? "ring-2 ring-bad-ink/40" : ""
+        reply || isNew ? "" : age?.stale ? "ring-2 ring-bad-ink/40" : ""
       } ${dragging ? "w-68 rotate-2 cursor-grabbing" : ""}`}
     >
       <LabelEdge labelIds={cardLabelIds(email)} className="w-1.5 transition-all group-hover/card:w-2" />
+      {isNew && (
+        <div className={`${compact ? "-mx-2.5 -mt-2.5 mb-1.5 pr-2.5" : "-mx-3 -mt-3 mb-2 pr-3"} -ml-4 bg-terracotta py-1 pl-4 text-xs text-cream`}>
+          <div className="flex items-baseline gap-1.5 font-bold">
+            <span aria-hidden>★</span>
+            <span className="min-w-0 flex-1 truncate">New from the Inbox</span>
+            {age && (
+              <span className="shrink-0 font-semibold opacity-80" title={`Tracked ${new Date(age.since).toLocaleString()}`}>
+                {timeAgo(age.since)}
+              </span>
+            )}
+          </div>
+        </div>
+      )}
       {reply && (
         <div className={`${compact ? "-mx-2.5 -mt-2.5 mb-1.5 pr-2.5" : "-mx-3 -mt-3 mb-2 pr-3"} -ml-4 bg-info-ink py-1 pl-4 text-xs text-info-bg`}>
           <div className="flex items-baseline gap-1.5 font-bold">

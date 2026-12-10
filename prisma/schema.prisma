@@ -177,6 +177,7 @@ model Placement {
   position    Int       @default(0)
   movedAt     DateTime  @default(now()) // when it came into this status
   archivedAt  DateTime? // in a finished status: cleared off the board (it's in the List). Until then it shows in that status
+  fresh       Boolean   @default(false) // tracked from the Inbox, not opened or moved since: marked New, at the top of its list
 
   @@unique([emailId])
   @@index([laneId])

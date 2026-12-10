@@ -13,7 +13,7 @@ export const emailInclude = {
   tasks: { orderBy: { position: "asc" } },
   links: { orderBy: { createdAt: "asc" } },
   events: { orderBy: { start: "asc" } },
-  placements: { select: { workspaceId: true, archivedAt: true, lane: { select: { id: true, finished: true } } } },
+  placements: { select: { workspaceId: true, archivedAt: true, fresh: true, lane: { select: { id: true, finished: true } } } },
   threads: { select: threadFields },
   parent: { select: { threadId: true } },
   // Notes are shown from notes themselves, so they're left out here.
@@ -27,7 +27,7 @@ type EmailWithMeta = Email & {
   tasks: Task[];
   links: TicketLink[];
   events?: CardEvent[];
-  placements?: { workspaceId: string; archivedAt?: Date | null; lane: { id: string; finished: boolean } }[];
+  placements?: { workspaceId: string; archivedAt?: Date | null; fresh?: boolean; lane: { id: string; finished: boolean } }[];
   threads?: StoredThread[];
   parent?: { threadId: string } | null;
   activity?: { kind: string; detail: string; createdAt: Date }[];
@@ -116,6 +116,7 @@ export function toBoardEmail(stored: EmailWithMeta | undefined, live?: ThreadSum
     done: !!stored?.placements?.some((p) => p.lane.finished || isArchivedStill(p.archivedAt, threads[0].date)),
     doneLaneId: stored?.placements?.find((p) => p.lane.finished || isArchivedStill(p.archivedAt, threads[0].date))?.lane.id ?? null,
     seenAt: stored?.lastSeenAt?.toISOString() ?? null,
+    fresh: !!stored?.placements?.some((p) => p.fresh && !p.archivedAt),
     hidden: !!stored?.hiddenAt && new Date(threads[0].date).getTime() <= stored.hiddenAt.getTime(),
     activity: stored?.activity?.map((a) => ({ kind: a.kind, detail: a.detail, at: a.createdAt.toISOString() })) ?? [],
   };
