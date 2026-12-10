@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { allowSender, backToInbox, createWorkspace, ignoreSenders, trashCard, triageThreads, unignoreSender, untrashCard, untriageThreads } from "@/app/actions";
 import { fetchMoreTriage, fetchRecentlyArchived, suggestLabels } from "@/lib/reads";
 import type { LabelSuggestion } from "@/app/actions";
-import { remember } from "@/lib/clientCache";
+import { cached, isFresh, remember } from "@/lib/clientCache";
 import { tracked } from "@/lib/pendingSaves";
 import { byCardDate, cardLabelIds, gmailLinkOf, hasOwnLabel, openInGmail, senderAddress } from "@/lib/cards";
 import { senderName, timeAgo } from "@/lib/format";
@@ -25,6 +25,9 @@ import { Visitor } from "./Celebrate";
 
 const DRAG = TRIAGE_DRAG;
 const TILES = 10;
+// Label suggestions, kept in this tab: what has been filed since changes them, so not for long.
+const SUGGEST_CACHE = "inbox:suggest";
+const SUGGEST_FRESH_MS = 15 * 60_000;
 const SWIPE = 90; // px a card is swiped (phone) before letting go acts
 const FRESH_MS = 60_000; // fetched this lately (the app does it when it opens): not asked again
 
@@ -125,9 +128,21 @@ export function InboxView({ ignoredSenders, allowedSenders }: { ignoredSenders: 
       .map((id) => ({ threadId: id, from: emails[id].from, subject: emails[id].subject }));
     if (!items.length) return;
     items.forEach((i) => asked.current.add(i.threadId));
-    void suggestLabels(items)
-      .then((r: Record<string, LabelSuggestion[]>) => setSuggested((prev) => ({ ...prev, ...r })))
-      .catch(() => items.forEach((i) => asked.current.delete(i.threadId)));
+    // Kept in this tab for a while: coming back to the Inbox doesn't ask again.
+    const kept = isFresh(SUGGEST_CACHE, SUGGEST_FRESH_MS) ? (cached<Record<string, LabelSuggestion[]>>(SUGGEST_CACHE) ?? {}) : {};
+    const known = items.filter((i) => i.threadId in kept);
+    if (known.length) setSuggested((prev) => ({ ...prev, ...Object.fromEntries(known.map((i) => [i.threadId, kept[i.threadId]])) }));
+    const ask = items.filter((i) => !(i.threadId in kept));
+    if (!ask.length) return;
+    void suggestLabels(ask)
+      .then((r: Record<string, LabelSuggestion[]>) => {
+        // Asked and nothing found is remembered too (as an empty list).
+        const got = { ...Object.fromEntries(ask.map((i) => [i.threadId, [] as LabelSuggestion[]])), ...r };
+        setSuggested((prev) => ({ ...prev, ...got }));
+        const now = isFresh(SUGGEST_CACHE, SUGGEST_FRESH_MS) ? (cached<Record<string, LabelSuggestion[]>>(SUGGEST_CACHE) ?? {}) : {};
+        remember(SUGGEST_CACHE, { ...now, ...got }, !Object.keys(now).length);
+      })
+      .catch(() => ask.forEach((i) => asked.current.delete(i.threadId)));
   }, [queue, emails]);
 
   // ----- the item in hand -----

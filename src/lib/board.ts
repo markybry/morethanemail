@@ -301,19 +301,22 @@ export async function loadWorkspace(
       laneCustoms: { where: { labelId: { in: chain.map((c) => c.labelId) } } },
       lanes: {
         orderBy: { position: "asc" },
-        include: { placements: { orderBy: { position: "asc" }, include: { email: { include: emailInclude } } } },
+        // Archived cards (cleared from a finished list) aren't shown, so their full
+        // details aren't loaded: they pile up over the months.
+        include: { placements: { where: { archivedAt: null }, orderBy: { position: "asc" }, include: { email: { include: emailInclude } } } },
       },
     },
   });
   // Cards stay on show until archived (from the list's menu); then they're only in the Inbox view.
-  const lanes = ws.lanes.map((l) => ({ ...l, shown: l.placements.filter((p) => !p.archivedAt) }));
-  const placedIds = new Set(ws.lanes.flatMap((l) => l.placements.map((p) => p.email.threadId)));
+  const lanes = ws.lanes.map((l) => ({ ...l, shown: l.placements }));
   const emails: Record<string, BoardEmail> = {};
   for (const l of lanes) for (const p of l.shown) emails[p.email.threadId] = toBoardEmail(p.email);
   // Tickets with no email: Gmail doesn't list them, so unplaced ones come from here.
   const tickets = await db.email.findMany({ where: { userId, workspaceId, parentId: null }, include: emailInclude, orderBy: { date: "desc" } });
-  const ticketIds = tickets.filter((t) => !placedIds.has(t.threadId)).map((t) => t.threadId);
-  for (const t of tickets) if (!placedIds.has(t.threadId) || emails[t.threadId]) emails[t.threadId] = toBoardEmail(t);
+  // Placed on this board (archived too): not an unplaced ticket.
+  const placed = (t: (typeof tickets)[number]) => t.placements.some((p) => p.workspaceId === workspaceId);
+  const ticketIds = tickets.filter((t) => !placed(t)).map((t) => t.threadId);
+  for (const t of tickets) if (!placed(t) || emails[t.threadId]) emails[t.threadId] = toBoardEmail(t);
   return {
     workspace: {
       id: ws.id,
