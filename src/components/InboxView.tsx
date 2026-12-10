@@ -23,8 +23,8 @@ import { ThreadView } from "./ThreadView";
 const CACHE_KEY = "inbox:list";
 const DRAG = "application/x-mte-triage";
 const TILES = 9;
+// Gmail's tabs whose mail stays out unless there's a reason (Updates always comes in).
 const OTHER_TABS = ["CATEGORY_PROMOTIONS", "CATEGORY_SOCIAL", "CATEGORY_FORUMS"];
-const CATEGORIES = [...OTHER_TABS, "CATEGORY_UPDATES"];
 
 type Mode = "archive" | "track";
 type Undo = { text: string; run: () => Promise<void> };
@@ -418,7 +418,7 @@ export function InboxView({ ignoredSenders, allowedSenders }: { ignoredSenders: 
                       Gmail ↗
                     </a>
                   )}
-                  {current.labelIds.some((l) => CATEGORIES.includes(l)) && !allowed.has(senderAddress(current.from)) && (
+                  {current.labelIds.some((l) => OTHER_TABS.includes(l)) && !allowed.has(senderAddress(current.from)) && (
                     <button onClick={() => void alwaysShow(current)} className="btn btn-add" title="Their mail from Gmail's other tabs always comes into the Inbox">
                       Always show sender
                     </button>
