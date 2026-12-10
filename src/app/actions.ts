@@ -35,6 +35,7 @@ import type { BoardEmail, CalendarEntryDTO, ChatDTO, ChatMessageDTO, CalendarEve
 import { parseTemplateLanes } from "@/lib/laneTemplates";
 import { isEmptyCustom, withDescendants } from "@/lib/lanes";
 import { isLocalThread, LOCAL_PREFIX, senderName } from "@/lib/format";
+import { senderAddress } from "@/lib/cards";
 import { createHash, randomUUID } from "crypto";
 import { boardEmailsFor, customisedBoards, emailInclude, ensureMainWorkflow, ensureTemplates, type CustomisedBoard, eventDTO, laneDTO, parseLaneCustom, snapshotData, toBoardEmail, upsertEmail } from "@/lib/board";
 import { calendarErrorMessage, createEvent, getEvent, listEvents, listEventsBetween } from "@/lib/calendar";
@@ -2204,30 +2205,136 @@ export async function backToInbox(threadIds: string[]): Promise<{ labelIds: Reco
   return untriageThreads(threadIds, []);
 }
 
-// Where each sender's mail has gone before: the labels on cards from them, most
-// used first, keyed as senderKey keys them (an organisation's domain, or a
-// personal address). Offered first when triaging their new mail.
-export async function labelsBySender(froms: string[]): Promise<Record<string, string[]>> {
-  const user = await requireUser();
-  const keys = [...new Set((Array.isArray(froms) ? froms : []).slice(0, 200).map((f) => (typeof f === "string" ? senderKey(f) : null)))].filter(
-    (k): k is string => !!k,
+// Likely labels for new mail, best first, each with the reason it's offered.
+// Evidence, strongest first: a case reference or the same subject on mail
+// already filed (a reply to something under a label); an open card with the
+// sender (live correspondence); where their mail has gone before, counting
+// recent mail more than old, their own address more than their organisation's.
+// Mail the app hasn't seen yet is looked up in Gmail, one search for all the
+// senders it knows nothing about.
+export type LabelSuggestion = { id: string; why: string };
+type SuggestItem = { threadId: string; from: string; subject: string };
+
+const SUBJECT_PREFIX = /^\s*((re|fwd?|aw|sv|antw)\s*(\[\d+\])?\s*:\s*)+/i;
+const normSubject = (s: string) => s.replace(SUBJECT_PREFIX, "").replace(/\s+/g, " ").trim().toLowerCase();
+// Case and reference numbers: 5+ characters with a digit, not a date.
+const refsIn = (s: string) =>
+  [...new Set(s.split(/[^A-Za-z0-9/-]+/).map((t) => t.replace(/^[-/]+|[-/]+$/g, "")))].filter(
+    (t) => t.length >= 5 && /\d/.test(t) && !/^\d{1,4}[-/]\d{1,2}([-/]\d{1,4})?$/.test(t),
   );
-  if (!keys.length) return {};
-  const rows = await db.email.findMany({
-    where: { userId: user.id, OR: keys.map((k) => ({ from: { contains: k, mode: "insensitive" as const } })), labelIds: { isEmpty: false } },
-    orderBy: { date: "desc" },
-    take: 2000,
-    select: { from: true, labelIds: true },
+const agoText = (d: Date) => {
+  const days = Math.floor((Date.now() - d.getTime()) / 86_400_000);
+  return days < 1 ? "today" : days < 14 ? `${days}d ago` : days < 60 ? `${Math.round(days / 7)}w ago` : `${Math.round(days / 30)}mo ago`;
+};
+
+export async function suggestLabels(items: SuggestItem[]): Promise<Record<string, LabelSuggestion[]>> {
+  const user = await requireUser();
+  const list = (Array.isArray(items) ? items : [])
+    .filter((i) => i && typeof i.threadId === "string" && typeof i.from === "string")
+    .slice(0, 100)
+    .map((i) => ({ threadId: i.threadId, address: senderAddress(i.from), key: senderKey(i.from), subject: normSubject(String(i.subject ?? "")), refs: refsIn(String(i.subject ?? "")) }));
+  if (!list.length) return {};
+  const keys = [...new Set(list.flatMap((i) => [i.key, i.address]).filter((k): k is string => !!k))];
+  const subjects = [...new Set(list.map((i) => i.subject).filter((x) => x.length >= 8))];
+  const refs = [...new Set(list.flatMap((i) => i.refs))];
+  const select = {
+    threadId: true,
+    from: true,
+    subject: true,
+    date: true,
+    labelIds: true,
+    parent: { select: { labelIds: true } },
+    placements: { select: { archivedAt: true, lane: { select: { finished: true } } } },
+  } as const;
+  const [fromRows, subjectRows] = await Promise.all([
+    db.email.findMany({
+      where: { userId: user.id, OR: keys.map((k) => ({ from: { contains: k, mode: "insensitive" as const } })) },
+      orderBy: { date: "desc" },
+      take: 3000,
+      select,
+    }),
+    subjects.length || refs.length
+      ? db.email.findMany({
+          where: { userId: user.id, OR: [...subjects, ...refs].map((x) => ({ subject: { contains: x, mode: "insensitive" as const } })) },
+          orderBy: { date: "desc" },
+          take: 500,
+          select,
+        })
+      : Promise.resolve([]),
+  ]);
+  type Row = { threadId: string; from: string; subject: string; date: Date; labels: string[]; open: boolean };
+  const toRow = (r: (typeof fromRows)[number]): Row => ({
+    threadId: r.threadId,
+    from: r.from,
+    subject: r.subject,
+    date: r.date,
+    labels: [...new Set([...r.labelIds, ...(r.parent?.labelIds ?? [])])].filter((l) => l.startsWith("Label_")),
+    open: r.placements.some((p) => !p.archivedAt && !p.lane.finished),
   });
-  const out: Record<string, string[]> = {};
-  for (const k of keys) {
-    const count = new Map<string, number>();
-    for (const r of rows) {
-      if (senderKey(r.from) !== k) continue;
-      for (const l of r.labelIds) if (l.startsWith("Label_")) count.set(l, (count.get(l) ?? 0) + 1);
+  const senderRows = fromRows.map(toRow).filter((r) => r.labels.length);
+  const sameSubject = subjectRows.map(toRow).filter((r) => r.labels.length);
+
+  // Senders the app knows nothing about: where Gmail has their mail filed.
+  const known = new Set(senderRows.map((r) => senderAddress(r.from)));
+  const unknown = [...new Set(list.map((i) => i.address).filter((a) => a.includes("@") && !known.has(a)))].slice(0, 30);
+  if (unknown.length && !user.isDemo) {
+    try {
+      const { threads } = await listSearches(
+        user,
+        fromSearches(unknown).map((q) => ({ q: `${q} has:userlabels`, max: 40 })),
+      );
+      const seen = new Set(senderRows.map((r) => r.threadId));
+      for (const t of threads) {
+        const labels = t.labelIds.filter((l) => l.startsWith("Label_"));
+        if (labels.length && !seen.has(t.threadId))
+          senderRows.push({ threadId: t.threadId, from: t.from, subject: t.subject, date: new Date(t.date), labels, open: false });
+      }
+    } catch (e) {
+      console.error("suggestLabels: Gmail lookup failed", e);
     }
-    const top = [...count].sort((a, b) => b[1] - a[1]).map(([l]) => l).slice(0, 4);
-    if (top.length) out[k] = top;
+  }
+
+  const out: Record<string, LabelSuggestion[]> = {};
+  for (const item of list) {
+    const score = new Map<string, number>();
+    const reason = new Map<string, { rank: number; text: string }>();
+    const tally = new Map<string, { n: number; last: Date; own: boolean }>();
+    const give = (l: string, points: number, rank: number, text: string) => {
+      score.set(l, (score.get(l) ?? 0) + points);
+      const was = reason.get(l);
+      if (!was || rank > was.rank) reason.set(l, { rank, text });
+    };
+    for (const r of sameSubject) {
+      if (r.threadId === item.threadId) continue;
+      const ref = item.refs.find((x) => r.subject.toLowerCase().includes(x.toLowerCase()));
+      const same = item.subject.length >= 8 && normSubject(r.subject) === item.subject;
+      for (const l of r.labels) {
+        if (ref) give(l, 4, 4, `Ref ${ref}`);
+        else if (same) give(l, 3, 3, "Same subject");
+      }
+    }
+    for (const r of senderRows) {
+      if (r.threadId === item.threadId) continue;
+      const address = senderAddress(r.from);
+      const own = address === item.address;
+      if (!own && (!item.key || senderKey(r.from) !== item.key)) continue;
+      const age = (Date.now() - r.date.getTime()) / 86_400_000;
+      const weight = (own ? 1 : 0.4) * Math.max(0.15, 0.5 ** (age / 60));
+      for (const l of r.labels) {
+        if (r.open && own) give(l, 1.5, 2, "Open card with them");
+        give(l, weight, 0, "");
+        const t = tally.get(l) ?? { n: 0, last: r.date, own: false };
+        tally.set(l, { n: t.n + 1, last: t.last > r.date ? t.last : r.date, own: t.own || own });
+      }
+    }
+    const ranked = [...score].filter(([, v]) => v >= 0.25).sort((a, b) => b[1] - a[1]).slice(0, 5);
+    if (!ranked.length) continue;
+    out[item.threadId] = ranked.map(([id]) => {
+      const t = tally.get(id);
+      const r = reason.get(id);
+      const history = t ? `${t.n} from ${t.own ? "them" : item.key}, last ${agoText(t.last)}` : "";
+      return { id, why: r && r.rank > 0 ? r.text : history };
+    });
   }
   return out;
 }

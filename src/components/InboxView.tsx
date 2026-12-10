@@ -2,11 +2,11 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { allowSender, backToInbox, createWorkspace, ignoreSenders, trashCard, triageThreads, unignoreSender, untrashCard, untriageThreads } from "@/app/actions";
-import { fetchMoreTriage, fetchRecentlyArchived, labelsBySender } from "@/lib/reads";
+import { fetchMoreTriage, fetchRecentlyArchived, suggestLabels } from "@/lib/reads";
+import type { LabelSuggestion } from "@/app/actions";
 import { remember } from "@/lib/clientCache";
 import { tracked } from "@/lib/pendingSaves";
 import { byCardDate, cardLabelIds, gmailLinkOf, hasOwnLabel, openInGmail, senderAddress } from "@/lib/cards";
-import { senderKey } from "@/lib/senders";
 import { senderName, timeAgo } from "@/lib/format";
 import { cachedInbox, INBOX_CACHE, inboxIsFresh, loadInbox, OTHER_TABS, toTriage, TRIAGE_DRAG, TRIAGE_DROP, type InboxData, type TriageDrop } from "@/lib/inbox";
 import type { MailSearch } from "@/lib/mail";
@@ -56,7 +56,7 @@ export function InboxView({ ignoredSenders, allowedSenders }: { ignoredSenders: 
   const [gone, setGone] = useState<Set<string>>(new Set()); // dealt with here (Undo can bring one back)
   const [ignored, setIgnored] = useState(() => new Set(ignoredSenders));
   const [allowed, setAllowed] = useState(() => new Set(allowedSenders));
-  const [bySender, setBySender] = useState<Record<string, string[]>>({});
+  const [suggested, setSuggested] = useState<Record<string, LabelSuggestion[]>>({});
 
   const take = useCallback((list: BoardEmail[], sentList: BoardEmail[], replace = false) => {
     setEmails((prev) => {
@@ -116,15 +116,18 @@ export function InboxView({ ignoredSenders, allowedSenders }: { ignoredSenders: 
     if (hit) remember(INBOX_CACHE, { ...hit, list: hit.list.filter((e) => !gone.has(e.threadId)), sent: hit.sent.filter((e) => !gone.has(e.threadId)) });
   }, [gone]);
 
-  // Where each sender's mail went before: those labels are offered first.
+  // Likely labels for each one (where the sender's mail goes, the same case or
+  // subject, open cards with them): offered first, each saying why.
   const asked = useRef(new Set<string>());
   useEffect(() => {
-    const froms = queue.map((id) => emails[id]?.from).filter((f): f is string => !!f && !asked.current.has(senderKey(f) ?? ""));
-    if (!froms.length) return;
-    froms.forEach((f) => asked.current.add(senderKey(f) ?? ""));
-    void labelsBySender(froms)
-      .then((r) => setBySender((prev) => ({ ...prev, ...r })))
-      .catch(() => {});
+    const items = queue
+      .filter((id) => emails[id] && !asked.current.has(id))
+      .map((id) => ({ threadId: id, from: emails[id].from, subject: emails[id].subject }));
+    if (!items.length) return;
+    items.forEach((i) => asked.current.add(i.threadId));
+    void suggestLabels(items)
+      .then((r: Record<string, LabelSuggestion[]>) => setSuggested((prev) => ({ ...prev, ...r })))
+      .catch(() => items.forEach((i) => asked.current.delete(i.threadId)));
   }, [queue, emails]);
 
   // ----- the item in hand -----
@@ -136,9 +139,9 @@ export function InboxView({ ignoredSenders, allowedSenders }: { ignoredSenders: 
     if (curIndex >= 0) lastIndex.current = curIndex;
   }, [curIndex]);
   const current = currentId ? emails[currentId] : undefined;
-  const usual = useMemo(
-    () => (current ? (bySender[senderKey(current.from) ?? ""] ?? []).filter((id) => labelNames.has(id)) : []),
-    [current, bySender, labelNames],
+  const likely = useMemo(
+    () => (current ? (suggested[current.threadId] ?? []).filter((x) => labelNames.has(x.id)) : []),
+    [current, suggested, labelNames],
   );
 
   // Others picked to go with it (the same sender's, or ticked in the list).
@@ -176,17 +179,17 @@ export function InboxView({ ignoredSenders, allowedSenders }: { ignoredSenders: 
         .filter((l) => l.id.startsWith("Label_") && l.name.toLowerCase().includes(query))
         .sort((a, b) => Number(!a.name.toLowerCase().startsWith(query)) - Number(!b.name.toLowerCase().startsWith(query)) || a.name.localeCompare(b.name))
         .slice(0, TILES)
-        .map((l) => ({ id: l.id, usual: false }));
-    const out: { id: string; usual: boolean }[] = [];
-    const add = (ids: string[], isUsual = false) => {
-      for (const id of ids) if (labelNames.has(id) && !out.some((t) => t.id === id)) out.push({ id, usual: isUsual });
+        .map((l) => ({ id: l.id, why: likely.find((x) => x.id === l.id)?.why ?? "" }));
+    const out: { id: string; why: string }[] = [];
+    const add = (ids: string[]) => {
+      for (const id of ids) if (labelNames.has(id) && !out.some((t) => t.id === id)) out.push({ id, why: likely.find((x) => x.id === id)?.why ?? "" });
     };
-    add(usual, true);
+    add(likely.map((x) => x.id));
     add(chosen);
     add(pinned);
     add(recentLabels);
     return out.slice(0, Math.max(TILES, chosen.length));
-  }, [q, labels, labelNames, chosen, usual, pinned, recentLabels]);
+  }, [q, labels, labelNames, chosen, likely, pinned, recentLabels]);
   const exact = labels.some((l) => l.name.toLowerCase() === q.trim().toLowerCase());
   const [making, setMaking] = useState(false);
   const makeLabel = async () => {
@@ -341,8 +344,8 @@ export function InboxView({ ignoredSenders, allowedSenders }: { ignoredSenders: 
     if (dragged === currentId) return go(how, labelId ? withLabel(labelId) : []);
     void act(how, [dragged], labelId ? [...new Set([...ownLabels(emails[dragged]), labelId])] : ownLabels(emails[dragged]));
   };
-  // A swipe (phone): its labels, or else the sender's usual one.
-  const swipeLabels = chosen.length ? chosen : usual.slice(0, 1);
+  // A swipe (phone): its labels, or else the likeliest one.
+  const swipeLabels = chosen.length ? chosen : likely.slice(0, 1).map((x) => x.id);
   const canTrack = swipeLabels.length > 0;
 
   // Dropped on a label in the sidebar: asked, archive or track under it?
@@ -526,7 +529,7 @@ export function InboxView({ ignoredSenders, allowedSenders }: { ignoredSenders: 
                 title="Drag onto a label"
               >
                 <div className="flex items-center gap-3">
-                  <Avatar name={senderName(current.from)} color={usual[0] ? colorOf(usual[0]) : undefined} />
+                  <Avatar name={senderName(current.from)} color={likely[0] ? colorOf(likely[0].id) : undefined} />
                   <div className="min-w-0 flex-1">
                     <div className="flex items-baseline gap-2">
                       <span className="truncate font-semibold text-ink">{senderName(current.from)}</span>
@@ -652,7 +655,7 @@ export function InboxView({ ignoredSenders, allowedSenders }: { ignoredSenders: 
                   n={i + 1}
                   name={labelNames.get(t.id) ?? ""}
                   color={colorOf(t.id)}
-                  usual={t.usual}
+                  why={t.why}
                   picked={chosen.includes(t.id)}
                   act={m.act}
                   onGo={() => go(mode, withLabel(t.id))}
@@ -912,7 +915,7 @@ function LabelTile({
   n,
   name,
   color,
-  usual,
+  why,
   picked,
   act,
   dragging,
@@ -923,7 +926,7 @@ function LabelTile({
   n: number;
   name: string;
   color?: string;
-  usual: boolean;
+  why: string;
   picked: boolean;
   act: string;
   dragging: boolean;
@@ -967,7 +970,11 @@ function LabelTile({
         <span className="mt-0.5 block truncate text-base leading-tight font-bold">{parts[parts.length - 1]}</span>
         <span className="mt-0.5 flex items-center gap-1.5 text-[0.6875rem] leading-tight opacity-70">
           {key && <span className="font-mono font-bold">{key}</span>}
-          {usual && <span className="font-bold">· usual</span>}
+          {why && (
+            <span className="truncate font-semibold" title={`Suggested: ${why}`}>
+              ★ {why}
+            </span>
+          )}
         </span>
       </button>
       {!dragging && (
