@@ -1025,23 +1025,29 @@ function LabelTile({
           {picked ? "✓" : "+"}
         </button>
       )}
-      {/* Being dragged onto: two halves to let go on, Archive and Track. */}
+      {/* Being dragged onto: two halves to let go on, Archive and Track, with
+          the label's name once across both (it lets drops through to them). */}
       {dragging && (
-        <div className="animate-fade-in absolute inset-0 grid grid-cols-2">
-          {(Object.keys(MODES) as Mode[]).map((m) => (
-            <div
-              key={m}
-              {...half(m)}
-              className="flex flex-col items-center justify-center px-1 text-center text-sm font-bold transition"
-              style={{
-                background: over === m ? MODES[m].act : `color-mix(in srgb, ${MODES[m].act} 18%, var(--color-cream))`,
-                color: over === m ? "var(--color-cream)" : MODES[m].act,
-              }}
-            >
-              <span className="truncate text-[0.6875rem] font-semibold opacity-80">{parts[parts.length - 1]}</span>
-              {MODES[m].name}
-            </div>
-          ))}
+        <div className="animate-fade-in absolute inset-0">
+          <div className="grid h-full grid-cols-2">
+            {(Object.keys(MODES) as Mode[]).map((m) => (
+              <div
+                key={m}
+                {...half(m)}
+                className="flex items-end justify-center px-1 pb-2 text-center text-sm font-bold transition"
+                style={{
+                  background: over === m ? MODES[m].act : `color-mix(in srgb, ${MODES[m].act} 18%, var(--color-cream))`,
+                  color: over === m ? "var(--color-cream)" : MODES[m].act,
+                }}
+              >
+                {MODES[m].name}
+              </div>
+            ))}
+          </div>
+          <span className="pointer-events-none absolute inset-x-0 top-1.5 flex items-center justify-center gap-1.5 px-2">
+            <LabelDot color={color} className="h-2.5 w-2.5 shrink-0" />
+            <span className="truncate rounded-full bg-cream/85 px-2 text-xs font-bold text-ink">{parts[parts.length - 1]}</span>
+          </span>
         </div>
       )}
     </div>
