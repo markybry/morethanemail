@@ -21,6 +21,7 @@ import { useMail } from "./MailContext";
 import { LabelPicker } from "./LabelPicker";
 import { BriefFiles, CardBrief } from "./CardBrief";
 import { AgentActivity, CardProposals, type Decide } from "./Proposals";
+import { RelatedCards } from "./RelatedCards";
 import type { ProposalDTO } from "@/app/proposals";
 
 export const UNSORTED = "__unsorted";
@@ -43,6 +44,7 @@ type Props = {
   onIgnoreSender?: () => void; // its sender's mail stays out of To do from now on (not for your own)
   onAcknowledge?: () => void; // its New or new-reply mark dealt with, without moving it
   proposals?: ProposalDTO[]; // changes agents proposed on it, waiting for the user
+  onOpenCard?: (cardId: string) => void; // open another card (a related one) in its place
   onDecide?: Decide;
   onClose: () => void;
 };
@@ -168,6 +170,7 @@ export function EmailPanel(p: Props) {
         />
       </Section>
       <Notes email={email} onChange={onChange} />
+      <RelatedCards cardId={email.threadId} onOpen={p.onOpenCard} />
       <Section id="files" title="Files" count={email.brief.files.length + email.links.length + email.events.length}>
         <BriefFiles email={email} onChange={onChange} />
         <Links email={email} onChange={onChange} />

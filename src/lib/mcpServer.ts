@@ -1,7 +1,7 @@
 import "server-only";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { addNote, createTicket, deleteNote, fetchInboxTriage, fetchThread, searchEverything, updateCard, updateNote, updateTask, updateTicket } from "@/app/actions";
+import { addNote, addThreadToCard, createTicket, deleteNote, fetchInboxTriage, fetchThread, searchEverything, updateCard, updateNote, updateTask, updateTicket } from "@/app/actions";
 import { cardIdByNumber } from "./board";
 import { saveBrief } from "./brief";
 import { db } from "./db";
@@ -35,6 +35,7 @@ import {
 import { isLocalThread } from "./format";
 import type { BriefFile, ListChange } from "./briefOps";
 import { ownerMatches } from "./owners";
+import { relate, relatedTo, unrelate } from "./relations";
 
 // The board over MCP: the same lists, cards, labels, tasks and notes as the
 // page, read and changed through the app's own functions (acting as the user
@@ -50,7 +51,7 @@ const fail = (message: string) => ({ content: [{ type: "text" as const, text: me
 async function byNumber<A,>(userId: string, args: A): Promise<A | string> {
   if (!args || typeof args !== "object") return args;
   const out = { ...args } as Record<string, unknown>;
-  for (const key of ["card_id", "into_card_id"]) {
+  for (const key of ["card_id", "into_card_id", "card_a", "card_b"]) {
     const v = out[key];
     if (typeof v !== "string" || !/^#?\d{1,9}$/.test(v.trim())) continue;
     const id = await cardIdByNumber(userId, v);
@@ -100,6 +101,14 @@ const summary = (b: Board, e: BoardEmail) => {
 // any more (it was renamed or removed since).
 const oldListName = (b: Board, name: string) =>
   !name || b.lanes.some((l) => l.name === name || listName(b.lanes, l) === name) ? name : `${name} (old list)`;
+
+// The cards related to one (not merged): number, title, list and where each is at.
+async function relatedOut(userId: string, cardId: string) {
+  const rows = await relatedTo(userId, cardId);
+  return rows.length
+    ? rows.map((r) => ({ id: r.id, number: r.number !== null ? `#${r.number}` : undefined, title: r.title, list: r.list, where_its_at: r.whereItsAt || undefined, note: r.note || undefined }))
+    : undefined;
+}
 
 // Changes proposed on a card and waiting for the user.
 async function pendingFor(userId: string, cardId: string) {
@@ -222,7 +231,7 @@ export function mcpServer(ctx: Ctx) {
     {
       title: "Get a card",
       description:
-        "One card in full, brief first (where it's at, who it's waiting on, decisions, things to watch, files), then its tasks in order, notes, emails (newest first), chat, proposals waiting for the user, what agents last did on it, and history.",
+        "One card in full, brief first (where it's at, who it's waiting on, decisions, things to watch, files), then its tasks in order, related cards, notes, emails (newest first), chat, proposals waiting for the user, what agents last did on it, and history.",
       inputSchema: { card_id: z.string() },
       annotations: { readOnlyHint: true },
     },
@@ -243,6 +252,7 @@ export function mcpServer(ctx: Ctx) {
         brief: briefOut({ ...e.brief, whereItsAt: e.summary }),
         description: e.local ? e.snippet : undefined,
         tasks: e.tasks.map((t) => ({ id: t.id, title: t.title, done: t.done, due: t.dueDate, owner: t.owner || undefined, notes: t.notes || undefined })),
+        related: await relatedOut(b.user.id, e.threadId),
         notes: e.notes.map((n) => ({ id: n.id, at: n.createdAt, text: n.body })),
         threads: e.threads
           .filter((t) => !isLocalThread(t.threadId))
@@ -589,6 +599,73 @@ export function mcpServer(ctx: Ctx) {
       });
       await log(b.user.id, e.threadId, `proposed: ${summary}`);
       return ok({ proposal: p.id, status: "pending", change: summary, kind: CHANGE_KIND[c.action] });
+    }),
+  );
+
+  server.registerTool(
+    "relate_cards",
+    {
+      title: "Relate two cards",
+      description: "Mark two cards as related, without merging them (link_cards merges). Each then lists the other in get_card.",
+      inputSchema: { card_a: z.string(), card_b: z.string(), note: z.string().optional().describe("how they relate, in a few words") },
+    },
+    as(ctx, async ({ card_a, card_b, note: how }: { card_a: string; card_b: string; note?: string }) => {
+      const user = await requireUser();
+      if (await mustPropose(user.id, "relate")) return fail("Agents may not relate cards here (the user turned it off in Settings).");
+      const res = await relate(user.id, card_a, card_b, how ?? "");
+      if ("error" in res) return fail(res.error);
+      await log(user.id, res.a, `related to ${res.b}${how ? `: ${how}` : ""}`);
+      return ok({ related: [res.a, res.b] });
+    }),
+  );
+
+  server.registerTool(
+    "unrelate_cards",
+    { title: "Unrelate two cards", description: "Undo relate_cards: the two cards no longer list each other.", inputSchema: { card_a: z.string(), card_b: z.string() } },
+    as(ctx, async ({ card_a, card_b }: { card_a: string; card_b: string }) => {
+      const user = await requireUser();
+      if (await mustPropose(user.id, "relate")) return fail("Agents may not relate cards here (the user turned it off in Settings).");
+      const res = await unrelate(user.id, card_a, card_b);
+      if ("error" in res) return fail(res.error);
+      if (res.removed) await log(user.id, card_a, `no longer related to ${card_b}`);
+      return ok({ removed: res.removed });
+    }),
+  );
+
+  server.registerTool(
+    "add_email",
+    {
+      title: "Add an email to a card",
+      description:
+        "Put an email thread (a threadId from search or get_triage) onto a card, as one of its emails. Only for an email that isn't a card of its own: for two cards, use relate_cards (kept apart) or link_cards (merged).",
+      inputSchema: { card_id: z.string(), thread_id: z.string() },
+    },
+    as(ctx, async ({ card_id, thread_id }: { card_id: string; thread_id: string }) => {
+      const user = await requireUser();
+      const e = await cardFor(user.id, card_id);
+      if (typeof e === "string") return fail(e);
+      if (await mustPropose(user.id, "relate")) return fail("Agents may not add emails to cards here (the user turned it off in Settings).");
+      if (thread_id === e.threadId || e.threads.some((t) => t.threadId === thread_id)) return ok({ unchanged: true });
+      const existing = await db.email.findUnique({
+        where: { userId_threadId: { userId: user.id, threadId: thread_id } },
+        select: { parent: { select: { threadId: true } }, workspaceId: true, _count: { select: { placements: true, tasks: true, notes: true } } },
+      });
+      if (existing?.parent) return fail(`That email is already on card ${existing.parent.threadId}.`);
+      if (existing && (existing.workspaceId || existing._count.placements || existing._count.tasks || existing._count.notes))
+        return fail("That email is a card of its own: use relate_cards to relate the two cards, or link_cards to merge them.");
+      const t = await fetchThread(thread_id);
+      const last = t.thread?.messages[t.thread.messages.length - 1];
+      if (!t.thread || !last) return fail(t.error ?? `No email ${thread_id}.`);
+      const res = await addThreadToCard(e.threadId, {
+        threadId: thread_id,
+        subject: t.thread.subject,
+        from: last.from,
+        snippet: (last.text ?? "").replace(/\s+/g, " ").trim().slice(0, 140),
+        date: last.date,
+      });
+      if (res.error) return fail(res.error);
+      await log(user.id, e.threadId, `email added: ${t.thread.subject}`);
+      return ok({ card: e.threadId, added: thread_id });
     }),
   );
 

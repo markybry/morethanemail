@@ -38,6 +38,7 @@ model User {
   threadMetas    ThreadMeta[]
   oauthGrants    OAuthGrant[]
   proposals      ChangeProposal[]
+  relations      CardRelation[]
 }
 
 // What Gmail last said about a thread (its subject, senders, dates and labels,
@@ -170,6 +171,8 @@ model Email {
   placements  Placement[]
   activity    Activity[]
   proposals   ChangeProposal[]
+  relatedA    CardRelation[] @relation("RelatedA")
+  relatedB    CardRelation[] @relation("RelatedB")
 
   @@unique([userId, threadId])
   @@unique([userId, number])
@@ -381,4 +384,21 @@ model ChangeProposal {
 
   @@index([userId, status])
   @@index([emailId])
+}
+
+// Two cards that bear on each other but stay apart (linking merges them; this
+// doesn't). Kept once per pair: aId is the smaller id.
+model CardRelation {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  aId       String
+  a         Email    @relation("RelatedA", fields: [aId], references: [id], onDelete: Cascade)
+  bId       String
+  b         Email    @relation("RelatedB", fields: [bId], references: [id], onDelete: Cascade)
+  note      String   @default("") // how they relate
+  createdAt DateTime @default(now())
+
+  @@unique([aId, bId])
+  @@index([bId])
 }

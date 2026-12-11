@@ -2157,6 +2157,7 @@ export function LabelBoard({
           onAcknowledge={() => acknowledge(selectedEmail.threadId)}
           proposals={proposals.filter((x) => x.cardId === selectedEmail.threadId)}
           onDecide={decide}
+          onOpenCard={openAny}
           onIgnoreSender={
             !!me && senderAddress(selectedEmail.from) === me.toLowerCase() ? undefined : () => void ignoreSender(selectedEmail.threadId)
           }

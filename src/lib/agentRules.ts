@@ -1,7 +1,7 @@
 // What agents may do straight away and what they must propose for the user to
 // approve, per kind of change. No server code here: Settings shows it too.
 
-export const RULE_KINDS = ["move", "merge", "archive", "relabel", "tasks", "brief", "notes"] as const;
+export const RULE_KINDS = ["move", "merge", "archive", "relabel", "tasks", "brief", "notes", "relate"] as const;
 export type RuleKind = (typeof RULE_KINDS)[number];
 export type Rule = "propose" | "act";
 export type AgentRules = Record<RuleKind, Rule>;
@@ -14,6 +14,7 @@ export const DEFAULT_RULES: AgentRules = {
   tasks: "act",
   brief: "act",
   notes: "act",
+  relate: "act",
 };
 
 export const RULE_NAMES: Record<RuleKind, string> = {
@@ -23,7 +24,8 @@ export const RULE_NAMES: Record<RuleKind, string> = {
   relabel: "Add or remove labels",
   tasks: "Add or change tasks",
   brief: "Change the brief",
-  notes: "Add notes",
+  notes: "Add or change notes",
+  relate: "Relate cards and attach emails",
 };
 
 // The stored rules over the defaults; anything unknown is ignored.
