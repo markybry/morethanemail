@@ -21,7 +21,7 @@ function useSaveBrief(email: BoardEmail, onChange: (e: BoardEmail) => void) {
       onChange({
         ...email,
         summary: b.whereItsAt,
-        brief: { waitingOn: b.waitingOn, waitingSince: b.waitingSince, decisions: b.decisions, watch: b.watch, files: b.files, updatedAt: b.updatedAt, updatedBy: b.updatedBy },
+        brief: { waitingOn: b.waitingOn, waitingSince: b.waitingSince, waitingUntil: b.waitingUntil, decisions: b.decisions, watch: b.watch, files: b.files, updatedAt: b.updatedAt, updatedBy: b.updatedBy },
       });
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't save. Try again.");
@@ -53,7 +53,7 @@ export function CardBrief({ email, onChange }: { email: BoardEmail; onChange: (e
     <Section title="Brief">
       <div className="space-y-3">
         <Text label="Where it's at" value={email.summary} placeholder="The situation now, in a line or two…" onSave={(v) => save({ whereItsAt: v })} />
-        <Waiting key={`${brief.waitingOn}|${brief.waitingSince}`} who={brief.waitingOn} since={brief.waitingSince} onSave={save} />
+        <Waiting key={`${brief.waitingOn}|${brief.waitingSince}`} who={brief.waitingOn} since={brief.waitingSince} until={brief.waitingUntil} onSave={save} />
         <Items
           label="Decided"
           hint="Decided already: not to be reopened"
@@ -133,7 +133,7 @@ function Text({ label, value, placeholder, onSave }: { label: string; value: str
 }
 
 // Who it's waiting on, and since when.
-function Waiting({ who, since, onSave }: { who: string; since: string | null; onSave: (p: BriefPatch) => Promise<void> }) {
+function Waiting({ who, since, until, onSave }: { who: string; since: string | null; until: string | null; onSave: (p: BriefPatch) => Promise<void> }) {
   const [name, setName] = useState(who);
   const day = since?.slice(0, 10) ?? "";
   const commitName = () => {
@@ -165,6 +165,21 @@ function Waiting({ who, since, onSave }: { who: string; since: string | null; on
               ✕
             </button>
           </>
+        )}
+      </div>
+      <div className="mt-1.5 flex flex-wrap items-center gap-1.5" title="A date it hangs on: an appointment, a deadline">
+        <span className="text-xs text-muted">until</span>
+        <input
+          type="date"
+          value={until?.slice(0, 10) ?? ""}
+          onChange={(e) => void onSave({ waitingUntil: e.target.value || null }).catch(() => {})}
+          className="field rounded-xl px-2 py-1 text-sm"
+          aria-label="Waiting until"
+        />
+        {until && (
+          <button onClick={() => void onSave({ waitingUntil: null }).catch(() => {})} className="btn btn-icon" aria-label="No date" title="No date">
+            ✕
+          </button>
         )}
       </div>
     </div>

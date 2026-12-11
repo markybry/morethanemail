@@ -166,6 +166,7 @@ export type Change =
       where_its_at?: string;
       waiting_on?: string;
       waiting_since?: string;
+      waiting_until?: string;
       decisions?: ListChange<string>;
       watch?: ListChange<string>;
       files?: ListChange<BriefFile>;
@@ -175,6 +176,7 @@ export const briefPatchOf = (c: Extract<Change, { action: "update_brief" }>): Br
   whereItsAt: c.where_its_at,
   waitingOn: c.waiting_on,
   waitingSince: c.waiting_since === undefined ? undefined : c.waiting_since || null,
+  waitingUntil: c.waiting_until === undefined ? undefined : c.waiting_until || null,
   decisions: c.decisions,
   watch: c.watch,
   files: c.files,
@@ -212,6 +214,7 @@ export function describeChange(b: Board, c: Change, taskTitle?: string): string 
       const parts = [
         c.where_its_at !== undefined ? `where it's at: "${c.where_its_at}"` : "",
         c.waiting_on !== undefined ? (c.waiting_on ? `waiting on ${c.waiting_on}` : "not waiting on anyone") : "",
+        c.waiting_until !== undefined ? (c.waiting_until ? `waiting until ${c.waiting_until}` : "no wait date") : "",
         c.decisions ? "decisions" : "",
         c.watch ? "things to watch" : "",
         c.files ? "files" : "",

@@ -153,6 +153,7 @@ model Email {
   // The rest of the card's brief, shown at the top of the card (agents read it first).
   waitingOn      String    @default("") // who the ball is with: a person, an organisation, or "me"
   waitingSince   DateTime? // since when
+  waitingUntil   DateTime? // till when: a date it hangs on (an appointment, a deadline), with or without anyone named
   decisions      String[]  @default([]) // decided already: not to be reopened
   watch          String[]  @default([]) // tone, sensitivities, things not to do
   files          Json      @default("[]") // [{ label, location }]: a Drive path, URL or local path

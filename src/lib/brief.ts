@@ -10,6 +10,7 @@ export type BriefPatch = {
   whereItsAt?: string;
   waitingOn?: string;
   waitingSince?: string | null;
+  waitingUntil?: string | null; // a date it hangs on; null clears it
   decisions?: ListChange<string>;
   watch?: ListChange<string>;
   files?: ListChange<BriefFile>;
@@ -19,6 +20,7 @@ export type SavedBrief = {
   whereItsAt: string;
   waitingOn: string;
   waitingSince: string | null;
+  waitingUntil: string | null;
   decisions: string[];
   watch: string[];
   files: BriefFile[];
@@ -54,6 +56,7 @@ export async function saveBrief(userId: string, threadId: string, patch: BriefPa
   if (patch.waitingSince !== undefined) waitingSince = patch.waitingSince ? readDate(patch.waitingSince) : null;
   else if (patch.waitingOn !== undefined && waitingOn && waitingOn !== card.waitingOn) waitingSince = startOfToday();
   if (!waitingOn) waitingSince = null;
+  const waitingUntil = patch.waitingUntil !== undefined ? (patch.waitingUntil ? readDate(patch.waitingUntil) : null) : card.waitingUntil;
 
   const saved = await db.email.update({
     where: { id },
@@ -61,6 +64,7 @@ export async function saveBrief(userId: string, threadId: string, patch: BriefPa
       ...(patch.whereItsAt !== undefined ? { summary: patch.whereItsAt.slice(0, 5000) } : {}),
       waitingOn,
       waitingSince,
+      waitingUntil,
       decisions: changeTextList(card.decisions, patch.decisions),
       watch: changeTextList(card.watch, patch.watch),
       files: changeFileList(readFiles(card.files), patch.files),
@@ -72,6 +76,7 @@ export async function saveBrief(userId: string, threadId: string, patch: BriefPa
     whereItsAt: saved.summary,
     waitingOn: saved.waitingOn,
     waitingSince: saved.waitingSince?.toISOString() ?? null,
+    waitingUntil: saved.waitingUntil?.toISOString() ?? null,
     decisions: saved.decisions,
     watch: saved.watch,
     files: readFiles(saved.files),

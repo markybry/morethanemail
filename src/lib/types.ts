@@ -47,6 +47,7 @@ export type ThreadSnapshot = { threadId: string; subject: string; from: string; 
 export type Brief = {
   waitingOn: string; // who the ball is with ("me", a person, an organisation); "" for no one
   waitingSince: string | null; // ISO date
+  waitingUntil: string | null; // till when (an appointment, a deadline), ISO date
   decisions: string[]; // decided already: not to be reopened
   watch: string[]; // tone, sensitivities, things not to do
   files: { label: string; location: string }[];

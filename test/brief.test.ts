@@ -127,4 +127,16 @@ describe("MCP: the brief", () => {
     expect(got.brief).toMatchObject({ where_its_at: "Quote accepted.", updated_by: "Claude" });
     await close();
   });
+
+  it("keeps a date the wait runs to, apart from who it's waiting on", async () => {
+    const user = await testUser();
+    const { call, close } = await connect(user.id);
+    const { card } = await call<{ card: string }>("create_ticket", { title: "ECG" });
+    const res = await call<{ brief: Brief & { waiting_until: string | null } }>("update_brief", { card_id: card, waiting_on: "Nightingale Surgery", waiting_until: "2026-12-15" });
+    expect(res.brief).toMatchObject({ waiting_on: "Nightingale Surgery", waiting_until: "2026-12-15" });
+    const cleared = await call<{ brief: Brief & { waiting_until: string | null } }>("update_brief", { card_id: card, waiting_on: "" });
+    expect(cleared.brief).toMatchObject({ waiting_on: null, waiting_until: "2026-12-15" });
+    expect((await call<{ brief: Brief & { waiting_until: string | null } }>("update_brief", { card_id: card, waiting_until: "" })).brief.waiting_until).toBeNull();
+    await close();
+  });
 });

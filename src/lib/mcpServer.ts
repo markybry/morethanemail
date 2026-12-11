@@ -97,6 +97,7 @@ const summary = (b: Board, e: BoardEmail) => {
     where_its_at: e.summary || undefined,
     waiting_on: e.brief.waitingOn || undefined,
     waiting_since: e.brief.waitingOn ? e.brief.waitingSince?.slice(0, 10) : undefined,
+    waiting_until: e.brief.waitingUntil?.slice(0, 10) ?? undefined,
     nextTask: next ? { id: next.id, title: next.title, due: next.dueDate, owner: next.owner || undefined } : undefined,
   };
 };
@@ -148,10 +149,11 @@ function stateOf(e: BoardEmail, inList: boolean): string {
 }
 
 // The whole brief, as get_card and update_brief give it.
-const briefOut = (b: { whereItsAt: string; waitingOn: string; waitingSince: string | null; decisions: string[]; watch: string[]; files: { label: string; location: string }[]; updatedAt: string | null; updatedBy: string }) => ({
+const briefOut = (b: { whereItsAt: string; waitingOn: string; waitingSince: string | null; waitingUntil: string | null; decisions: string[]; watch: string[]; files: { label: string; location: string }[]; updatedAt: string | null; updatedBy: string }) => ({
   where_its_at: b.whereItsAt,
   waiting_on: b.waitingOn || null,
   waiting_since: b.waitingSince?.slice(0, 10) ?? null,
+  waiting_until: b.waitingUntil?.slice(0, 10) ?? null,
   decisions: b.decisions,
   watch: b.watch,
   files: b.files,
@@ -553,6 +555,7 @@ export function mcpServer(ctx: Ctx) {
         where_its_at: z.string().optional().describe("the situation now, in a line or two"),
         waiting_on: z.string().optional().describe('who the ball is with: a person, an organisation, or "me"; "" for no one'),
         waiting_since: z.string().optional().describe('YYYY-MM-DD; "" clears it'),
+        waiting_until: z.string().optional().describe('YYYY-MM-DD the wait runs to (an appointment, a deadline); "" clears it'),
         decisions: listChange(z.string(), "the decisions to take off"),
         watch: listChange(z.string(), "the items to take off"),
         files: listChange(z.object({ label: z.string(), location: z.string().describe("Drive path, URL or local path") }), "labels or locations to take off"),
@@ -563,6 +566,7 @@ export function mcpServer(ctx: Ctx) {
       where_its_at?: string;
       waiting_on?: string;
       waiting_since?: string;
+      waiting_until?: string;
       decisions?: ListChange<string>;
       watch?: ListChange<string>;
       files?: ListChange<BriefFile>;
@@ -608,6 +612,7 @@ export function mcpServer(ctx: Ctx) {
               where_its_at: z.string().optional(),
               waiting_on: z.string().optional(),
               waiting_since: z.string().optional(),
+              waiting_until: z.string().optional(),
               decisions: listChange(z.string(), "decisions to take off"),
               watch: listChange(z.string(), "items to take off"),
               files: listChange(z.object({ label: z.string(), location: z.string() }), "labels or locations to take off"),
