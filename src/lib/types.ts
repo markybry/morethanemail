@@ -36,7 +36,7 @@ export type CalendarEntryDTO = {
 export type CalendarMeetingDTO = { id: string; title: string; start: string; end: string; allDay: boolean; htmlLink: string; cardId: string; cardTitle: string };
 export type EventDTO = { id: string; eventId: string; title: string; start: string; end: string; allDay: boolean; htmlLink: string; cancelled: boolean };
 // Something the user did to a card, newest first. kind: moved | ticket | task | taskDone | thread (notes come from notes).
-export type ActivityDTO = { kind: string; detail: string; at: string };
+export type ActivityDTO = { kind: string; detail: string; at: string; actor?: string }; // actor: the agent, for a change made through MCP
 
 // Enough about a thread to show it and to create its Email record.
 // labelIds, when known, is saved so label views can filter without asking Gmail.

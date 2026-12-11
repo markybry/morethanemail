@@ -94,7 +94,7 @@ function latestHappenings(email: BoardEmail, me: string): Happening[] {
       task: `Next action added: ${a.detail}`,
       taskDone: `Done: ${a.detail}`,
       thread: `Email added: ${a.detail}`,
-      mcp: `Claude: ${a.detail}`, // a change made through MCP
+      mcp: `${a.actor || "Agent"}: ${a.detail}`, // a change an agent made through MCP
       proposal: a.detail, // an agent's proposed change, approved or rejected
     }[a.kind];
     if (text) out.push({ key: `a:${i}`, at: a.at, icon: a.kind === "taskDone" ? "✓" : a.kind === "moved" ? "→" : "•", text });

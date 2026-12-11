@@ -26,6 +26,7 @@ import {
   listOf,
   moveCard,
   note,
+  agentActivity,
   relabelCard,
   snapshot,
   type Board,
@@ -143,6 +144,9 @@ const textOf = (m: { text: string | null; html: string | null }) =>
     .trim();
 
 export function mcpServer(ctx: Ctx) {
+  // Every change an agent makes is noted on the card, with the agent's name.
+  const log = (userId: string, cardId: string, detail: string) => note(userId, cardId, detail, "mcp", ctx.agent ?? "Agent");
+
   const server = new McpServer(
     { name: "more-than-email", version: "1.0.0" },
     {
@@ -211,7 +215,8 @@ export function mcpServer(ctx: Ctx) {
     "get_card",
     {
       title: "Get a card",
-      description: "One card in full, brief first (where it's at, who it's waiting on, decisions, things to watch, files), then its tasks in order, notes, emails (newest first), chat and history.",
+      description:
+        "One card in full, brief first (where it's at, who it's waiting on, decisions, things to watch, files), then its tasks in order, notes, emails (newest first), chat, proposals waiting for the user, what agents last did on it, and history.",
       inputSchema: { card_id: z.string() },
       annotations: { readOnlyHint: true },
     },
@@ -238,7 +243,8 @@ export function mcpServer(ctx: Ctx) {
           .map((t) => ({ threadId: t.threadId, subject: t.subject, from: t.from, date: t.date, snippet: t.snippet, labels: labelNames(b, t.labelIds) })),
         chat: e.messages.length ? e.messages.map((m) => ({ from: m.sender, at: m.sentAt, text: m.text })) : undefined,
         proposals: await pendingFor(b.user.id, e.threadId),
-        history: e.activity.map((a) => ({ kind: a.kind, detail: a.detail, at: a.at })),
+        agent_activity: await agentActivity(b.user.id, e.threadId),
+        history: e.activity.filter((a) => a.kind !== "mcp" && a.kind !== "proposal").map((a) => ({ kind: a.kind, detail: a.detail, at: a.at })),
       });
     }),
   );
@@ -309,7 +315,7 @@ export function mcpServer(ctx: Ctx) {
       if (await mustPropose(b.user.id, "move")) return needsApproval("move", `{ "action": "move", "list": ${JSON.stringify(list)} }`);
       const res = await moveCard(b, e, list);
       if ("error" in res) return fail(res.error);
-      if (res.did) await note(b.user.id, e.threadId, res.did);
+      if (res.did) await log(b.user.id, e.threadId, res.did);
       return ok(res.ok);
     }),
   );
@@ -329,7 +335,7 @@ export function mcpServer(ctx: Ctx) {
       if (await mustPropose(b.user.id, "archive")) return needsApproval("archive", '{ "action": "archive" }');
       const res = await archiveCard(b, e);
       if ("error" in res) return fail(res.error);
-      await note(b.user.id, e.threadId, res.did);
+      await log(b.user.id, e.threadId, res.did);
       return ok(res.ok);
     }),
   );
@@ -343,7 +349,7 @@ export function mcpServer(ctx: Ctx) {
         return needsApproval("relabel", `{ "action": "${add ? "add_label" : "remove_label"}", "label": ${JSON.stringify(label)} }`);
       const res = await relabelCard(b, e, label, add);
       if ("error" in res) return fail(res.error);
-      if (res.did) await note(b.user.id, e.threadId, res.did);
+      if (res.did) await log(b.user.id, e.threadId, res.did);
       return ok(res.ok);
     });
   server.registerTool(
@@ -381,6 +387,7 @@ export function mcpServer(ctx: Ctx) {
       const res = await applyChange(b, e, { action: "add_task", title, due_date, owner }, ctx.agent ?? "Agent");
       if ("error" in res) return fail(res.error);
       const task = res.ok.task;
+      await log(b.user.id, e.threadId, res.did);
       return ok({ card: card_id, task });
     }),
   );
@@ -409,7 +416,7 @@ export function mcpServer(ctx: Ctx) {
         ...(due_date !== undefined ? { dueDate: due_date } : {}),
         ...(owner !== undefined ? { owner } : {}),
       });
-      if (task.email && (title || due_date !== undefined || owner !== undefined)) await note(user.id, task.email.threadId, `task changed: ${title ?? task.title}`);
+      if (task.email) await log(user.id, task.email.threadId, `task ${done === true ? "done" : done === false ? "reopened" : "changed"}: ${title ?? task.title}`);
       return ok({ task: task_id, updated: true });
     }),
   );
@@ -423,6 +430,7 @@ export function mcpServer(ctx: Ctx) {
       if (typeof e === "string") return fail(e);
       if (await mustPropose(userId, "notes")) return fail("Agents may not add notes here (the user turned it off in Settings).");
       const n = await addNote(snapshot(e), text);
+      await log(userId, e.threadId, `note added: ${text.trim().slice(0, 80)}`);
       return ok({ card: card_id, note: n.id });
     }),
   );
@@ -444,7 +452,7 @@ export function mcpServer(ctx: Ctx) {
         if (await mustPropose(userId, "brief")) return needsApproval("brief", `{ "action": "update_brief", "where_its_at": ${JSON.stringify(sum)} }`);
         await saveBrief(userId, e.threadId, { whereItsAt: sum }, ctx.agent ?? "Agent");
       }
-      await note(userId, card_id, "card details changed");
+      await log(userId, card_id, "card details changed");
       return ok({ card: card_id, updated: true });
     }),
   );
@@ -481,7 +489,7 @@ export function mcpServer(ctx: Ctx) {
       const { card_id: _card, ...change } = args;
       void _card;
       const saved = await saveBrief(userId, e.threadId, briefPatchOf({ action: "update_brief", ...change }), ctx.agent ?? "Agent");
-      await note(userId, e.threadId, "brief updated");
+      await log(userId, e.threadId, "brief updated");
       return ok({ card: e.threadId, brief: briefOut(saved) });
     }),
   );
@@ -537,7 +545,7 @@ export function mcpServer(ctx: Ctx) {
       const p = await db.changeProposal.create({
         data: { userId: b.user.id, emailId: row.id, agent: ctx.agent ?? "Agent", change: c, summary, reason: reason.trim().slice(0, 500) },
       });
-      await note(b.user.id, e.threadId, `proposed: ${summary}`);
+      await log(b.user.id, e.threadId, `proposed: ${summary}`);
       return ok({ proposal: p.id, status: "pending", change: summary, kind: CHANGE_KIND[c.action] });
     }),
   );
@@ -557,7 +565,7 @@ export function mcpServer(ctx: Ctx) {
       if (typeof l === "string") return fail(l);
       const card = await createTicket(b.ws.id, title.trim(), l?.id, to ? { laneId: to.id } : {});
       if (description) await updateTicket(card.threadId, { snippet: description });
-      await note(b.user.id, card.threadId, "ticket created");
+      await log(b.user.id, card.threadId, "ticket created");
       return ok({ card: card.threadId, list: to ? listName(b.lanes, to) : "first list", label: l?.name });
     }),
   );
@@ -576,7 +584,7 @@ export function mcpServer(ctx: Ctx) {
       if (await mustPropose(userId, "merge")) return needsApproval("merge", `{ "action": "link", "into_card_id": ${JSON.stringify(into_card_id)} }`);
       const res = await linkInto(userId, e, into_card_id);
       if ("error" in res) return fail(res.error);
-      await note(userId, String(res.ok.into), `linked in: ${e.title}`);
+      await log(userId, String(res.ok.into), `linked in: ${e.title}`);
       return ok(res.ok);
     }),
   );

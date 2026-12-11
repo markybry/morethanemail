@@ -71,10 +71,23 @@ export async function cardFor(userId: string, cardId: string): Promise<BoardEmai
   return e;
 }
 
-// A change noted on the card, by an agent ("Claude: moved to Waiting").
-export async function note(userId: string, cardId: string, detail: string, kind = "mcp") {
+// A change noted on the card: by an agent ("Claude: moved to Waiting"), or the
+// user's decision on an agent's proposal.
+export async function note(userId: string, cardId: string, detail: string, kind = "mcp", actor = "") {
   const row = await db.email.findUnique({ where: { userId_threadId: { userId, threadId: cardId } }, select: { id: true } });
-  if (row) await db.activity.create({ data: { userId, emailId: row.id, kind, detail: detail.slice(0, 120) } });
+  if (row) await db.activity.create({ data: { userId, emailId: row.id, kind, detail: detail.slice(0, 120), actor: actor.slice(0, 60) } });
+}
+
+// What agents have done on a card (and the user's decisions on their
+// proposals), newest first: apart from notes and the rest of its history.
+export async function agentActivity(userId: string, cardId: string, take = 10) {
+  const rows = await db.activity.findMany({
+    where: { userId, kind: { in: ["mcp", "proposal"] }, email: { threadId: cardId } },
+    orderBy: { createdAt: "desc" },
+    take,
+    select: { kind: true, detail: true, actor: true, createdAt: true },
+  });
+  return rows.map((r) => ({ by: r.kind === "proposal" ? "you" : r.actor || "Agent", did: r.detail, at: r.createdAt.toISOString() }));
 }
 
 // What an operation did, or why it couldn't.

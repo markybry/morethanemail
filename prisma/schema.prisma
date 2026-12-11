@@ -322,9 +322,11 @@ model Activity {
   email       Email?     @relation(fields: [emailId], references: [id], onDelete: Cascade)
   kind        String
   detail      String     @default("")
+  actor       String     @default("") // an agent's name, for a change made through MCP; "" for the user
   createdAt   DateTime   @default(now())
 
   @@index([userId, createdAt])
+  @@index([emailId, kind])
 }
 
 // Apps connected over MCP (Claude on claude.ai, Claude Code): registered by

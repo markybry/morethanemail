@@ -20,7 +20,7 @@ import { CardBoardContext } from "./CardFace";
 import { useMail } from "./MailContext";
 import { LabelPicker } from "./LabelPicker";
 import { BriefFiles, CardBrief } from "./CardBrief";
-import { CardProposals, type Decide } from "./Proposals";
+import { AgentActivity, CardProposals, type Decide } from "./Proposals";
 import type { ProposalDTO } from "@/app/proposals";
 
 export const UNSORTED = "__unsorted";
@@ -173,6 +173,7 @@ export function EmailPanel(p: Props) {
         <Links email={email} onChange={onChange} />
         <Meetings email={email} snapshot={snapshot(email)} onChange={onChange} />
       </Section>
+      <AgentActivity cardId={email.threadId} />
     </Drawer>
   );
 }

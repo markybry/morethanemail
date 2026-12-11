@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import type { ProposalDTO } from "@/app/proposals";
+import { fetchAgentActivity, type ProposalDTO } from "@/app/proposals";
 import { timeAgo } from "@/lib/format";
 import { Section } from "./ui";
 
@@ -82,5 +82,41 @@ export function CardProposals({ proposals, onDecide }: { proposals: ProposalDTO[
         ))}
       </ul>
     </Section>
+  );
+}
+
+// What agents have done on the card, apart from its notes. Folded at first; it
+// asks for the list only when opened (a folded section isn't loaded).
+export function AgentActivity({ cardId }: { cardId: string }) {
+  return (
+    <Section id="agent-activity" title="Agent activity" defaultOpen={false}>
+      <ActivityList cardId={cardId} />
+    </Section>
+  );
+}
+
+function ActivityList({ cardId }: { cardId: string }) {
+  const [rows, setRows] = useState<{ by: string; did: string; at: string }[] | null>(null);
+  useEffect(() => {
+    let live = true;
+    void fetchAgentActivity(cardId).then((r) => live && setRows(r), () => live && setRows([]));
+    return () => {
+      live = false;
+    };
+  }, [cardId]);
+  if (!rows) return <p className="text-sm text-muted">Loading…</p>;
+  if (!rows.length) return <p className="text-sm text-muted">No agent has changed this card.</p>;
+  return (
+    <ul className="space-y-1">
+      {rows.map((r, i) => (
+        <li key={i} className="flex items-baseline gap-2 text-sm">
+          <span className="shrink-0 text-xs font-semibold text-muted">{r.by === "you" ? "You" : r.by}</span>
+          <span className="min-w-0 flex-1 text-ink">{r.did}</span>
+          <span className="shrink-0 text-xs text-muted" title={new Date(r.at).toLocaleString()}>
+            {timeAgo(r.at)}
+          </span>
+        </li>
+      ))}
+    </ul>
   );
 }

@@ -18,7 +18,7 @@ export const emailInclude = {
   threads: { select: threadFields },
   parent: { select: { threadId: true } },
   // Notes are shown from notes themselves, so they're left out here.
-  activity: { where: { kind: { not: "note" } }, orderBy: { createdAt: "desc" }, take: 5, select: { kind: true, detail: true, createdAt: true } },
+  activity: { where: { kind: { not: "note" } }, orderBy: { createdAt: "desc" }, take: 5, select: { kind: true, detail: true, createdAt: true, actor: true } },
   chatMessages: { orderBy: { sentAt: "asc" }, take: 500, include: { chat: { select: { name: true } } } },
 } as const;
 
@@ -31,7 +31,7 @@ type EmailWithMeta = Email & {
   placements?: { workspaceId: string; archivedAt?: Date | null; fresh?: boolean; lane: { id: string; finished: boolean } }[];
   threads?: StoredThread[];
   parent?: { threadId: string } | null;
-  activity?: { kind: string; detail: string; createdAt: Date }[];
+  activity?: { kind: string; detail: string; createdAt: Date; actor?: string }[];
   chatMessages?: { id: string; chatId: string; sender: string; sentAt: Date; text: string; sortedAt: Date | null; chat: { name: string } }[];
 };
 
@@ -163,7 +163,7 @@ export function toBoardEmail(stored: EmailWithMeta | undefined, live?: ThreadSum
     seenAt: stored?.lastSeenAt?.toISOString() ?? null,
     fresh: !!stored?.placements?.some((p) => p.fresh && !p.archivedAt),
     hidden: !!stored?.hiddenAt && new Date(threads[0].date).getTime() <= stored.hiddenAt.getTime(),
-    activity: stored?.activity?.map((a) => ({ kind: a.kind, detail: a.detail, at: a.createdAt.toISOString() })) ?? [],
+    activity: stored?.activity?.map((a) => ({ kind: a.kind, detail: a.detail, at: a.createdAt.toISOString(), ...(a.actor ? { actor: a.actor } : {}) })) ?? [],
   };
 }
 
