@@ -261,6 +261,21 @@ export async function refreshEmails(threadIds: string[]): Promise<{ emails: Boar
         }),
       ),
     );
+    // A reply puts a thread back in Gmail's Inbox. One on a card in a list is
+    // triaged already: out it goes again (the reply stays marked on the board).
+    const backInInbox = live.filter((t) => t.labelIds.includes(INBOX)).map((t) => t.threadId);
+    if (backInInbox.length) {
+      const inList = { placements: { some: { archivedAt: null } } };
+      const onBoard = await db.email.findMany({
+        where: { userId: user.id, threadId: { in: backInInbox }, OR: [inList, { parent: inList }] },
+        select: { threadId: true },
+      });
+      const out = await archiveFor(user, onBoard.map((r) => r.threadId)).catch((e) => {
+        console.error("refresh: out of the Inbox failed", e);
+        return {} as Record<string, string[]>;
+      });
+      for (const t of live) if (out[t.threadId]) t.labelIds = out[t.threadId];
+    }
     // Answered by the user (their message is the latest): no longer a new reply.
     const mine = live.filter((t) => senderAddress(t.from) === user.email.toLowerCase()).map((t) => t.threadId);
     if (mine.length) await markSeen(user.id, { threadIds: mine });
@@ -653,6 +668,16 @@ export async function archiveThreads(threadIds: string[]): Promise<{ labelIds?: 
     console.error("archiveThreads failed", e);
     return { error: mailErrorMessage(e) };
   }
+}
+
+// Cards in a list are triaged: their emails don't stay in Gmail's Inbox. By
+// card row id; every email on the card that's in the Inbox comes out.
+async function outOfInbox(user: Awaited<ReturnType<typeof requireUser>>, cardIds: string[]) {
+  const rows = await db.email.findMany({
+    where: { userId: user.id, OR: [{ id: { in: cardIds } }, { parentId: { in: cardIds } }], labelIds: { has: INBOX } },
+    select: { threadId: true },
+  });
+  return archiveFor(user, rows.map((r) => r.threadId));
 }
 
 async function archiveFor(user: Awaited<ReturnType<typeof requireUser>>, threadIds: string[]) {
@@ -1226,6 +1251,10 @@ export async function arrangeEmails(
   ]);
   // Moved to another list: whatever was new on it has been dealt with.
   if (moves.length) await markSeen(user.id, { ids: moves.map((m) => m.emailId) });
+  // Into a list: triaged, so out of Gmail's Inbox (the card is where it lives now).
+  const intoList = new Set(change.lanes.flatMap((l) => l.threadIds.map((t) => idOf.get(t)).filter((id): id is string => !!id)));
+  const placedNow = moves.map((m) => m.emailId).filter((id) => intoList.has(id));
+  if (placedNow.length) await outOfInbox(user, placedNow).catch((e) => console.error("outOfInbox failed", e));
   // The calendar's Done entry: on the day a card goes into a finished status;
   // gone again if it comes back out (its newer one replaces it if it's done again).
   const finished = new Set(
