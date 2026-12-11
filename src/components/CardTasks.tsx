@@ -4,7 +4,8 @@ import { useEffect, useState } from "react";
 import { DndContext, KeyboardSensor, PointerSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
 import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { addTask, deleteTask, reorderTasks, updateTask } from "@/app/actions";
+import { addTask, deleteTask, fetchTaskOwners, reorderTasks, updateTask } from "@/app/actions";
+import { AGENT, ME, normaliseOwner, ownerLabel, suggestOwner } from "@/lib/owners";
 import type { BoardEmail, TaskDTO, ThreadSnapshot } from "@/lib/types";
 import { DueChips, DuePicker, type Due } from "./DuePicker";
 import { InlineEdit, Section } from "./ui";
@@ -15,9 +16,10 @@ type Props = { email: BoardEmail; snapshot: ThreadSnapshot; onChange: (e: BoardE
 
 function useTaskEdits({ email, onChange }: Props) {
   const setTasks = (tasks: TaskDTO[]) => onChange({ ...email, tasks });
-  const patch = async (id: string, p: Partial<Pick<TaskDTO, "done" | "title" | "dueDate" | "dueTime">>) => {
-    setTasks(email.tasks.map((x) => (x.id === id ? { ...x, ...p } : x)));
-    await updateTask(id, p);
+  const patch = async (id: string, p: Partial<Pick<TaskDTO, "done" | "title" | "dueDate" | "dueTime" | "owner">>) => {
+    const clean = p.owner !== undefined ? { ...p, owner: normaliseOwner(p.owner) } : p;
+    setTasks(email.tasks.map((x) => (x.id === id ? { ...x, ...clean } : x)));
+    await updateTask(id, clean);
   };
   const remove = async (id: string) => {
     setTasks(email.tasks.filter((x) => x.id !== id));
@@ -26,8 +28,22 @@ function useTaskEdits({ email, onChange }: Props) {
   return { setTasks, patch, remove };
 }
 
-// Every task on the card, in order. Drag to reorder; the top open one is the next
-// action, and ticking it off brings up the one below.
+// Names given to tasks before, for choosing an owner: asked for once per page.
+let ownersAsked: Promise<string[]> | null = null;
+function useKnownOwners() {
+  const [names, setNames] = useState<string[]>([]);
+  useEffect(() => {
+    ownersAsked ??= fetchTaskOwners().catch(() => []);
+    let live = true;
+    void ownersAsked.then((n) => live && setNames(n));
+    return () => {
+      live = false;
+    };
+  }, []);
+  return names;
+}
+
+// Every task on the card, in order. Drag to reorder; each can have an owner.
 export function TaskList(p: Props) {
   const { email, snapshot } = p;
   const { setTasks, patch, remove } = useTaskEdits(p);
@@ -43,6 +59,8 @@ export function TaskList(p: Props) {
   }, [cheer]);
   const [title, setTitle] = useState("");
   const [due, setDue] = useState<Due>(NO_DUE);
+  const known = useKnownOwners();
+  const listId = `owners-${email.threadId}`;
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
@@ -76,13 +94,13 @@ export function TaskList(p: Props) {
               <SortableTask
                 key={t.id}
                 task={t}
-                isNext={i === 0}
+                ownersList={listId}
                 onPatch={(x) => {
-                  if (i === 0 && x.done) setCheer(Date.now());
+                  if (x.done) setCheer(Date.now());
                   void patch(t.id, x);
                 }}
                 onRemove={() => remove(t.id)}
-                onMakeNext={i > 0 ? () => reorder([t.id, ...open.map((o) => o.id).filter((id) => id !== t.id)]) : undefined}
+                onToTop={i > 0 ? () => reorder([t.id, ...open.map((o) => o.id).filter((id) => id !== t.id)]) : undefined}
               />
             ))}
           </ul>
@@ -104,13 +122,18 @@ export function TaskList(p: Props) {
         <input
           value={title}
           onChange={(e) => setTitle(e.target.value)}
-          placeholder={open.length ? "Add a task…" : email.tasks.length ? "All done. What’s next?" : "What’s the next action?"}
+          placeholder={open.length ? "Add a task…" : email.tasks.length ? "All done. Add another?" : "Add a task…"}
           className="field min-w-0 flex-1 rounded-xl px-2.5 py-1.5 text-sm"
         />
         <DuePicker value={due} onChange={setDue} variant="field" />
         <button className="btn-press rounded-xl btn-add px-3 text-sm font-bold">Add</button>
       </form>
       {title.trim() && <DueChips value={due} onChange={setDue} />}
+      <datalist id={listId}>
+        {[...new Set([ME, AGENT, ...known])].map((n) => (
+          <option key={n} value={ownerLabel(n)} />
+        ))}
+      </datalist>
 
       {done.length > 0 && (
         <div className="mt-2">
@@ -142,23 +165,23 @@ export function TaskList(p: Props) {
 
 function SortableTask({
   task: t,
-  isNext,
+  ownersList,
   onPatch,
   onRemove,
-  onMakeNext,
+  onToTop,
 }: {
   task: TaskDTO;
-  isNext: boolean;
-  onPatch: (p: Partial<Pick<TaskDTO, "done" | "title" | "dueDate" | "dueTime">>) => void;
+  ownersList: string; // the id of the list of names to offer
+  onPatch: (p: Partial<Pick<TaskDTO, "done" | "title" | "dueDate" | "dueTime" | "owner">>) => void;
   onRemove: () => void;
-  onMakeNext?: () => void;
+  onToTop?: () => void;
 }) {
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id: t.id });
   return (
     <li
       ref={setNodeRef}
       style={{ transform: CSS.Translate.toString(transform), transition }}
-      className={`list-row group animate-rise flex items-center gap-2 px-1.5 ${isNext ? "border-l-4 border-l-moss py-2" : "py-1"} ${isDragging ? "relative z-10 shadow-lg" : ""}`}
+      className={`list-row group animate-rise flex items-center gap-2 px-1.5 py-1.5 ${isDragging ? "relative z-10 shadow-lg" : ""}`}
     >
       <button
         ref={setActivatorNodeRef}
@@ -174,20 +197,21 @@ function SortableTask({
         type="checkbox"
         checked={false}
         onChange={() => onPatch({ done: true })}
-        className={`${isNext ? "h-5 w-5" : "h-4 w-4"} shrink-0 accent-moss transition active:scale-125`}
+        className="h-4 w-4 shrink-0 accent-moss transition active:scale-125"
         aria-label={`Done: ${t.title}`}
       />
-      <div className={`flex min-w-0 flex-1 items-center gap-1.5 text-walnut ${isNext ? "text-base font-semibold" : "text-sm"}`}>
-        {isNext && <span className="shrink-0 rounded-full bg-accent-soft px-1.5 text-[0.625rem] font-bold tracking-wide text-accent-ink uppercase">Next</span>}
+      <div className="flex min-w-0 flex-1 items-center gap-1.5 text-sm text-walnut">
         <InlineEdit value={t.title} onSave={(title) => onPatch({ title })} />
       </div>
-      {onMakeNext && (
+      <Owner task={t} list={ownersList} onSet={(owner) => onPatch({ owner })} />
+      {onToTop && (
         <button
-          onClick={onMakeNext}
-          className="btn shrink-0 opacity-0 group-hover:opacity-100 focus:opacity-100 max-md:opacity-100"
-          title="Move to the top: make this the next action"
+          onClick={onToTop}
+          className="btn btn-icon shrink-0 opacity-0 group-hover:opacity-100 focus:opacity-100 max-md:opacity-100"
+          title="Move to the top of the list"
+          aria-label={`Move to the top: ${t.title}`}
         >
-          ↑ Next
+          ↑
         </button>
       )}
       <DuePicker
@@ -209,6 +233,70 @@ function RemoveButton({ onClick }: { onClick: () => void }) {
       aria-label="Delete task"
     >
       <span className="glyph">✕</span>
+    </button>
+  );
+}
+
+// Who does the task: a chip to change it. With none set, a name at the start of
+// the title ("Sini to send…") is offered as a suggestion, taken only when clicked.
+function Owner({ task, list, onSet }: { task: TaskDTO; list: string; onSet: (owner: string) => void }) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState("");
+  const suggested = !task.owner ? suggestOwner(task.title) : null;
+  if (editing)
+    return (
+      <input
+        autoFocus
+        list={list}
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={() => {
+          setEditing(false);
+          if (normaliseOwner(draft) !== task.owner) onSet(draft);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") e.currentTarget.blur();
+          if (e.key === "Escape") setEditing(false);
+        }}
+        placeholder="Who? (Me, a name, Agent)"
+        className="field w-32 shrink-0 rounded-full px-2 py-0.5 text-xs"
+        aria-label={`Owner of ${task.title}`}
+      />
+    );
+  if (task.owner)
+    return (
+      <button
+        onClick={() => {
+          setDraft(ownerLabel(task.owner));
+          setEditing(true);
+        }}
+        className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold ${task.owner === ME ? "bg-accent-soft text-accent-ink" : "bg-info-bg text-info-ink"}`}
+        title="Who does it: click to change (empty to clear)"
+      >
+        👤 {ownerLabel(task.owner)}
+      </button>
+    );
+  if (suggested)
+    return (
+      <button
+        onClick={() => onSet(suggested)}
+        className="shrink-0 rounded-full border border-dashed border-line-strong px-2 py-0.5 text-xs text-muted hover:border-solid hover:text-ink"
+        title={`Suggested from the title: make ${suggested} the owner`}
+      >
+        👤 {suggested}?
+      </button>
+    );
+  return (
+    <button
+      onClick={() => {
+        setDraft("");
+        setEditing(true);
+      }}
+      className="btn btn-icon shrink-0 opacity-0 group-hover:opacity-100 focus:opacity-100 max-md:opacity-100"
+      title="Who does it?"
+      aria-label={`Set an owner for ${task.title}`}
+    >
+      👤
     </button>
   );
 }

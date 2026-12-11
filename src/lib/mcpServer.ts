@@ -25,6 +25,7 @@ import { requireUser, runAs } from "./session";
 import type { BoardEmail, LaneDTO, ThreadSnapshot } from "./types";
 import { isLocalThread } from "./format";
 import type { BriefFile, ListChange } from "./briefOps";
+import { ownerMatches } from "./owners";
 
 // The board over MCP: the same lists, cards, labels, tasks and notes as the
 // page, read and changed through the app's own functions (acting as the user
@@ -105,9 +106,11 @@ const summary = (b: Board, e: BoardEmail) => {
     // Enough of the brief to sort the board without opening every card.
     where_its_at: e.summary || undefined,
     waiting_on: e.brief.waitingOn ? { who: e.brief.waitingOn, since: e.brief.waitingSince?.slice(0, 10) } : undefined,
-    nextTask: next ? { id: next.id, title: next.title, due: next.dueDate } : undefined,
+    nextTask: next ? { id: next.id, title: next.title, due: next.dueDate, owner: next.owner || undefined } : undefined,
   };
 };
+
+const OWNER_HELP = 'who does it: "me" (the user), a person or organisation by name, or "agent"';
 
 // The whole brief, as get_card and update_brief give it.
 const briefOut = (b: { whereItsAt: string; waitingOn: string; waitingSince: string | null; decisions: string[]; watch: string[]; files: { label: string; location: string }[]; updatedAt: string | null; updatedBy: string }) => ({
@@ -178,18 +181,24 @@ export function mcpServer(ctx: Ctx) {
     "get_board",
     {
       title: "Get the board",
-      description: "Every list in order, with its sections and cards (id, title, labels, next task). Optionally only cards with a label (or one under it).",
-      inputSchema: { label: z.string().optional().describe('A label name such as "pal/client/JR", to show only its cards') },
+      description:
+        "Every list in order, with its sections and cards (id, number, title, labels, where it's at, who it's waiting on, first open task). Optionally only cards with a label (or one under it), or with an open task owned by someone.",
+      inputSchema: {
+        label: z.string().optional().describe('A label name such as "pal/client/JR", to show only its cards'),
+        owner: z.string().optional().describe('"me" for the user\'s tasks, "others" for tasks someone else is doing, or a name'),
+      },
       annotations: { readOnlyHint: true },
     },
-    as(ctx, async ({ label }: { label?: string }) => {
+    as(ctx, async ({ label, owner }: { label?: string; owner?: string }) => {
       const b = await board();
-      let keep: (e: BoardEmail) => boolean = () => true;
+      let byLabel: (e: BoardEmail) => boolean = () => true;
       if (label) {
         const l = findLabel(b, label);
         if (typeof l === "string") return fail(l);
-        keep = (e) => labelNames(b, cardLabelIds(e)).some((n) => n === l.name || n.startsWith(`${l.name}/`));
+        byLabel = (e) => labelNames(b, cardLabelIds(e)).some((n) => n === l.name || n.startsWith(`${l.name}/`));
       }
+      const byOwner = (e: BoardEmail) => !owner || e.tasks.some((t) => !t.done && ownerMatches(owner, t.owner, b.user.name));
+      const keep = (e: BoardEmail) => byLabel(e) && byOwner(e);
       const cards = (l: LaneDTO) => l.threadIds.map((t) => b.emails[t]).filter((e): e is BoardEmail => !!e && keep(e)).map((e) => summary(b, e));
       return ok(
         b.lanes
@@ -248,7 +257,7 @@ export function mcpServer(ctx: Ctx) {
         // What's going on: read this first.
         brief: briefOut({ ...e.brief, whereItsAt: e.summary }),
         description: e.local ? e.snippet : undefined,
-        tasks: e.tasks.map((t) => ({ id: t.id, title: t.title, done: t.done, due: t.dueDate, notes: t.notes || undefined })),
+        tasks: e.tasks.map((t) => ({ id: t.id, title: t.title, done: t.done, due: t.dueDate, owner: t.owner || undefined, notes: t.notes || undefined })),
         notes: e.notes.map((n) => ({ at: n.createdAt, text: n.body })),
         threads: e.threads
           .filter((t) => !isLocalThread(t.threadId))
@@ -407,14 +416,19 @@ export function mcpServer(ctx: Ctx) {
     "add_task",
     {
       title: "Add a task",
-      description: "Add a task (next action) to a card, optionally due on a date.",
-      inputSchema: { card_id: z.string(), title: z.string().min(1), due_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe("YYYY-MM-DD") },
+      description: "Add a task to the end of a card's ordered task list, optionally due on a date and with an owner.",
+      inputSchema: {
+        card_id: z.string(),
+        title: z.string().min(1),
+        due_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe("YYYY-MM-DD"),
+        owner: z.string().optional().describe(OWNER_HELP),
+      },
     },
-    as(ctx, async ({ card_id, title, due_date }: { card_id: string; title: string; due_date?: string }) => {
+    as(ctx, async ({ card_id, title, due_date, owner }: { card_id: string; title: string; due_date?: string; owner?: string }) => {
       const userId = (await requireUser()).id;
       const e = await cardFor(userId, card_id);
       if (typeof e === "string") return fail(e);
-      const task = await addTask(snapshot(e), title.trim(), due_date ?? null);
+      const task = await addTask(snapshot(e), title.trim(), due_date ?? null, false, false, owner ?? "");
       return ok({ card: card_id, task });
     }),
   );
@@ -423,20 +437,26 @@ export function mcpServer(ctx: Ctx) {
     "update_task",
     {
       title: "Update a task",
-      description: "Tick a task done (or not), rename it, or change its due date (null clears it).",
+      description: "Tick a task done (or not), rename it, change its due date (null clears it) or its owner (\"\" clears it).",
       inputSchema: {
         task_id: z.string(),
         done: z.boolean().optional(),
         title: z.string().min(1).optional(),
         due_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+        owner: z.string().optional().describe(OWNER_HELP),
       },
     },
-    as(ctx, async ({ task_id, done, title, due_date }: { task_id: string; done?: boolean; title?: string; due_date?: string | null }) => {
+    as(ctx, async ({ task_id, done, title, due_date, owner }: { task_id: string; done?: boolean; title?: string; due_date?: string | null; owner?: string }) => {
       const user = await requireUser();
       const task = await db.task.findFirst({ where: { id: task_id, userId: user.id }, select: { id: true, title: true, email: { select: { threadId: true } } } });
       if (!task) return fail(`No task ${task_id}.`);
-      await updateTask(task_id, { ...(done !== undefined ? { done } : {}), ...(title ? { title } : {}), ...(due_date !== undefined ? { dueDate: due_date } : {}) });
-      if (task.email && (title || due_date !== undefined)) await note(user.id, task.email.threadId, `task changed: ${title ?? task.title}`);
+      await updateTask(task_id, {
+        ...(done !== undefined ? { done } : {}),
+        ...(title ? { title } : {}),
+        ...(due_date !== undefined ? { dueDate: due_date } : {}),
+        ...(owner !== undefined ? { owner } : {}),
+      });
+      if (task.email && (title || due_date !== undefined || owner !== undefined)) await note(user.id, task.email.threadId, `task changed: ${title ?? task.title}`);
       return ok({ task: task_id, updated: true });
     }),
   );

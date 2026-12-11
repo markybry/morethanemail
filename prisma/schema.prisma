@@ -299,6 +299,7 @@ model Task {
   done      Boolean   @default(false)
   dueDate   DateTime?
   dueTime   Boolean   @default(false) // dueDate carries a time of day, not just a day
+  owner     String    @default("") // who does it: "me", a person, an outside party, or "agent"; "" not set
   position  Int       @default(0)
   createdAt DateTime  @default(now())
 

@@ -38,6 +38,7 @@ import { isEmptyCustom, withDescendants } from "@/lib/lanes";
 import { isLocalThread, LOCAL_PREFIX, senderName } from "@/lib/format";
 import { senderAddress } from "@/lib/cards";
 import { saveBrief, type BriefPatch, type SavedBrief } from "@/lib/brief";
+import { normaliseOwner } from "@/lib/owners";
 import { createHash, randomUUID } from "crypto";
 import { boardEmailsFor, customisedBoards, emailInclude, ensureMainWorkflow, ensureTemplates, type CustomisedBoard, eventDTO, laneDTO, numberCards, cardIdByNumber, parseLaneCustom, snapshotData, toBoardEmail, upsertEmail } from "@/lib/board";
 import { calendarErrorMessage, createEvent, getEvent, listEvents, listEventsBetween } from "@/lib/calendar";
@@ -1672,13 +1673,14 @@ export async function deleteLink(linkId: string) {
 
 // ---------- tasks ----------
 
-const taskDTO = (t: { id: string; title: string; notes: string; done: boolean; dueDate: Date | null; dueTime: boolean }): TaskDTO => ({
+const taskDTO = (t: { id: string; title: string; notes: string; done: boolean; dueDate: Date | null; dueTime: boolean; owner: string }): TaskDTO => ({
   id: t.id,
   title: t.title,
   notes: t.notes,
   done: t.done,
   dueDate: t.dueDate?.toISOString() ?? null,
   dueTime: t.dueTime,
+  owner: t.owner,
 });
 
 const revalidateTaskPages = () => {
@@ -1686,14 +1688,14 @@ const revalidateTaskPages = () => {
   revalidatePath("/dashboard");
 };
 
-// Adds to the end of the card's task list, or to the top (making it the next action).
-export async function addTask(thread: ThreadSnapshot, title: string, dueDate: string | null, dueTime = false, atTop = false): Promise<TaskDTO> {
+// Adds to the end of the card's task list, or to the top. owner: who does it.
+export async function addTask(thread: ThreadSnapshot, title: string, dueDate: string | null, dueTime = false, atTop = false, owner = ""): Promise<TaskDTO> {
   const user = await requireUser();
   const email = await upsertEmail(user.id, thread);
   const ends = await db.task.aggregate({ where: { emailId: email.id }, _min: { position: true }, _max: { position: true } });
   const position = atTop ? (ends._min.position ?? 0) - 1 : (ends._max.position ?? -1) + 1;
   const task = await db.task.create({
-    data: { userId: user.id, emailId: email.id, title: title.trim(), dueDate: dueDate ? new Date(dueDate) : null, dueTime: !!dueDate && dueTime, position },
+    data: { userId: user.id, emailId: email.id, title: title.trim(), dueDate: dueDate ? new Date(dueDate) : null, dueTime: !!dueDate && dueTime, position, owner: normaliseOwner(owner) },
   });
   await db.activity.create({ data: { userId: user.id, emailId: email.id, kind: "task", detail: task.title } });
   revalidateTaskPages();
@@ -1714,7 +1716,7 @@ export async function fetchOffBoardTaskCards(): Promise<BoardEmail[]> {
 
 export async function updateTask(
   taskId: string,
-  patch: { done?: boolean; title?: string; notes?: string; dueDate?: string | null; dueTime?: boolean },
+  patch: { done?: boolean; title?: string; notes?: string; dueDate?: string | null; dueTime?: boolean; owner?: string },
 ) {
   const user = await requireUser();
   await db.task.updateMany({
@@ -1723,6 +1725,7 @@ export async function updateTask(
       ...(patch.done !== undefined ? { done: patch.done } : {}),
       ...(patch.title !== undefined ? { title: patch.title.trim().slice(0, 300) || "Untitled task" } : {}),
       ...(patch.notes !== undefined ? { notes: patch.notes.slice(0, 5000) } : {}),
+      ...(patch.owner !== undefined ? { owner: normaliseOwner(patch.owner) } : {}),
       ...(patch.dueDate !== undefined
         ? { dueDate: patch.dueDate ? new Date(patch.dueDate) : null, dueTime: !!patch.dueDate && !!patch.dueTime }
         : {}),
@@ -1735,7 +1738,14 @@ export async function updateTask(
   revalidateTaskPages();
 }
 
-// A card's tasks in their new order. The first open one is the card's next action.
+// Names tasks have been given before, most used first: offered when choosing an owner.
+export async function fetchTaskOwners(): Promise<string[]> {
+  const user = await requireUser();
+  const rows = await db.task.groupBy({ by: ["owner"], where: { userId: user.id, owner: { not: "" } }, _count: { owner: true } });
+  return rows.sort((a, b) => b._count.owner - a._count.owner).map((r) => r.owner).slice(0, 100);
+}
+
+// A card's tasks in their new order.
 export async function reorderTasks(taskIds: string[]) {
   const user = await requireUser();
   await db.$transaction(

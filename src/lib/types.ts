@@ -1,6 +1,6 @@
 // Plain, serializable shapes passed from server to client components.
 
-export type TaskDTO = { id: string; title: string; notes: string; done: boolean; dueDate: string | null; dueTime: boolean };
+export type TaskDTO = { id: string; title: string; notes: string; done: boolean; dueDate: string | null; dueTime: boolean; owner: string }; // owner: "me", a name, "agent", or ""
 export type NoteDTO = { id: string; body: string; createdAt: string };
 export type LinkDTO = { id: string; url: string; title: string };
 // A Google Calendar event, as listed for picking.
