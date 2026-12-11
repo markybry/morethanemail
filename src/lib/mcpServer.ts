@@ -39,7 +39,7 @@ import { ownerMatches } from "./owners";
 import { relate, relatedTo, unrelate } from "./relations";
 import { parseChat } from "./chatPaste";
 import { stripQuoted } from "./quoted";
-import { getAttachmentBytes, getThread, mailErrorMessage } from "./mail";
+import { getAttachmentBytes, getThread, mailErrorMessage, threadAttachments } from "./mail";
 import { attachmentText } from "./attachmentText";
 
 // The board over MCP: the same lists, cards, labels, tasks and notes as the
@@ -272,7 +272,7 @@ export function mcpServer(ctx: Ctx) {
     {
       title: "Get a card",
       description:
-        "One card in full, brief first (where it's at, who it's waiting on, decisions, things to watch, files), then its tasks in order, related cards, notes, emails (newest first), chat, proposals waiting for the user, what agents last did on it, and history.",
+        "One card in full, brief first (where it's at, who it's waiting on, decisions, things to watch, files), then its tasks in order, related cards, notes, emails (newest first, with their attachments' names), chat, proposals waiting for the user, what agents last did on it, and history.",
       inputSchema: { card_id: z.string() },
       annotations: { readOnlyHint: true },
     },
@@ -296,9 +296,23 @@ export function mcpServer(ctx: Ctx) {
         tasks: e.tasks.map((t) => ({ id: t.id, title: t.title, done: t.done, due: t.dueDate, owner: t.owner || undefined, notes: t.notes || undefined })),
         related: await relatedOut(b.user.id, e.threadId),
         notes: e.notes.map((n) => ({ id: n.id, at: n.createdAt, text: n.body, ...(n.superseded ? { superseded: true } : {}) })),
-        threads: e.threads
-          .filter((t) => !isLocalThread(t.threadId))
-          .map((t) => ({ threadId: t.threadId, subject: t.subject, from: t.from, date: t.date, snippet: t.snippet, labels: labelNames(b, t.labelIds) })),
+        threads: await Promise.all(
+          e.threads
+            .filter((t) => !isLocalThread(t.threadId))
+            .map(async (t) => {
+              // Its files, so an agent knows they're there (get_attachment reads them).
+              const files = await threadAttachments(b.user, t.threadId).catch(() => null);
+              return {
+                threadId: t.threadId,
+                subject: t.subject,
+                from: t.from,
+                date: t.date,
+                snippet: t.snippet,
+                labels: labelNames(b, t.labelIds),
+                ...(files?.length ? { attachments: files.map((f) => `${f.name} (${f.size >= 1_048_576 ? `${(f.size / 1_048_576).toFixed(1)} MB` : `${Math.max(1, Math.round(f.size / 1024))} KB`})`) } : {}),
+              };
+            }),
+        ),
         chat: e.messages.length ? e.messages.map((m) => ({ from: m.sender, at: m.sentAt, text: m.text })) : undefined,
         proposals: await pendingFor(b.user.id, e.threadId),
         agent_activity: await agentActivity(b.user.id, e.threadId),

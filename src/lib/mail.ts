@@ -536,6 +536,28 @@ export async function deleteLabelTree(user: User, labelId: string): Promise<{ id
   return { ids };
 }
 
+// The files attached to a thread's messages: names, types and sizes only.
+// Gmail is asked for just those fields, so a long thread stays cheap.
+export async function threadAttachments(user: User, threadId: string): Promise<{ name: string; type: string; size: number }[]> {
+  if (user.isDemo) return [];
+  const part = "filename,mimeType,body/size,body/attachmentId";
+  const res = await gmailFor(user).users.threads.get({
+    userId: "me",
+    id: threadId,
+    format: "full",
+    fields: `messages/payload(${part},parts(${part},parts(${part},parts(${part},parts(${part})))))`,
+  });
+  type Part = { filename?: string | null; mimeType?: string | null; body?: { size?: number | null; attachmentId?: string | null } | null; parts?: Part[] | null };
+  const out: { name: string; type: string; size: number }[] = [];
+  const walk = (p: Part | null | undefined) => {
+    if (!p) return;
+    if (p.filename && p.body?.attachmentId) out.push({ name: p.filename, type: p.mimeType ?? "", size: p.body.size ?? 0 });
+    p.parts?.forEach(walk);
+  };
+  for (const m of res.data.messages ?? []) walk(m.payload as Part);
+  return out;
+}
+
 // An attachment's bytes, from Gmail.
 export async function getAttachmentBytes(user: User, messageId: string, attachmentId: string): Promise<Buffer> {
   if (user.isDemo) throw new Error("No attachments in demo mode.");
