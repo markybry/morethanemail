@@ -14,10 +14,12 @@ describe("MCP: related cards and adding emails", () => {
 
     await call("relate_cards", { card_a: "#1", card_b: "2", note: "needs permission first" });
     const ofA = await call<{ related: Related[] }>("get_card", { card_id: a });
-    expect(ofA.related).toEqual([{ id: b, number: "#2", title: "Planning permission", list: null, where_its_at: "Drawings submitted.", note: "needs permission first" }]);
+    expect(ofA.related).toEqual([
+      { id: b, number: "#2", title: "Planning permission", state: "not on the board", list: null, where_its_at: "Drawings submitted.", note: "needs permission first" },
+    ]);
     const ofB = await call<{ related: Related[]; title: string }>("get_card", { card_id: b });
     expect(ofB.title).toBe("Planning permission"); // still its own card
-    expect(ofB.related?.[0]).toMatchObject({ id: a, list: first.name });
+    expect(ofB.related?.[0]).toMatchObject({ id: a, list: first.name, state: "on the board" });
 
     // Relating again doesn't double up; unrelating removes it from both.
     await call("relate_cards", { card_a: b, card_b: a });

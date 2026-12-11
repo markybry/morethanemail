@@ -5,7 +5,7 @@ import { cardIdByNumber } from "./board";
 // Related cards: two cards that bear on each other but stay apart. Each pair is
 // kept once (the smaller row id first); either card lists the other.
 
-export type Related = { id: string; number: number | null; title: string; list: string | null; whereItsAt: string; note: string };
+export type Related = { id: string; number: number | null; title: string; state: string; list: string | null; whereItsAt: string; note: string };
 
 // The card a thread id, "#42" or "42" stands for: its row (an email on a card
 // stands for that card). Null when there's no such card.
@@ -46,7 +46,9 @@ export async function unrelate(userId: string, a: string, b: string): Promise<{ 
 export async function relatedTo(userId: string, ref: string): Promise<Related[]> {
   const me = await cardRow(userId, ref);
   if (!me) return [];
-  const card = { select: { threadId: true, number: true, title: true, subject: true, summary: true, placements: { select: { lane: { select: { name: true } } } } } } as const;
+  const card = {
+    select: { threadId: true, number: true, title: true, subject: true, summary: true, hiddenAt: true, placements: { select: { archivedAt: true, lane: { select: { name: true, finished: true } } } } },
+  } as const;
   const rows = await db.cardRelation.findMany({
     where: { userId, OR: [{ aId: me.id }, { bId: me.id }] },
     orderBy: { createdAt: "asc" },
@@ -54,11 +56,23 @@ export async function relatedTo(userId: string, ref: string): Promise<Related[]>
   });
   return rows.map((r) => {
     const other = r.aId === me.id ? r.b : r.a;
+    const p = other.placements[0];
+    // As get_card says it: on the board, done, archived, or off it.
+    const state = p
+      ? p.archivedAt
+        ? "archived (done, off the board)"
+        : p.lane.finished
+          ? "done (still on the board)"
+          : "on the board"
+      : other.hiddenAt
+        ? "off the board (filed under its labels)"
+        : "not on the board";
     return {
       id: other.threadId,
       number: other.number,
       title: other.title || other.subject,
-      list: other.placements[0]?.lane.name ?? null,
+      state,
+      list: p && !p.archivedAt ? p.lane.name : null,
       whereItsAt: other.summary,
       note: r.note,
     };

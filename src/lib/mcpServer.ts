@@ -113,7 +113,7 @@ const oldListName = (b: Board, name: string) =>
 async function relatedOut(userId: string, cardId: string) {
   const rows = await relatedTo(userId, cardId);
   return rows.length
-    ? rows.map((r) => ({ id: r.id, number: r.number !== null ? `#${r.number}` : undefined, title: r.title, list: r.list, where_its_at: r.whereItsAt || undefined, note: r.note || undefined }))
+    ? rows.map((r) => ({ id: r.id, number: r.number !== null ? `#${r.number}` : undefined, title: r.title, state: r.state, list: r.list, where_its_at: r.whereItsAt || undefined, note: r.note || undefined }))
     : undefined;
 }
 
@@ -125,6 +125,25 @@ async function pendingFor(userId: string, cardId: string) {
     select: { id: true, summary: true, reason: true, agent: true, createdAt: true },
   });
   return rows.length ? rows.map((r) => ({ id: r.id, change: r.summary, reason: r.reason, by: r.agent, at: r.createdAt.toISOString() })) : undefined;
+}
+
+// What a proposal is about, for a newer one to replace it: moving, archiving
+// or linking the card, one label, one task. Adding tasks and brief edits can
+// stack, so they never replace each other (null).
+function sameAs(c: Change): string | null {
+  switch (c.action) {
+    case "move":
+    case "archive":
+    case "link":
+      return "place";
+    case "add_label":
+    case "remove_label":
+      return `label:${c.label.trim().toLowerCase()}`;
+    case "update_task":
+      return `task:${c.task_id}`;
+    default:
+      return null;
+  }
 }
 
 // Whether agents must propose this kind of change rather than make it (Settings).
@@ -188,7 +207,7 @@ export function mcpServer(ctx: Ctx) {
     { name: "more-than-email", version: "1.1.0" },
     {
       instructions:
-        "More Than Email: the user's Gmail as one board. Cards (an email thread, several linked, or a ticket with no email) sit in lists (statuses such as Not started, Active, Waiting, Paused, Done; a list can have sections). New mail not on the board yet waits in the Inbox, to be archived under labels or tracked on the board (triage). Labels are Gmail labels, nested with '/'. Use get_board or get_triage to find card ids (a card's number, such as #42 or 42, works as its id too), get_card for a card's brief, tasks, notes and emails, read_email for an email's full text. Each card has a brief (where it's at, who it's waiting on, decisions, things to watch, files): read it first, and keep it current with update_brief when things change. Cards with new_reply or is_new need the user's attention. If add_task has no owner field or update_brief is missing, your copy of the tool list is out of date: ask the user to refresh it before changing anything. Changes show on the card. Moving, linking, archiving and relabelling usually need the user's approval: use propose_change with a reason (a tool that needs approval says so).",
+        "More Than Email: the user's Gmail as one board. Cards (an email thread, several linked, or a ticket with no email) sit in lists (statuses such as Not started, Active, Waiting, Paused, Done; a list can have sections). New mail not on the board yet waits in the Inbox, to be archived under labels or tracked on the board (triage). Labels are Gmail labels, nested with '/'. Use get_board or get_triage to find card ids (a card's number, such as #42 or 42, works as its id too), get_card for a card's brief, tasks, notes and emails, read_email for an email's full text. Each card has a brief (where it's at, who it's waiting on, decisions, things to watch, files): read it first, and keep it current with update_brief when things change. Cards with new_reply or is_new need the user's attention. Keep the brief saying what's true now rather than piling up notes; mark a note superseded (update_note) when it no longer holds. If add_task has no owner field or update_brief is missing, your copy of the tool list is out of date: ask the user to refresh it before changing anything. Changes show on the card. Moving, linking, archiving and relabelling usually need the user's approval: use propose_change with a reason (a tool that needs approval says so).",
     },
   );
 
@@ -276,7 +295,7 @@ export function mcpServer(ctx: Ctx) {
         description: e.local ? e.snippet : undefined,
         tasks: e.tasks.map((t) => ({ id: t.id, title: t.title, done: t.done, due: t.dueDate, owner: t.owner || undefined, notes: t.notes || undefined })),
         related: await relatedOut(b.user.id, e.threadId),
-        notes: e.notes.map((n) => ({ id: n.id, at: n.createdAt, text: n.body })),
+        notes: e.notes.map((n) => ({ id: n.id, at: n.createdAt, text: n.body, ...(n.superseded ? { superseded: true } : {}) })),
         threads: e.threads
           .filter((t) => !isLocalThread(t.threadId))
           .map((t) => ({ threadId: t.threadId, subject: t.subject, from: t.from, date: t.date, snippet: t.snippet, labels: labelNames(b, t.labelIds) })),
@@ -478,8 +497,9 @@ export function mcpServer(ctx: Ctx) {
       if (await mustPropose(b.user.id, "tasks")) return needsApproval("tasks", `{ "action": "add_task", "title": ${JSON.stringify(title)} }`);
       const res = await applyChange(b, e, { action: "add_task", title, due_date, owner }, ctx.agent ?? "Agent");
       if ("error" in res) return fail(res.error);
-      const task = res.ok.task;
+      const task = res.ok.task as { owner?: string };
       await log(b.user.id, e.threadId, res.did);
+      if (!task.owner) return ok({ card: card_id, task, note: 'No owner was set: say who does it with update_task owner ("me", a name, or "agent").' });
       return ok({ card: card_id, task });
     }),
   );
@@ -529,15 +549,20 @@ export function mcpServer(ctx: Ctx) {
 
   server.registerTool(
     "update_note",
-    { title: "Change a note", description: "Replace a note's text (a note id from get_card).", inputSchema: { note_id: z.string(), text: z.string().min(1) } },
-    as(ctx, async ({ note_id, text }: { note_id: string; text: string }) => {
+    {
+      title: "Change a note",
+      description: "Replace a note's text, or mark it superseded (out of date: kept, but greyed out) when it no longer holds. A note id from get_card.",
+      inputSchema: { note_id: z.string(), text: z.string().min(1).optional(), superseded: z.boolean().optional() },
+    },
+    as(ctx, async ({ note_id, text, superseded }: { note_id: string; text?: string; superseded?: boolean }) => {
+      if (text === undefined && superseded === undefined) return fail("Give text, superseded, or both.");
       const user = await requireUser();
       const n = await db.note.findFirst({ where: { id: note_id, email: { userId: user.id } }, select: { email: { select: { threadId: true } } } });
       if (!n) return fail(`No note ${note_id}.`);
       if (await mustPropose(user.id, "notes")) return fail("Agents may not change notes here (the user turned it off in Settings).");
-      const res = await updateNote(note_id, text);
+      const res = await updateNote(note_id, text, superseded);
       if (res.error) return fail(res.error);
-      await log(user.id, n.email.threadId, `note changed: ${text.trim().slice(0, 80)}`);
+      await log(user.id, n.email.threadId, text !== undefined ? `note changed: ${text.trim().slice(0, 80)}` : `note marked ${superseded ? "out of date" : "current"}`);
       return ok({ note: note_id, updated: true });
     }),
   );
@@ -688,6 +713,13 @@ export function mcpServer(ctx: Ctx) {
       const batchId = ready.length > 1 ? randomUUID() : null;
       const out = [];
       for (const r of ready) {
+        // A newer proposal of the same thing on the same card replaces this agent's older one.
+        const same = sameAs(r.c);
+        if (same) {
+          const older = await db.changeProposal.findMany({ where: { userId: b.user.id, emailId: r.emailId, agent: ctx.agent ?? "Agent", status: "pending" }, select: { id: true, change: true } });
+          const stale = older.filter((o) => sameAs(o.change as Change) === same).map((o) => o.id);
+          if (stale.length) await db.changeProposal.updateMany({ where: { id: { in: stale } }, data: { status: "replaced", decidedAt: new Date() } });
+        }
         const p = await db.changeProposal.create({
           data: { userId: b.user.id, emailId: r.emailId, agent: ctx.agent ?? "Agent", change: r.c, summary: r.summary, reason: r.reason.trim().slice(0, 500), batchId },
         });
@@ -788,6 +820,25 @@ export function mcpServer(ctx: Ctx) {
       if (res.error) return fail(res.error);
       await log(user.id, e.threadId, `chat added: ${messages.length} message${messages.length === 1 ? "" : "s"} with ${chat_with}`);
       return ok({ card: e.threadId, messages: messages.length, new: res.added });
+    }),
+  );
+
+  server.registerTool(
+    "withdraw_proposal",
+    {
+      title: "Withdraw a proposal",
+      description: "Take back one of your own proposals that's still waiting (it went stale, or was wrong). A proposal id from propose_change or get_card.",
+      inputSchema: { proposal_id: z.string() },
+    },
+    as(ctx, async ({ proposal_id }: { proposal_id: string }) => {
+      const user = await requireUser();
+      const p = await db.changeProposal.findFirst({ where: { id: proposal_id, userId: user.id }, include: { email: { select: { threadId: true } } } });
+      if (!p) return fail(`No proposal ${proposal_id}.`);
+      if (p.status !== "pending") return fail(`That proposal is already ${p.status}.`);
+      if (p.agent !== (ctx.agent ?? "Agent")) return fail(`That's ${p.agent}'s proposal: only it can withdraw it.`);
+      await db.changeProposal.update({ where: { id: p.id }, data: { status: "withdrawn", decidedAt: new Date() } });
+      await log(user.id, p.email.threadId, `withdrew: ${p.summary}`);
+      return ok({ proposal: p.id, status: "withdrawn" });
     }),
   );
 

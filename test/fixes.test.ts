@@ -38,4 +38,19 @@ describe("MCP: smaller fixes", () => {
     expect(got.history).toContainEqual(expect.objectContaining({ kind: "moved", detail: "Departure lounge (old list)" }));
     await close();
   });
+
+  it("marks a note superseded, and says when a task has no owner", async () => {
+    const user = await testUser();
+    const { call, close } = await connect(user.id);
+    const { card } = await call<{ card: string }>("create_ticket", { title: "Superseded" });
+    await call("add_note", { card_id: card, text: "Visit on Monday" });
+    const [n] = (await call<{ notes: { id: string }[] }>("get_card", { card_id: card })).notes;
+    await call("update_note", { note_id: n.id, superseded: true });
+    expect((await call<{ notes: { text: string; superseded?: boolean }[] }>("get_card", { card_id: card })).notes[0]).toMatchObject({ text: "Visit on Monday", superseded: true });
+    await expect(call("update_note", { note_id: n.id })).rejects.toThrow(/Give text/);
+
+    expect(await call<{ note?: string }>("add_task", { card_id: card, title: "Ring them" })).toMatchObject({ note: expect.stringMatching(/No owner/) });
+    expect((await call<{ note?: string }>("add_task", { card_id: card, title: "Ring them", owner: "me" })).note).toBeUndefined();
+    await close();
+  });
 });

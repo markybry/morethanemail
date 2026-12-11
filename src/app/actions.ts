@@ -1689,12 +1689,16 @@ export async function deleteNote(noteId: string) {
   await db.note.deleteMany({ where: { id: noteId, email: { userId: user.id } } });
 }
 
-// A note's text, changed. An empty one is refused (delete it instead).
-export async function updateNote(noteId: string, body: string): Promise<{ error?: string }> {
+// A note's text changed, or the note marked out of date (superseded: kept, but
+// greyed out). An empty text is refused (delete it instead).
+export async function updateNote(noteId: string, body?: string, superseded?: boolean): Promise<{ error?: string }> {
   const user = await requireUser();
-  const text = body.trim().slice(0, 10_000);
-  if (!text) return { error: "A note can't be empty: delete it instead." };
-  const res = await db.note.updateMany({ where: { id: noteId, email: { userId: user.id } }, data: { body: text } });
+  const text = body?.trim().slice(0, 10_000);
+  if (body !== undefined && !text) return { error: "A note can't be empty: delete it instead." };
+  const res = await db.note.updateMany({
+    where: { id: noteId, email: { userId: user.id } },
+    data: { ...(text ? { body: text } : {}), ...(superseded !== undefined ? { superseded } : {}) },
+  });
   return res.count ? {} : { error: `No note ${noteId}.` };
 }
 

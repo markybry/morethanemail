@@ -115,4 +115,30 @@ describe("MCP: proposals and approval", () => {
     expect((await call<Card>("get_card", { card_id: other })).list).toBe(second.name);
     await close();
   });
+
+  it("lets an agent withdraw its own proposal, and a newer one replaces the older", async () => {
+    const { call, close, first, second, card, as } = await setup();
+    const a = await call<{ proposal: string }>("propose_change", { card_id: card, change: { action: "move", list: second.name }, reason: "Underway" });
+    const b = await call<{ proposal: string }>("propose_change", { card_id: card, change: { action: "move", list: first.name }, reason: "Actually not yet" });
+    expect((await as(fetchProposals)).map((p) => p.id)).toEqual([b.proposal]); // the first was replaced
+    // Different labels don't replace each other.
+    await call("propose_change", { card_id: card, change: { action: "add_label", label: "Clients" }, reason: "x" });
+    await call("propose_change", { card_id: card, change: { action: "add_label", label: "Finance" }, reason: "y" });
+    expect(await as(fetchProposals)).toHaveLength(3);
+
+    expect(await call("withdraw_proposal", { proposal_id: b.proposal })).toMatchObject({ status: "withdrawn" });
+    await expect(call("withdraw_proposal", { proposal_id: b.proposal })).rejects.toThrow(/already withdrawn/);
+    await expect(call("withdraw_proposal", { proposal_id: a.proposal })).rejects.toThrow(/already replaced/);
+    expect(await as(fetchProposals)).toHaveLength(2);
+    await close();
+  });
+
+  it("won't let one agent withdraw another's proposal", async () => {
+    const { call, close, second, card, user } = await setup("Claude");
+    const { proposal } = await call<{ proposal: string }>("propose_change", { card_id: card, change: { action: "move", list: second.name }, reason: "x" });
+    const other = await connect(user.id, "Other agent");
+    await expect(other.call("withdraw_proposal", { proposal_id: proposal })).rejects.toThrow(/Claude's proposal/);
+    await other.close();
+    await close();
+  });
 });

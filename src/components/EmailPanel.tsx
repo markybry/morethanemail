@@ -814,7 +814,11 @@ function Notes({ email, onChange }: { email: BoardEmail; onChange: (e: BoardEmai
       </form>
       <ul className="mt-2 space-y-2">
         {email.notes.map((n) => (
-          <li key={n.id} className="group animate-rise -rotate-[0.4deg] rounded-xl border border-note-line bg-note px-3 py-2 shadow-[0_2px_0_var(--color-note-edge),0_6px_12px_-6px_rgb(var(--shadow-tint)/0.3)] even:rotate-[0.4deg]">
+          <li
+            key={n.id}
+            className={`group animate-rise -rotate-[0.4deg] rounded-xl border border-note-line bg-note px-3 py-2 shadow-[0_2px_0_var(--color-note-edge),0_6px_12px_-6px_rgb(var(--shadow-tint)/0.3)] even:rotate-[0.4deg] ${n.superseded ? "opacity-50 grayscale" : ""}`}
+            title={n.superseded ? "Out of date: kept for the record" : undefined}
+          >
             <NoteBody
               body={n.body}
               onSave={async (body) => {
@@ -822,14 +826,27 @@ function Notes({ email, onChange }: { email: BoardEmail; onChange: (e: BoardEmai
                 await updateNote(n.id, body);
               }}
             />
-            <div className="mt-1 flex text-xs text-muted">
-              <span>{new Date(n.createdAt).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}</span>
+            <div className="mt-1 flex items-center gap-1.5 text-xs text-muted">
+              <span>
+                {n.superseded && <span className="mr-1 font-semibold">Out of date ·</span>}
+                {new Date(n.createdAt).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}
+              </span>
+              <button
+                onClick={async () => {
+                  onChange({ ...email, notes: email.notes.map((x) => (x.id === n.id ? { ...x, superseded: !n.superseded } : x)) });
+                  await updateNote(n.id, undefined, !n.superseded);
+                }}
+                className="btn ml-auto opacity-0 group-hover:opacity-100 max-md:opacity-100"
+                title={n.superseded ? "It's current again" : "Mark it out of date: kept, but greyed out"}
+              >
+                {n.superseded ? "Current" : "Out of date"}
+              </button>
               <button
                 onClick={async () => {
                   onChange({ ...email, notes: email.notes.filter((x) => x.id !== n.id) });
                   await deleteNote(n.id);
                 }}
-                className="btn btn-danger ml-auto opacity-0 group-hover:opacity-100"
+                className="btn btn-danger opacity-0 group-hover:opacity-100"
               >
                 Delete
               </button>

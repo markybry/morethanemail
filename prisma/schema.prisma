@@ -201,10 +201,11 @@ model Placement {
 }
 
 model Note {
-  id        String   @id @default(cuid())
-  emailId   String
-  email     Email    @relation(fields: [emailId], references: [id], onDelete: Cascade)
-  body      String
+  id         String   @id @default(cuid())
+  emailId    String
+  email      Email    @relation(fields: [emailId], references: [id], onDelete: Cascade)
+  body       String
+  superseded Boolean  @default(false) // out of date: kept, but shown greyed out (the brief says what's true now)
   createdAt DateTime @default(now())
 
   @@index([emailId])

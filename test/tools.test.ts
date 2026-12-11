@@ -31,6 +31,7 @@ describe("MCP: tool list", () => {
         "remove_label",
         "search",
         "unrelate_cards",
+        "withdraw_proposal",
         "update_brief",
         "update_card",
         "update_note",

@@ -73,6 +73,18 @@ export function ProposalsButton({
       </button>
       {open && (
         <div className="paper animate-pop absolute top-full right-0 z-40 mt-1.5 max-h-[70vh] w-96 max-w-[90vw] overflow-y-auto rounded-2xl border border-line p-2 shadow-2xl">
+          {proposals.length > 1 && (
+            // Everything at once, in one tap.
+            <div className="mb-2 flex items-center gap-1.5 border-b border-line px-1.5 pb-2">
+              <span className="mr-auto text-xs font-semibold text-muted">{proposals.length} changes</span>
+              <button onClick={() => onDecideAll(proposals, false)} className="btn btn-danger" title="Don't make any of them">
+                Reject all
+              </button>
+              <button onClick={() => onDecideAll(proposals, true)} className="btn btn-add" title="Make every one of them now">
+                ✓ Approve all {proposals.length}
+              </button>
+            </div>
+          )}
           <ul className="space-y-2">
             {groups.map((g) =>
               g.length === 1 ? (
