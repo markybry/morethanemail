@@ -164,7 +164,8 @@ export function mcpServer(ctx: Ctx) {
   const log = (userId: string, cardId: string, detail: string) => note(userId, cardId, detail, "mcp", ctx.agent ?? "Agent");
 
   const server = new McpServer(
-    { name: "more-than-email", version: "1.0.0" },
+    // Raise the version when the tools change: some clients fetch the list again then.
+    { name: "more-than-email", version: "1.1.0" },
     {
       instructions:
         "More Than Email: the user's Gmail as one board. Cards (an email thread, several linked, or a ticket with no email) sit in lists (statuses such as Not started, Active, Waiting, Paused, Done; a list can have sections). New mail not on the board yet waits in the Inbox, to be archived under labels or tracked on the board (triage). Labels are Gmail labels, nested with '/'. Use get_board or get_triage to find card ids (a card's number, such as #42 or 42, works as its id too), get_card for a card's brief, tasks, notes and emails, read_email for an email's full text. Each card has a brief (where it's at, who it's waiting on, decisions, things to watch, files): read it first, and keep it current with update_brief when things change. Changes show on the card. Moving, linking, archiving and relabelling usually need the user's approval: use propose_change with a reason (a tool that needs approval says so).",
