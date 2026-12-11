@@ -25,7 +25,7 @@ import { fetchChats, refreshEmails } from "@/lib/reads";
 import type { ChatDTO, BoardEmail, LaneCustom, LaneDTO, LaneTemplateDTO, ThreadSnapshot, WorkspaceDTO } from "@/lib/types";
 import { CardFace, CardBoardContext, type CardAge, type DropLine } from "./CardFace";
 import { EmailPanel, UNSORTED, type CardChoice } from "./EmailPanel";
-import { byCardDate, cardLabelIds, hasOwnLabel, latestThread, openInGmail, senderAddress } from "@/lib/cards";
+import { awaitingAction, byCardDate, cardLabelIds, hasOwnLabel, latestThread, openInGmail, senderAddress } from "@/lib/cards";
 import { senderKey } from "@/lib/senders";
 import { useMail } from "./MailContext";
 import { ConfirmButton, InlineEdit, KebabMenu } from "./ui";
@@ -139,7 +139,7 @@ export function LabelBoard({
   knownSenders: string[];
   forgottenSenders: string[];
 }) {
-  const { reloadLabels, labelNames, labels, noteLabelUsed, boardChanged, me, colorOf } = useMail();
+  const { reloadLabels, labelNames, labels, noteLabelUsed, boardChanged, reloadPins, me, colorOf } = useMail();
   // The newest message on a card is the user's own: they replied last.
   const fromMe = useCallback((e: BoardEmail | undefined) => !!e && !!me && senderAddress(latestThread(e).from) === me.toLowerCase(), [me]);
   const { theme: look } = useTheme();
@@ -353,9 +353,10 @@ export function LabelBoard({
     void refreshEmails(refreshIds).then((r) => {
       if (!r.error) remember(CARDS_CHECKED, true, true);
       mergeEmails(r.emails);
+      reloadPins(); // the sidebar's new-reply counts catch up
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per board
-  }, [refreshIds, mergeEmails]);
+  }, [refreshIds, mergeEmails, reloadPins]);
   // Then keep checking while the board is open: when the tab comes back into
   // view, and every couple of minutes while it's visible.
   useEffect(() => {
@@ -367,6 +368,7 @@ export function LabelBoard({
       void refreshEmails(ids).then((r) => {
         if (!r.error) remember(CARDS_CHECKED, true, true);
         mergeEmails(r.emails);
+        reloadPins();
       });
     };
     const timer = setInterval(check, REFRESH_MS);
@@ -377,7 +379,7 @@ export function LabelBoard({
       document.removeEventListener("visibilitychange", check);
       window.removeEventListener("focus", check);
     };
-  }, [mergeEmails]);
+  }, [mergeEmails, reloadPins]);
 
   // Open a card or email, fetching it first if the board hasn't loaded it.
   const openAny = (threadId: string) => {
@@ -613,11 +615,11 @@ export function LabelBoard({
             .filter((x) => columns.get(x.id) === l.id)
             .flatMap((x) => x.threadIds)
             .filter((t) => inLens(emails[t]))
-            // New from the Inbox, not opened yet: first, as they need attention (a stable sort keeps the rest in order).
-            .sort((a, b) => Number(!!emails[b]?.fresh) - Number(!!emails[a]?.fresh)),
+            // Awaiting action (new, replied to, task overdue): first. A stable sort keeps the rest in order.
+            .sort((a, b) => Number(awaitingAction(emails[b], fromMe(emails[b]))) - Number(awaitingAction(emails[a], fromMe(emails[a])))),
         }))
         .filter((l) => (l.hidden ? l.threadIds.length > 0 : true)),
-    [board, lanes, columns, emails, inLens],
+    [board, lanes, columns, emails, inLens, fromMe],
   );
   const inFirstColumn = useMemo(() => unsorted.filter((t) => inLens(emails[t])), [unsorted, emails, inLens]);
   // A label's first column: what's left to triage (not in a status, not filed).
@@ -1626,6 +1628,7 @@ export function LabelBoard({
       const threads = e.threads.map((t) => (t.threadId === threadId ? { ...t, newReply: false } : t));
       return { ...prev, [cardId]: { ...e, threads, newReply: threads.some((t) => t.newReply), unread: threadId === cardId ? false : e.unread } };
     });
+    reloadPins(); // the server marked it seen as it loaded: the sidebar's counts drop
   };
 
   // Where a status added on this label can sit: any it inherits.

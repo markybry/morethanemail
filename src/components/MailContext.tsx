@@ -22,6 +22,8 @@ type MailContextValue = {
   togglePin: (labelId: string) => void;
   setPins: (labelIds: string[]) => void; // a new order
   openCount: (labelId: string) => number; // open cards carrying the label or a sub-label
+  replyCount: (labelId: string) => number; // those with a new reply from someone else
+  replyTotal: number; // open cards with a new reply, any label
   reloadPins: () => void;
   // Something on the board changed (a card moved, filed, labelled): what's shown
   // elsewhere (the sidebar's counts, lists kept apart) catches up a moment later.
@@ -106,11 +108,13 @@ export function MailProvider({
   // Pinned labels, and the labels on each open card for their counts.
   const [pinned, setPinned] = useState<string[]>([]);
   const [openCards, setOpenCards] = useState<string[][]>([]);
+  const [replyCards, setReplyCards] = useState<string[][]>([]);
   const reloadPins = useCallback(() => {
     void fetchPins()
       .then((r) => {
         setPinned(r.pinned);
         setOpenCards(r.open);
+        setReplyCards(r.replies);
       })
       .catch(() => {});
   }, []);
@@ -138,15 +142,18 @@ export function MailProvider({
       return labelIds;
     });
   }, []);
-  const openCount = useCallback(
-    (labelId: string) => {
+  // Cards carrying the label or a sub-label, out of a list of their label sets.
+  const countIn = useCallback(
+    (cards: string[][], labelId: string) => {
       const name = labelNames.get(labelId);
       if (!name) return 0;
       const inside = (id: string) => id === labelId || !!labelNames.get(id)?.startsWith(`${name}/`);
-      return openCards.filter((ids) => ids.some(inside)).length;
+      return cards.filter((ids) => ids.some(inside)).length;
     },
-    [labelNames, openCards],
+    [labelNames],
   );
+  const openCount = useCallback((labelId: string) => countIn(openCards, labelId), [countIn, openCards]);
+  const replyCount = useCallback((labelId: string) => countIn(replyCards, labelId), [countIn, replyCards]);
   // Labels applied lately, offered first when labelling (this browser only).
   const [recent, setRecent] = useState<string[]>([]);
   useEffect(() => {
@@ -216,7 +223,7 @@ export function MailProvider({
   );
 
   return (
-    <MailContext.Provider value={{ me, myName, labels, labelsLoading, labelNames, colorOfPath, colorOf, reloadLabels, pinned, togglePin, setPins, openCount, reloadPins, boardChanged, changeTick, recentLabels, noteLabelUsed, inboxCount, setInboxCount }}>
+    <MailContext.Provider value={{ me, myName, labels, labelsLoading, labelNames, colorOfPath, colorOf, reloadLabels, pinned, togglePin, setPins, openCount, replyCount, replyTotal: replyCards.length, reloadPins, boardChanged, changeTick, recentLabels, noteLabelUsed, inboxCount, setInboxCount }}>
       {children}
     </MailContext.Provider>
   );

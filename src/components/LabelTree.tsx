@@ -55,11 +55,25 @@ const LABEL_DRAG = "application/x-mte-label";
 const ICON_SLOT = "flex w-5 shrink-0 items-center justify-center text-base leading-none";
 const DOT_SPACE = "mx-1.5 w-2.5 shrink-0";
 
+// Cards on the board under this label with a new reply waiting: seen from the
+// sidebar without opening the label.
+function RepliesBadge({ count }: { count: number }) {
+  if (count <= 0) return null;
+  return (
+    <span
+      className="rounded-full bg-terracotta px-1.5 text-[0.6875rem] font-extrabold whitespace-nowrap text-cream shadow-sm"
+      title={`${count} card${count === 1 ? "" : "s"} with a new reply`}
+    >
+      ↩ {count}
+    </span>
+  );
+}
+
 // The workflow first, then the user's labels one level at a time: a label with
 // sub-labels has a › that steps into them, and the heading steps back out.
 // A label is a lens: opening it shows the workflow filtered to that label.
 export function MailNav() {
-  const { labels, labelsLoading, reloadLabels, pinned, togglePin, openCount, reloadPins, colorOf, recentLabels, inboxCount } = useMail();
+  const { labels, labelsLoading, reloadLabels, pinned, togglePin, openCount, replyCount, replyTotal, reloadPins, colorOf, recentLabels, inboxCount } = useMail();
   // Labels applied lately (on this device), below the pinned ones.
   const recent = recentLabels.filter((id) => !pinned.includes(id)).slice(0, 5);
   const pathname = usePathname();
@@ -199,6 +213,7 @@ export function MailNav() {
                   {label.name.split("/").join(" › ")}
                 </span>
                 <span className="ml-auto flex items-center gap-1 pl-2">
+                  <RepliesBadge count={replyCount(id)} />
                   {count > 0 && (
                     <span className="rounded-full px-1.5 text-[0.6875rem] font-bold text-side-strong ring-1 ring-side-strong/30" title="Open cards">
                       {count}
@@ -269,8 +284,11 @@ export function MailNav() {
         </span>
         <span className={DOT_SPACE} />
         <span className="text-side-strong">All</span>
-        {/* Asking Gmail for the labels (they may have changed): a spinner while it does. */}
-        {labelsLoading && labels.length > 0 && <SideSpinner className="ml-auto" label="Checking labels" />}
+        <span className="ml-auto flex items-center gap-1 pl-2">
+          {/* Asking Gmail for the labels (they may have changed): a spinner while it does. */}
+          {labelsLoading && labels.length > 0 && <SideSpinner label="Checking labels" />}
+          <RepliesBadge count={replyTotal} />
+        </span>
       </NavRow>
       {labelsLoading && !labels.length && (
         <p role="status" className="flex items-center gap-2 px-5 py-2 text-sm text-side-muted">
@@ -354,7 +372,7 @@ function LabelRow({
   heading?: boolean;
   fullPath?: boolean;
 }) {
-  const { colorOfPath, labels, pinned, togglePin } = useMail();
+  const { colorOfPath, labels, pinned, togglePin, replyCount } = useMail();
   const { theme } = useTheme();
   const iconOf = useMemo(() => makeLabelIcon(labels, theme.icons.labels), [labels, theme]);
   const color = colorOfPath(node.path);
@@ -382,6 +400,7 @@ function LabelRow({
         {name}
       </span>
       <span className="ml-auto flex items-center gap-1 pl-2">
+        {node.label && <RepliesBadge count={replyCount(node.label.id)} />}
         {!!node.label?.unread && (
           <span className="rounded-full px-1.5 text-[0.6875rem] font-extrabold text-shadow" style={{ background: color }}>
             {node.label.unread}

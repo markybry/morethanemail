@@ -2318,16 +2318,24 @@ export async function suggestLabels(items: SuggestItem[]): Promise<Record<string
 // ---------- pinned labels ----------
 
 // Labels pinned to the top of the sidebar, and the labels on every open card
-// (in a status that isn't finished) so the sidebar can count them.
-export async function fetchPins(): Promise<{ pinned: string[]; open: string[][] }> {
+// (in a status that isn't finished) so the sidebar can count them. `replies`:
+// the labels of those with a new reply from someone else, so a label shows it
+// has replies waiting without being opened. As fresh as the board's last check.
+export async function fetchPins(): Promise<{ pinned: string[]; open: string[][]; replies: string[][] }> {
   const user = await requireUser();
+  const seen = { threadId: true, from: true, date: true, lastSeenAt: true, labelIds: true } as const;
   const cards = await db.placement.findMany({
     where: { workspace: { userId: user.id }, lane: { finished: false }, archivedAt: null },
-    select: { email: { select: { labelIds: true, threads: { select: { labelIds: true } } } } },
+    select: { email: { select: { ...seen, threads: { select: seen } } } },
   });
+  const me = user.email.toLowerCase();
+  const replied = (t: { threadId: string; from: string; date: Date; lastSeenAt: Date | null }) =>
+    !isLocalThread(t.threadId) && !!t.lastSeenAt && t.date.getTime() > t.lastSeenAt.getTime() + 1000 && senderAddress(t.from) !== me;
+  const labelsOf = (e: (typeof cards)[number]["email"]) => [...new Set([e.labelIds, ...e.threads.map((t) => t.labelIds)].flat())];
   return {
     pinned: user.pinnedLabels,
-    open: cards.map((c) => [...new Set([c.email.labelIds, ...c.email.threads.map((t) => t.labelIds)].flat())]),
+    open: cards.map((c) => labelsOf(c.email)),
+    replies: cards.filter((c) => replied(c.email) || c.email.threads.some(replied)).map((c) => labelsOf(c.email)),
   };
 }
 

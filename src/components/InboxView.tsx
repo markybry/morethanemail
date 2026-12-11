@@ -25,6 +25,25 @@ import { Visitor } from "./Celebrate";
 
 const DRAG = TRIAGE_DRAG;
 const TILES = 10;
+
+// What's in hand while dragging: a small chip with the sender and subject. The
+// browser's own picture of the big card fades out past its edges, taking the
+// subject with it, so you couldn't see what you were dropping.
+function dragChip(e: React.DragEvent, email: { from: string; subject: string }, more = 0) {
+  const chip = document.createElement("div");
+  chip.className = "card-tactile rounded-xl px-3 py-2 text-ink";
+  chip.style.cssText = "position:fixed;top:-1000px;left:0;width:260px;pointer-events:none;";
+  const who = document.createElement("div");
+  who.className = "truncate text-xs text-muted";
+  who.textContent = senderName(email.from) + (more > 0 ? ` · +${more} more` : "");
+  const what = document.createElement("div");
+  what.className = "truncate text-sm font-semibold text-walnut";
+  what.textContent = email.subject || "(no subject)";
+  chip.append(who, what);
+  document.body.append(chip);
+  e.dataTransfer.setDragImage(chip, 20, 20);
+  setTimeout(() => chip.remove(), 0);
+}
 // Label suggestions, kept in this tab: what has been filed since changes them, so not for long.
 const SUGGEST_CACHE = "inbox:suggest";
 const SUGGEST_FRESH_MS = 15 * 60_000;
@@ -539,6 +558,7 @@ export function InboxView({ ignoredSenders, allowedSenders }: { ignoredSenders: 
                 onDragStart={(e) => {
                   e.dataTransfer.setData(DRAG, current.threadId);
                   e.dataTransfer.effectAllowed = "move";
+                  dragChip(e, current, targets.length - 1);
                 }}
                 className="card-tactile cursor-grab rounded-2xl p-4 active:cursor-grabbing md:p-5"
                 title="Drag onto a label"
@@ -604,7 +624,7 @@ export function InboxView({ ignoredSenders, allowedSenders }: { ignoredSenders: 
             </SwipeCard>
             <div className="min-h-0 flex-1 px-3 pb-3 md:overflow-y-auto md:px-5 md:pb-5">
               <div className="paper rounded-2xl border border-line p-3 md:p-4">
-                <ThreadView key={current.threadId} threadId={current.threadId} highlight={{ from: current.from, date: current.date, text: current.snippet }} />
+                <ThreadView key={current.threadId} threadId={current.threadId} />
               </div>
               {next && (
                 <button onClick={() => choose(next.threadId)} className="mt-2 w-full truncate px-1 text-left text-xs text-muted hover:text-terracotta">
@@ -889,6 +909,7 @@ function QueueRow({
       onDragStart={(e) => {
         e.dataTransfer.setData(DRAG, email.threadId);
         e.dataTransfer.effectAllowed = "move";
+        dragChip(e, email);
       }}
       className={`group relative flex items-start gap-2 overflow-hidden rounded-xl py-2 pr-2 pl-3 transition ${
         current ? "bg-accent-soft shadow-sm ring-1 ring-terracotta/40" : "hover:bg-oat/70"

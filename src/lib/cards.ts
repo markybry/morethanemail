@@ -1,5 +1,5 @@
 import type { BoardEmail, CardThread, TaskDTO } from "./types";
-import { gmailLink, isLocalThread } from "./format";
+import { gmailLink, isLocalThread, isOverdue } from "./format";
 
 // Every label on any of the card's threads.
 export const cardLabelIds = (e: BoardEmail): string[] => [...new Set([e.labelIds, ...e.threads.map((t) => t.labelIds)].flat())];
@@ -39,3 +39,9 @@ export function openInGmail(e: BoardEmail): boolean {
 
 // A card's next action: the first open task in the card's own order.
 export const nextAction = (tasks: TaskDTO[]) => tasks.find((t) => !t.done);
+
+// Waiting on the user: new from the Inbox and not opened yet, someone else has
+// replied since they last looked, or an open task is past due. Such cards go
+// to the top of their list.
+export const awaitingAction = (e: BoardEmail | undefined, fromMe: boolean): boolean =>
+  !!e && (e.fresh || (e.newReply && !e.local && !fromMe) || e.tasks.some((t) => !t.done && !!t.dueDate && isOverdue(t.dueDate, t.dueTime)));
