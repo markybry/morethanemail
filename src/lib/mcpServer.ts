@@ -1,7 +1,7 @@
 import "server-only";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { addChatToCard, addNote, addThreadToCard, createTicket, deleteNote, fetchInboxTriage, fetchThread, searchEverything, updateCard, updateNote, updateTask, updateTicket } from "@/app/actions";
+import { addChatToCard, addNote, addThreadToCard, createTicket, deleteNote, fetchInboxTriage, searchEverything, updateCard, updateNote, updateTask, updateTicket } from "@/app/actions";
 import { cardIdByNumber } from "./board";
 import { saveBrief } from "./brief";
 import { db } from "./db";
@@ -37,6 +37,8 @@ import type { BriefFile, ListChange } from "./briefOps";
 import { ownerMatches } from "./owners";
 import { relate, relatedTo, unrelate } from "./relations";
 import { parseChat } from "./chatPaste";
+import { stripQuoted } from "./quoted";
+import { getThread, mailErrorMessage } from "./mail";
 
 // The board over MCP: the same lists, cards, labels, tasks and notes as the
 // page, read and changed through the app's own functions (acting as the user
@@ -90,10 +92,11 @@ const summary = (b: Board, e: BoardEmail) => {
     list: lane ? listName(b.lanes, lane) : null,
     labels: labelNames(b, cardLabelIds(e)),
     emails: e.threads.filter((t) => !isLocalThread(t.threadId)).length,
-    newReply: e.newReply || undefined,
+    ...needsAction(e),
     // Enough of the brief to sort the board without opening every card.
     where_its_at: e.summary || undefined,
-    waiting_on: e.brief.waitingOn ? { who: e.brief.waitingOn, since: e.brief.waitingSince?.slice(0, 10) } : undefined,
+    waiting_on: e.brief.waitingOn || undefined,
+    waiting_since: e.brief.waitingOn ? e.brief.waitingSince?.slice(0, 10) : undefined,
     nextTask: next ? { id: next.id, title: next.title, due: next.dueDate, owner: next.owner || undefined } : undefined,
   };
 };
@@ -130,6 +133,19 @@ const needsApproval = (kind: RuleKind, example: string) =>
   fail(`${RULE_NAMES[kind]} needs the user's approval here: use propose_change with change ${example} and a reason. It's made when they approve it.`);
 
 const OWNER_HELP = 'who does it: "me" (the user), a person or organisation by name, or "agent"';
+
+// What's waiting on the user: a reply not yet dealt with (the user moves the
+// card, answers, or acknowledges it), or a card tracked from the Inbox not yet
+// looked at. Agents can't clear either.
+const needsAction = (e: BoardEmail) => ({ new_reply: e.newReply || undefined, is_new: e.fresh || undefined });
+
+// Where the card is: on the board (in a list), done, archived, or off it.
+function stateOf(e: BoardEmail, inList: boolean): string {
+  if (inList) return e.done ? "done (still on the board)" : "on the board";
+  if (e.done) return "archived (done, off the board)";
+  if (e.hidden) return "off the board (filed under its labels)";
+  return "not on the board";
+}
 
 // The whole brief, as get_card and update_brief give it.
 const briefOut = (b: { whereItsAt: string; waitingOn: string; waitingSince: string | null; decisions: string[]; watch: string[]; files: { label: string; location: string }[]; updatedAt: string | null; updatedBy: string }) => ({
@@ -168,7 +184,7 @@ export function mcpServer(ctx: Ctx) {
     { name: "more-than-email", version: "1.1.0" },
     {
       instructions:
-        "More Than Email: the user's Gmail as one board. Cards (an email thread, several linked, or a ticket with no email) sit in lists (statuses such as Not started, Active, Waiting, Paused, Done; a list can have sections). New mail not on the board yet waits in the Inbox, to be archived under labels or tracked on the board (triage). Labels are Gmail labels, nested with '/'. Use get_board or get_triage to find card ids (a card's number, such as #42 or 42, works as its id too), get_card for a card's brief, tasks, notes and emails, read_email for an email's full text. Each card has a brief (where it's at, who it's waiting on, decisions, things to watch, files): read it first, and keep it current with update_brief when things change. Changes show on the card. Moving, linking, archiving and relabelling usually need the user's approval: use propose_change with a reason (a tool that needs approval says so).",
+        "More Than Email: the user's Gmail as one board. Cards (an email thread, several linked, or a ticket with no email) sit in lists (statuses such as Not started, Active, Waiting, Paused, Done; a list can have sections). New mail not on the board yet waits in the Inbox, to be archived under labels or tracked on the board (triage). Labels are Gmail labels, nested with '/'. Use get_board or get_triage to find card ids (a card's number, such as #42 or 42, works as its id too), get_card for a card's brief, tasks, notes and emails, read_email for an email's full text. Each card has a brief (where it's at, who it's waiting on, decisions, things to watch, files): read it first, and keep it current with update_brief when things change. Cards with new_reply or is_new need the user's attention. If add_task has no owner field or update_brief is missing, your copy of the tool list is out of date: ask the user to refresh it before changing anything. Changes show on the card. Moving, linking, archiving and relabelling usually need the user's approval: use propose_change with a reason (a tool that needs approval says so).",
     },
   );
 
@@ -249,7 +265,8 @@ export function mcpServer(ctx: Ctx) {
         kind: e.local && e.threads.every((t) => isLocalThread(t.threadId)) ? "ticket" : "email",
         list: lane ? listName(b.lanes, lane) : null,
         labels: labelNames(b, cardLabelIds(e)),
-        newReply: e.newReply || undefined, // a reply not yet dealt with (moved, acknowledged or answered)
+        state: stateOf(e, !!lane),
+        ...needsAction(e),
         // What's going on: read this first.
         brief: briefOut({ ...e.brief, whereItsAt: e.summary }),
         description: e.local ? e.snippet : undefined,
@@ -273,23 +290,37 @@ export function mcpServer(ctx: Ctx) {
     "read_email",
     {
       title: "Read an email thread",
-      description: "Every message in one email thread (a threadId from get_card or search): sender, recipients, date and text.",
-      inputSchema: { thread_id: z.string() },
+      description:
+        "The messages in one email thread (a threadId from get_card or search): sender, recipients, date and text, newest last. Quoted earlier messages are cut from each reply unless full is true; last gives only the newest few. Reading doesn't mark anything seen or opened.",
+      inputSchema: {
+        thread_id: z.string(),
+        last: z.number().int().min(1).max(100).optional().describe("only the newest this many messages"),
+        full: z.boolean().optional().describe("keep each message's quoted history (long)"),
+      },
       annotations: { readOnlyHint: true },
     },
-    as(ctx, async ({ thread_id }: { thread_id: string }) => {
-      const res = await fetchThread(thread_id);
-      if (res.error || !res.thread) return fail(res.error ?? "That's a ticket with no email.");
-      return ok({
-        subject: res.thread.subject,
-        messages: res.thread.messages.map((m) => ({
+    as(ctx, async ({ thread_id, last, full }: { thread_id: string; last?: number; full?: boolean }) => {
+      if (isLocalThread(thread_id)) return fail("That's a ticket with no email.");
+      const user = await requireUser();
+      const thread = await getThread(user, thread_id).catch((e) => {
+        throw new Error(mailErrorMessage(e));
+      });
+      if (!thread) return fail(`No email ${thread_id}.`);
+      let msgs = thread.messages.map((m) => {
+        const text = full ? textOf(m) : stripQuoted(textOf(m));
+        return {
           from: m.from,
           to: m.to,
           date: m.date,
-          text: textOf(m).slice(0, 20_000),
+          text: text.length > 20_000 ? `${text.slice(0, 20_000)}… [cut: ${text.length} characters]` : text,
           attachments: m.attachments.length ? m.attachments.map((a) => a.filename) : undefined,
-        })),
+        };
       });
+      const total = msgs.length;
+      if (last) msgs = msgs.slice(-last);
+      // Kept within reach: the oldest go first when it's too long.
+      while (msgs.length > 1 && msgs.reduce((n, m) => n + m.text.length, 0) > 60_000) msgs = msgs.slice(1);
+      return ok({ subject: thread.subject, messages: msgs, ...(msgs.length < total ? { earlier_not_shown: total - msgs.length } : {}) });
     }),
   );
 
@@ -655,9 +686,9 @@ export function mcpServer(ctx: Ctx) {
       if (existing?.parent) return fail(`That email is already on card ${existing.parent.threadId}.`);
       if (existing && (existing.workspaceId || existing._count.placements || existing._count.tasks || existing._count.notes))
         return fail("That email is a card of its own: use relate_cards to relate the two cards, or link_cards to merge them.");
-      const t = await fetchThread(thread_id);
+      const t = { thread: await getThread(user, thread_id).catch(() => null) };
       const last = t.thread?.messages[t.thread.messages.length - 1];
-      if (!t.thread || !last) return fail(t.error ?? `No email ${thread_id}.`);
+      if (!t.thread || !last) return fail(`No email ${thread_id}.`);
       const res = await addThreadToCard(e.threadId, {
         threadId: thread_id,
         subject: t.thread.subject,

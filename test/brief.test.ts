@@ -108,13 +108,13 @@ describe("MCP: the brief", () => {
   it("get_board shows where each card is at and who it's waiting on", async () => {
     const user = await testUser();
     const { call, close } = await connect(user.id);
-    type List = { name: string; cards: { id: string; where_its_at?: string; waiting_on?: { who: string; since: string } }[] };
+    type List = { name: string; cards: { id: string; where_its_at?: string; waiting_on?: string; waiting_since?: string }[] };
     const [first] = await call<List[]>("get_board");
     const { card } = await call<{ card: string }>("create_ticket", { title: "Planning permission", list: first.name });
     await call("update_brief", { card_id: card, where_its_at: "Application in.", waiting_on: "Council", waiting_since: "2026-12-01" });
     const lists = await call<List[]>("get_board");
     const found = lists.flatMap((l) => l.cards).find((c) => c.id === card);
-    expect(found).toMatchObject({ where_its_at: "Application in.", waiting_on: { who: "Council", since: "2026-12-01" } });
+    expect(found).toMatchObject({ where_its_at: "Application in.", waiting_on: "Council", waiting_since: "2026-12-01" });
     await close();
   });
 
