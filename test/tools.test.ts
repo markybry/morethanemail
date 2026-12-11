@@ -18,6 +18,7 @@ describe("MCP: tool list", () => {
         "archive_card",
         "create_ticket",
         "delete_note",
+        "get_attachment",
         "get_board",
         "get_card",
         "get_triage",

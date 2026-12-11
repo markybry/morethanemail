@@ -39,7 +39,8 @@ import { ownerMatches } from "./owners";
 import { relate, relatedTo, unrelate } from "./relations";
 import { parseChat } from "./chatPaste";
 import { stripQuoted } from "./quoted";
-import { getThread, mailErrorMessage } from "./mail";
+import { getAttachmentBytes, getThread, mailErrorMessage } from "./mail";
+import { attachmentText } from "./attachmentText";
 
 // The board over MCP: the same lists, cards, labels, tasks and notes as the
 // page, read and changed through the app's own functions (acting as the user
@@ -324,6 +325,43 @@ export function mcpServer(ctx: Ctx) {
       // Kept within reach: the oldest go first when it's too long.
       while (msgs.length > 1 && msgs.reduce((n, m) => n + m.text.length, 0) > 60_000) msgs = msgs.slice(1);
       return ok({ subject: thread.subject, messages: msgs, ...(msgs.length < total ? { earlier_not_shown: total - msgs.length } : {}) });
+    }),
+  );
+
+  server.registerTool(
+    "get_attachment",
+    {
+      title: "Read an attachment",
+      description:
+        "The text of a file attached to an email (PDF, Word .docx, Excel and other spreadsheets, .eml, text, CSV, HTML). Give thread_id alone to list the thread's attachments; add name to read one (the newest with that name). A scanned PDF has no text to read.",
+      inputSchema: {
+        thread_id: z.string().describe("an email thread id, from get_card or search"),
+        name: z.string().optional().describe("the attachment's file name, as listed"),
+      },
+      annotations: { readOnlyHint: true },
+    },
+    as(ctx, async ({ thread_id, name }: { thread_id: string; name?: string }) => {
+      if (isLocalThread(thread_id)) return fail("That's a ticket with no email.");
+      const user = await requireUser();
+      const thread = await getThread(user, thread_id).catch((e) => {
+        throw new Error(mailErrorMessage(e));
+      });
+      if (!thread) return fail(`No email ${thread_id}.`);
+      const files = thread.messages.flatMap((m) => m.attachments.map((a) => ({ messageId: m.id, from: m.from, date: m.date, ...a })));
+      if (!name)
+        return ok(
+          files.length
+            ? files.map((f) => ({ name: f.filename, type: f.mimeType, size: f.size, from: f.from, date: f.date }))
+            : { attachments: [], note: "No attachments in this thread." },
+        );
+      const want = name.trim().toLowerCase();
+      const f = [...files].reverse().find((x) => x.filename.toLowerCase() === want) ?? [...files].reverse().find((x) => x.filename.toLowerCase().includes(want));
+      if (!f) return fail(`No attachment called "${name}". This thread has: ${files.map((x) => x.filename).join(", ") || "none"}.`);
+      const bytes = f.attachmentId
+        ? await getAttachmentBytes(user, f.messageId, f.attachmentId)
+        : Buffer.from(f.url.replace(/^data:[^,]*,/, ""), "base64");
+      const res = await attachmentText(bytes, f.filename, f.mimeType);
+      return ok({ name: f.filename, type: f.mimeType, from: f.from, date: f.date, kind: res.kind, ...(res.note ? { note: res.note } : {}), text: res.text });
     }),
   );
 

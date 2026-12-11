@@ -5,6 +5,7 @@ export type Attachment = {
   mimeType: string;
   size: number; // bytes
   url: string; // served by /api/attachment, or a data: URL for tiny inline parts
+  attachmentId?: string; // Gmail's id for it (with the message's), when it isn't inline data
   isImage: boolean;
 };
 
@@ -40,7 +41,7 @@ export function parseMessageParts(
       const url = p.body?.attachmentId
         ? attachmentUrl(messageId, p.body.attachmentId, mimeType, filename)
         : `data:${mimeType};base64,${Buffer.from(p.body?.data ?? "", "base64url").toString("base64")}`;
-      files.push({ filename, mimeType, size: p.body?.size ?? 0, url, isImage: SAFE_IMAGE.test(mimeType), cid });
+      files.push({ filename, mimeType, size: p.body?.size ?? 0, url, isImage: SAFE_IMAGE.test(mimeType), cid, attachmentId: p.body?.attachmentId ?? undefined });
     } else if (p.body?.data) {
       const decoded = Buffer.from(p.body.data, "base64url").toString("utf8");
       if (mimeType === "text/html" && html === null) html = decoded;
@@ -62,6 +63,6 @@ export function parseMessageParts(
   }
   const attachments = files
     .filter((f) => !f.cid || !embedded.has(f.cid))
-    .map((f) => ({ filename: f.filename, mimeType: f.mimeType, size: f.size, url: f.url, isImage: f.isImage }));
+    .map((f) => ({ filename: f.filename, mimeType: f.mimeType, size: f.size, url: f.url, isImage: f.isImage, attachmentId: f.attachmentId }));
   return { html, text, attachments };
 }

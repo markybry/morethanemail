@@ -20,11 +20,15 @@
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@prisma/client": "^6.19.3",
     "googleapis": "^178.0.0",
+    "mammoth": "^1.13.1",
     "next": "15.5.28",
+    "postal-mime": "^4.2.1",
     "prisma": "^6.19.3",
     "react": "19.1.0",
     "react-dom": "19.1.0",
     "server-only": "^0.0.1",
+    "unpdf": "^3.0.0",
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz",
     "zod": "^3.25.76"
   },
   "devDependencies": {

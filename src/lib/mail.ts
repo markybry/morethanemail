@@ -536,6 +536,13 @@ export async function deleteLabelTree(user: User, labelId: string): Promise<{ id
   return { ids };
 }
 
+// An attachment's bytes, from Gmail.
+export async function getAttachmentBytes(user: User, messageId: string, attachmentId: string): Promise<Buffer> {
+  if (user.isDemo) throw new Error("No attachments in demo mode.");
+  const res = await gmailFor(user).users.messages.attachments.get({ userId: "me", messageId, id: attachmentId });
+  return Buffer.from(res.data.data ?? "", "base64url");
+}
+
 export async function getThread(user: User, threadId: string): Promise<ThreadDetail | null> {
   if (user.isDemo) return demoThreadDetail(threadId);
 
