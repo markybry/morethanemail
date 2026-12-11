@@ -1,28 +1,36 @@
 import "server-only";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import {
-  addNote,
-  addTask,
-  archiveDoneCards,
-  archiveThreads,
-  arrangeEmails,
-  createTicket,
-  fetchInboxTriage,
-  fetchThread,
-  linkCards,
-  searchEverything,
-  setEmailLabels,
-  updateCard,
-  updateTask,
-  updateTicket,
-} from "@/app/actions";
-import { boardEmailsFor, cardIdByNumber, ensureMainWorkflow, loadWorkspace } from "./board";
+import { addNote, createTicket, fetchInboxTriage, fetchThread, searchEverything, updateCard, updateTask, updateTicket } from "@/app/actions";
+import { cardIdByNumber } from "./board";
 import { saveBrief } from "./brief";
 import { db } from "./db";
-import { listLabels, type MailLabel } from "./mail";
 import { requireUser, runAs } from "./session";
-import type { BoardEmail, LaneDTO, ThreadSnapshot } from "./types";
+import type { BoardEmail, LaneDTO } from "./types";
+import { listLabels } from "./mail";
+import { readRules, RULE_NAMES, CHANGE_KIND, type RuleKind } from "./agentRules";
+import {
+  applyChange,
+  archiveCard,
+  board,
+  briefPatchOf,
+  cardFor,
+  cardLabelIds,
+  checkChange,
+  describeChange,
+  findLabel,
+  findList,
+  labelNames,
+  linkInto,
+  listName,
+  listOf,
+  moveCard,
+  note,
+  relabelCard,
+  snapshot,
+  type Board,
+  type Change,
+} from "./cardOps";
 import { isLocalThread } from "./format";
 import type { BriefFile, ListChange } from "./briefOps";
 import { ownerMatches } from "./owners";
@@ -64,30 +72,6 @@ const as =
     }
   };
 
-const snapshot = (e: BoardEmail): ThreadSnapshot => ({ threadId: e.threadId, subject: e.subject, from: e.from, snippet: e.snippet, date: e.date, labelIds: e.labelIds });
-const cardLabelIds = (e: BoardEmail) => [...new Set([e.labelIds, ...e.threads.map((t) => t.labelIds)].flat())];
-
-async function board() {
-  const user = await requireUser();
-  const ws = await ensureMainWorkflow(user);
-  const { workspace, emails } = await loadWorkspace(user.id, ws.id);
-  const labels = await listLabels(user).catch(() => [] as MailLabel[]);
-  return { user, ws, lanes: workspace.lanes, emails, ticketIds: workspace.ticketIds, labels };
-}
-type Board = Awaited<ReturnType<typeof board>>;
-
-const labelNames = (b: Pick<Board, "labels">, ids: string[]) =>
-  ids.flatMap((id) => {
-    const l = b.labels.find((x) => x.id === id);
-    return l ? [l.name] : id === "INBOX" ? ["Inbox"] : id === "STARRED" ? ["Starred"] : [];
-  });
-
-// A list's name as shown: a section is "Waiting › Needs assessment".
-const listName = (lanes: LaneDTO[], l: LaneDTO) => {
-  const parent = l.parentId ? lanes.find((x) => x.id === l.parentId) : null;
-  return parent ? `${parent.name} › ${l.name}` : l.name;
-};
-const listOf = (b: Pick<Board, "lanes">, cardId: string) => b.lanes.find((l) => l.threadIds.includes(cardId));
 
 const summary = (b: Board, e: BoardEmail) => {
   const lane = listOf(b, e.threadId);
@@ -109,6 +93,24 @@ const summary = (b: Board, e: BoardEmail) => {
     nextTask: next ? { id: next.id, title: next.title, due: next.dueDate, owner: next.owner || undefined } : undefined,
   };
 };
+
+// Changes proposed on a card and waiting for the user.
+async function pendingFor(userId: string, cardId: string) {
+  const rows = await db.changeProposal.findMany({
+    where: { userId, status: "pending", email: { threadId: cardId } },
+    orderBy: { createdAt: "asc" },
+    select: { id: true, summary: true, reason: true, agent: true, createdAt: true },
+  });
+  return rows.length ? rows.map((r) => ({ id: r.id, change: r.summary, reason: r.reason, by: r.agent, at: r.createdAt.toISOString() })) : undefined;
+}
+
+// Whether agents must propose this kind of change rather than make it (Settings).
+async function mustPropose(userId: string, kind: RuleKind): Promise<boolean> {
+  const u = await db.user.findUnique({ where: { id: userId }, select: { agentRules: true } });
+  return readRules(u?.agentRules)[kind] === "propose";
+}
+const needsApproval = (kind: RuleKind, example: string) =>
+  fail(`${RULE_NAMES[kind]} needs the user's approval here: use propose_change with change ${example} and a reason. It's made when they approve it.`);
 
 const OWNER_HELP = 'who does it: "me" (the user), a person or organisation by name, or "agent"';
 
@@ -134,34 +136,6 @@ const listChange = <T extends z.ZodTypeAny>(item: T, what: string) =>
     })
     .optional();
 
-// A list by id, its name, or "List › Section".
-function findList(b: Board, name: string): LaneDTO | string {
-  const want = name.trim().toLowerCase().replace(/\s*(›|>|\/)\s*/g, " › ");
-  const hit = b.lanes.find((l) => l.id === name) ?? b.lanes.find((l) => listName(b.lanes, l).toLowerCase() === want);
-  if (hit) return hit;
-  const byOwn = b.lanes.filter((l) => l.name.toLowerCase() === want);
-  if (byOwn.length === 1) return byOwn[0];
-  return `No list called "${name}". Lists: ${b.lanes.map((l) => listName(b.lanes, l)).join(", ")}.`;
-}
-
-// A label by id or its name ("pal/client/JR", "pal › client › JR").
-function findLabel(b: Pick<Board, "labels">, name: string): MailLabel | string {
-  const want = name.trim().replace(/\s*(›|>)\s*/g, "/").toLowerCase();
-  const hit = b.labels.find((l) => l.id === name || l.name.toLowerCase() === want);
-  return hit ?? `No label called "${name}". Use list_labels to see them.`;
-}
-
-async function cardFor(userId: string, cardId: string): Promise<BoardEmail | string> {
-  const [e] = await boardEmailsFor(userId, [], [cardId]);
-  if (!e) return `No card ${cardId}.`;
-  if (e.partOf) return `${cardId} is an email on card ${e.partOf}: use that card.`;
-  return e;
-}
-
-async function note(userId: string, cardId: string, detail: string) {
-  const row = await db.email.findUnique({ where: { userId_threadId: { userId, threadId: cardId } }, select: { id: true } });
-  if (row) await db.activity.create({ data: { userId, emailId: row.id, kind: "mcp", detail: detail.slice(0, 120) } });
-}
 
 const textOf = (m: { text: string | null; html: string | null }) =>
   (m.text ?? (m.html ?? "").replace(/<style[\s\S]*?<\/style>/gi, " ").replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " "))
@@ -173,7 +147,7 @@ export function mcpServer(ctx: Ctx) {
     { name: "more-than-email", version: "1.0.0" },
     {
       instructions:
-        "More Than Email: the user's Gmail as one board. Cards (an email thread, several linked, or a ticket with no email) sit in lists (statuses such as Not started, Active, Waiting, Paused, Done; a list can have sections). New mail not on the board yet waits in the Inbox, to be archived under labels or tracked on the board (triage). Labels are Gmail labels, nested with '/'. Use get_board or get_triage to find card ids (a card's number, such as #42, works as its id too), get_card for a card's brief, tasks, notes and emails, read_email for an email's full text. Each card has a brief (where it's at, who it's waiting on, decisions, things to watch, files): read it first, and keep it current with update_brief when things change. Changes show on the card. Ask the user before moving, archiving, linking or relabelling unless they asked for it.",
+        "More Than Email: the user's Gmail as one board. Cards (an email thread, several linked, or a ticket with no email) sit in lists (statuses such as Not started, Active, Waiting, Paused, Done; a list can have sections). New mail not on the board yet waits in the Inbox, to be archived under labels or tracked on the board (triage). Labels are Gmail labels, nested with '/'. Use get_board or get_triage to find card ids (a card's number, such as #42, works as its id too), get_card for a card's brief, tasks, notes and emails, read_email for an email's full text. Each card has a brief (where it's at, who it's waiting on, decisions, things to watch, files): read it first, and keep it current with update_brief when things change. Changes show on the card. Moving, linking, archiving and relabelling usually need the user's approval: use propose_change with a reason (a tool that needs approval says so).",
     },
   );
 
@@ -263,6 +237,7 @@ export function mcpServer(ctx: Ctx) {
           .filter((t) => !isLocalThread(t.threadId))
           .map((t) => ({ threadId: t.threadId, subject: t.subject, from: t.from, date: t.date, snippet: t.snippet, labels: labelNames(b, t.labelIds) })),
         chat: e.messages.length ? e.messages.map((m) => ({ from: m.sender, at: m.sentAt, text: m.text })) : undefined,
+        proposals: await pendingFor(b.user.id, e.threadId),
         history: e.activity.map((a) => ({ kind: a.kind, detail: a.detail, at: a.at })),
       });
     }),
@@ -331,21 +306,11 @@ export function mcpServer(ctx: Ctx) {
       const b = await board();
       const e = await cardFor(b.user.id, card_id);
       if (typeof e === "string") return fail(e);
-      const from = listOf(b, card_id);
-      const toTriage = /^(inbox|triage|unsorted|off board|none)$/i.test(list.trim());
-      const to = toTriage ? null : findList(b, list);
-      if (typeof to === "string") return fail(to);
-      if (to && from?.id === to.id) return ok({ unchanged: true, list: listName(b.lanes, to) });
-      const lanes = [
-        ...(from ? [{ laneId: from.id, threadIds: from.threadIds.filter((t) => t !== card_id) }] : []),
-        ...(to ? [{ laneId: to.id, threadIds: [...to.threadIds.filter((t) => t !== card_id), card_id] }] : []),
-      ];
-      await arrangeEmails(b.ws.id, { lanes, unsorted: to ? [] : [card_id], snapshots: to ? [snapshot(e)] : [] });
-      // Back to sort: back in Gmail's Inbox, as the board does it.
-      if (!to && !e.local && !e.labelIds.includes("INBOX")) await setEmailLabels(card_id, ["INBOX"], []);
-      const where = to ? listName(b.lanes, to) : "the Inbox";
-      await note(b.user.id, card_id, `moved to ${where}`);
-      return ok({ moved: card_id, list: where });
+      if (await mustPropose(b.user.id, "move")) return needsApproval("move", `{ "action": "move", "list": ${JSON.stringify(list)} }`);
+      const res = await moveCard(b, e, list);
+      if ("error" in res) return fail(res.error);
+      if (res.did) await note(b.user.id, e.threadId, res.did);
+      return ok(res.ok);
     }),
   );
 
@@ -361,15 +326,11 @@ export function mcpServer(ctx: Ctx) {
       const b = await board();
       const e = await cardFor(b.user.id, card_id);
       if (typeof e === "string") return fail(e);
-      const lane = listOf(b, card_id);
-      if (lane) await archiveDoneCards(lane.id, [card_id]);
-      else if (e.local) return fail("A ticket not in a list can't be archived: move it to a list first.");
-      else {
-        const res = await archiveThreads([card_id]);
-        if (res.error) return fail(res.error);
-      }
-      await note(b.user.id, card_id, lane ? `archived from ${listName(b.lanes, lane)}` : "archived in Gmail");
-      return ok({ archived: card_id });
+      if (await mustPropose(b.user.id, "archive")) return needsApproval("archive", '{ "action": "archive" }');
+      const res = await archiveCard(b, e);
+      if ("error" in res) return fail(res.error);
+      await note(b.user.id, e.threadId, res.did);
+      return ok(res.ok);
     }),
   );
 
@@ -378,24 +339,12 @@ export function mcpServer(ctx: Ctx) {
       const b = await board();
       const e = await cardFor(b.user.id, card_id);
       if (typeof e === "string") return fail(e);
-      const l = findLabel(b, label);
-      if (typeof l === "string") return fail(l);
-      if (add) {
-        const res = await setEmailLabels(card_id, [l.id], []);
-        if (res.error) return fail(res.error);
-      } else {
-        // Off every email on the card that has it, or the card would still carry it.
-        const carrying = [e.threadId, ...e.threads.map((t) => t.threadId)].filter(
-          (t, i, all) => all.indexOf(t) === i && (t === e.threadId ? e.labelIds : (e.threads.find((x) => x.threadId === t)?.labelIds ?? [])).includes(l.id),
-        );
-        if (!carrying.length) return ok({ unchanged: true });
-        for (const t of carrying) {
-          const res = await setEmailLabels(t, [], [l.id]);
-          if (res.error) return fail(res.error);
-        }
-      }
-      await note(b.user.id, card_id, `${add ? "label added" : "label removed"}: ${l.name}`);
-      return ok({ card: card_id, [add ? "added" : "removed"]: l.name });
+      if (await mustPropose(b.user.id, "relabel"))
+        return needsApproval("relabel", `{ "action": "${add ? "add_label" : "remove_label"}", "label": ${JSON.stringify(label)} }`);
+      const res = await relabelCard(b, e, label, add);
+      if ("error" in res) return fail(res.error);
+      if (res.did) await note(b.user.id, e.threadId, res.did);
+      return ok(res.ok);
     });
   server.registerTool(
     "add_label",
@@ -425,10 +374,13 @@ export function mcpServer(ctx: Ctx) {
       },
     },
     as(ctx, async ({ card_id, title, due_date, owner }: { card_id: string; title: string; due_date?: string; owner?: string }) => {
-      const userId = (await requireUser()).id;
-      const e = await cardFor(userId, card_id);
+      const b = await board();
+      const e = await cardFor(b.user.id, card_id);
       if (typeof e === "string") return fail(e);
-      const task = await addTask(snapshot(e), title.trim(), due_date ?? null, false, false, owner ?? "");
+      if (await mustPropose(b.user.id, "tasks")) return needsApproval("tasks", `{ "action": "add_task", "title": ${JSON.stringify(title)} }`);
+      const res = await applyChange(b, e, { action: "add_task", title, due_date, owner }, ctx.agent ?? "Agent");
+      if ("error" in res) return fail(res.error);
+      const task = res.ok.task;
       return ok({ card: card_id, task });
     }),
   );
@@ -450,6 +402,7 @@ export function mcpServer(ctx: Ctx) {
       const user = await requireUser();
       const task = await db.task.findFirst({ where: { id: task_id, userId: user.id }, select: { id: true, title: true, email: { select: { threadId: true } } } });
       if (!task) return fail(`No task ${task_id}.`);
+      if (await mustPropose(user.id, "tasks")) return needsApproval("tasks", `{ "action": "update_task", "task_id": "${task_id}", ... }`);
       await updateTask(task_id, {
         ...(done !== undefined ? { done } : {}),
         ...(title ? { title } : {}),
@@ -468,6 +421,7 @@ export function mcpServer(ctx: Ctx) {
       const userId = (await requireUser()).id;
       const e = await cardFor(userId, card_id);
       if (typeof e === "string") return fail(e);
+      if (await mustPropose(userId, "notes")) return fail("Agents may not add notes here (the user turned it off in Settings).");
       const n = await addNote(snapshot(e), text);
       return ok({ card: card_id, note: n.id });
     }),
@@ -486,7 +440,10 @@ export function mcpServer(ctx: Ctx) {
       if (typeof e === "string") return fail(e);
       if (e.local && (title || description !== undefined)) await updateTicket(card_id, { ...(title ? { subject: title } : {}), ...(description !== undefined ? { snippet: description } : {}) });
       if (!e.local && title !== undefined) await updateCard(card_id, { title });
-      if (sum !== undefined) await saveBrief(userId, e.threadId, { whereItsAt: sum }, ctx.agent ?? "Agent");
+      if (sum !== undefined) {
+        if (await mustPropose(userId, "brief")) return needsApproval("brief", `{ "action": "update_brief", "where_its_at": ${JSON.stringify(sum)} }`);
+        await saveBrief(userId, e.threadId, { whereItsAt: sum }, ctx.agent ?? "Agent");
+      }
       await note(userId, card_id, "card details changed");
       return ok({ card: card_id, updated: true });
     }),
@@ -520,21 +477,68 @@ export function mcpServer(ctx: Ctx) {
       const userId = (await requireUser()).id;
       const e = await cardFor(userId, args.card_id);
       if (typeof e === "string") return fail(e);
-      const saved = await saveBrief(
-        userId,
-        e.threadId,
-        {
-          whereItsAt: args.where_its_at,
-          waitingOn: args.waiting_on,
-          waitingSince: args.waiting_since === undefined ? undefined : args.waiting_since || null,
-          decisions: args.decisions,
-          watch: args.watch,
-          files: args.files,
-        },
-        ctx.agent ?? "Agent",
-      );
+      if (await mustPropose(userId, "brief")) return needsApproval("brief", '{ "action": "update_brief", ... }');
+      const { card_id: _card, ...change } = args;
+      void _card;
+      const saved = await saveBrief(userId, e.threadId, briefPatchOf({ action: "update_brief", ...change }), ctx.agent ?? "Agent");
       await note(userId, e.threadId, "brief updated");
       return ok({ card: e.threadId, brief: briefOut(saved) });
+    }),
+  );
+
+  server.registerTool(
+    "propose_change",
+    {
+      title: "Propose a change",
+      description:
+        "Ask the user to approve a change instead of making it: it waits on the card until they approve (it's made then) or reject it. Use for anything the user should decide, and whenever a tool says it needs approval.",
+      inputSchema: {
+        card_id: z.string(),
+        change: z
+          .discriminatedUnion("action", [
+            z.object({ action: z.literal("move"), list: z.string().describe('a list name, or "inbox" to take it off the board') }),
+            z.object({ action: z.literal("archive") }),
+            z.object({ action: z.literal("link"), into_card_id: z.string().describe("the card it would join (merged in)") }),
+            z.object({ action: z.literal("add_label"), label: z.string() }),
+            z.object({ action: z.literal("remove_label"), label: z.string() }),
+            z.object({ action: z.literal("add_task"), title: z.string().min(1), due_date: z.string().optional(), owner: z.string().optional() }),
+            z.object({
+              action: z.literal("update_task"),
+              task_id: z.string(),
+              done: z.boolean().optional(),
+              title: z.string().optional(),
+              due_date: z.string().nullable().optional(),
+              owner: z.string().optional(),
+            }),
+            z.object({
+              action: z.literal("update_brief"),
+              where_its_at: z.string().optional(),
+              waiting_on: z.string().optional(),
+              waiting_since: z.string().optional(),
+              decisions: listChange(z.string(), "decisions to take off"),
+              watch: listChange(z.string(), "items to take off"),
+              files: listChange(z.object({ label: z.string(), location: z.string() }), "labels or locations to take off"),
+            }),
+          ])
+          .describe("the change, as the matching tool would take it, with its action"),
+        reason: z.string().min(1).describe("why: shown to the user beside the change"),
+      },
+    },
+    as(ctx, async ({ card_id, change, reason }: { card_id: string; change: Change; reason: string }) => {
+      const b = await board();
+      const e = await cardFor(b.user.id, card_id);
+      if (typeof e === "string") return fail(e);
+      const c = change.action === "link" ? { ...change, into_card_id: (await cardIdByNumber(b.user.id, change.into_card_id)) ?? change.into_card_id } : change;
+      const problem = await checkChange(b, e, c);
+      if (problem) return fail(problem);
+      const task = c.action === "update_task" ? e.tasks.find((t) => t.id === c.task_id) : undefined;
+      const summary = describeChange(b, c, task?.title);
+      const row = await db.email.findUniqueOrThrow({ where: { userId_threadId: { userId: b.user.id, threadId: e.threadId } }, select: { id: true } });
+      const p = await db.changeProposal.create({
+        data: { userId: b.user.id, emailId: row.id, agent: ctx.agent ?? "Agent", change: c, summary, reason: reason.trim().slice(0, 500) },
+      });
+      await note(b.user.id, e.threadId, `proposed: ${summary}`);
+      return ok({ proposal: p.id, status: "pending", change: summary, kind: CHANGE_KIND[c.action] });
     }),
   );
 
@@ -569,10 +573,11 @@ export function mcpServer(ctx: Ctx) {
       const userId = (await requireUser()).id;
       const e = await cardFor(userId, card_id);
       if (typeof e === "string") return fail(e);
-      const res = await linkCards(into_card_id, snapshot(e));
-      if (res.error || !res.card) return fail(res.error ?? "Couldn't link them.");
-      await note(userId, into_card_id, `linked in: ${e.title}`);
-      return ok({ linked: card_id, into: into_card_id });
+      if (await mustPropose(userId, "merge")) return needsApproval("merge", `{ "action": "link", "into_card_id": ${JSON.stringify(into_card_id)} }`);
+      const res = await linkInto(userId, e, into_card_id);
+      if ("error" in res) return fail(res.error);
+      await note(userId, String(res.ok.into), `linked in: ${e.title}`);
+      return ok(res.ok);
     }),
   );
 

@@ -8,6 +8,8 @@ import { fetchChats } from "@/lib/reads";
 import { clearAll } from "@/lib/clientCache";
 import type { ChatDTO } from "@/lib/types";
 import { ChatImport } from "./ChatImport";
+import { fetchAgentRules, setAgentRule } from "@/app/proposals";
+import { RULE_KINDS, RULE_NAMES, type AgentRules, type Rule, type RuleKind } from "@/lib/agentRules";
 import { TemplateSettings } from "./TemplateSettings";
 import type { LaneTemplateDTO } from "@/lib/types";
 import type { CustomisedBoard } from "@/lib/board";
@@ -40,6 +42,7 @@ export function SettingsForm({ user, ignoredSenders, allowedSenders, knownSender
       <Pinned />
       <WhatsApp />
       <ConnectedApps url={mcp.url} initial={mcp.connected} />
+      <AgentRulesCard />
       <Card title="Account">
         <p className="text-sm text-walnut">{user.name}</p>
         <p className="text-sm text-muted">{user.isDemo ? "Demo mode · sample emails" : user.email}</p>
@@ -460,6 +463,54 @@ function Ignored({ initial }: { initial: string[] }) {
 
 // Claude (claude.ai, the Claude apps, Claude Code) connected over MCP: the
 // address to add, and each connection, to disconnect.
+// Per kind of change: may agents (Claude over MCP) make it straight away, or must
+// they propose it for you to approve on the card?
+function AgentRulesCard() {
+  const [rules, setRules] = useState<AgentRules | null>(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    void fetchAgentRules().then(setRules, () => setError("Couldn't load these. Try again."));
+  }, []);
+  const set = (kind: RuleKind, rule: Rule) => {
+    if (!rules) return;
+    const before = rules;
+    setRules({ ...rules, [kind]: rule });
+    void setAgentRule(kind, rule).then(setRules, () => {
+      setRules(before);
+      setError("Couldn't save that. Try again.");
+    });
+  };
+  return (
+    <Card title="What agents may do" hint="For each kind of change: let agents make it, or have them propose it for you to approve on the card (✋).">
+      {error && <p className="mb-2 text-sm text-bad-ink">{error}</p>}
+      {!rules ? (
+        <p className="text-sm text-muted">Loading…</p>
+      ) : (
+        <ul className="space-y-1.5">
+          {RULE_KINDS.map((k) => (
+            <li key={k} className="flex flex-wrap items-center gap-2">
+              <span className="min-w-0 flex-1 text-sm text-ink">{RULE_NAMES[k]}</span>
+              <div role="radiogroup" aria-label={RULE_NAMES[k]} className="flex gap-1 rounded-xl bg-oat p-0.5 ring-1 ring-line">
+                {(["propose", "act"] as const).map((r) => (
+                  <button
+                    key={r}
+                    role="radio"
+                    aria-checked={rules[k] === r}
+                    onClick={() => set(k, r)}
+                    className={`rounded-lg px-2.5 py-0.5 text-xs font-semibold ${rules[k] === r ? "bg-cream text-ink shadow-sm" : "text-muted hover:text-ink"}`}
+                  >
+                    {r === "propose" ? "Ask me first" : "Let them"}
+                  </button>
+                ))}
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
+  );
+}
+
 function ConnectedApps({ url, initial }: { url: string; initial: ConnectedApp[] }) {
   const [apps, setApps] = useState(initial);
   const [copied, setCopied] = useState(false);

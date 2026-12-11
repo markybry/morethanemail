@@ -25,6 +25,7 @@ model User {
   knownSenders   String[]       @default([]) // domains (or webmail addresses) the user has put mail from in a status, filed or labelled: flagged in the tray
   forgottenSenders String[]     @default([]) // ones the user told it to forget: never learned again
   notWaiting     String[]       @default([]) // sent message ids that need no reply: kept off "Waiting for a reply"
+  agentRules     Json           @default("{}") // per kind of change: "propose" (agents ask first) or "act"; missing: the default (see lib/agentRules)
   templatesSeeded   Boolean     @default(false) // the built-in lane templates have been copied in, to edit as the user's own
   defaultTemplateId String? // the template a new board starts with (Settings); none or gone: the first one
   createdAt      DateTime       @default(now())
@@ -36,6 +37,7 @@ model User {
   tasks          Task[]
   threadMetas    ThreadMeta[]
   oauthGrants    OAuthGrant[]
+  proposals      ChangeProposal[]
 }
 
 // What Gmail last said about a thread (its subject, senders, dates and labels,
@@ -167,6 +169,7 @@ model Email {
   chatMessages ChatMessage[]
   placements  Placement[]
   activity    Activity[]
+  proposals   ChangeProposal[]
 
   @@unique([userId, threadId])
   @@unique([userId, number])
@@ -355,4 +358,25 @@ model OAuthGrant {
   revokedAt     DateTime?
 
   @@index([userId])
+}
+
+// A change an agent proposed instead of making: the user approves (it's made
+// then, as the agent would have made it) or rejects it. Both are kept.
+model ChangeProposal {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  emailId   String
+  email     Email     @relation(fields: [emailId], references: [id], onDelete: Cascade)
+  agent     String // the agent that proposed it
+  change    Json // what to do, as propose_change took it: { action, ... }
+  summary   String // the change in words, as shown
+  reason    String    @default("")
+  status    String    @default("pending") // pending | approved | rejected | failed
+  result    String    @default("") // after approving: what happened, or why it failed
+  createdAt DateTime  @default(now())
+  decidedAt DateTime?
+
+  @@index([userId, status])
+  @@index([emailId])
 }

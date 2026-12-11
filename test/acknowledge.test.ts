@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { acknowledgeCard, markOpened } from "@/app/actions";
+import { setAgentRule } from "@/app/proposals";
 import { db } from "@/lib/db";
 import { runAs } from "@/lib/session";
 import { connect, testUser } from "./mcp";
@@ -39,6 +40,7 @@ describe("new replies stay marked until dealt with", () => {
     const user = await testUser();
     const { call, close } = await connect(user.id);
     const [first, second] = await call<{ name: string }[]>("get_board");
+    await runAs(user.id, () => setAgentRule("move", "act")); // the test moves it directly
     await cardWithReply(user.id, "thread-ack-2");
     await call("move_card", { card_id: "thread-ack-2", list: first.name });
     // Placing it counts as moving it; a reply that comes after is new again.

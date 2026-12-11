@@ -44,6 +44,7 @@ export const CardBoardContext = createContext<{
   remove: (threadId: string) => void; // to Gmail's Trash
   gmail: (threadId: string) => void; // a double-click: straight to the email in Gmail
   acknowledge: (threadId: string) => void; // its new reply or New mark dealt with, without moving it
+  proposalsFor: (threadId: string) => number; // changes agents proposed on it, waiting for the user
 } | null>(null);
 
 const LATEST_SHOWN = 3;
@@ -94,6 +95,7 @@ function latestHappenings(email: BoardEmail, me: string): Happening[] {
       taskDone: `Done: ${a.detail}`,
       thread: `Email added: ${a.detail}`,
       mcp: `Claude: ${a.detail}`, // a change made through MCP
+      proposal: a.detail, // an agent's proposed change, approved or rejected
     }[a.kind];
     if (text) out.push({ key: `a:${i}`, at: a.at, icon: a.kind === "taskDone" ? "✓" : a.kind === "moved" ? "→" : "•", text });
   });
@@ -196,6 +198,11 @@ export function CardFace({
         <span className={`min-w-0 flex-1 truncate ${unread ? "font-bold text-walnut" : "text-bark"}`}>
           {email.local && email.threads.length <= 1 ? "✎ Ticket" : senderName(latest.from)}
         </span>
+        {!!board?.proposalsFor(email.threadId) && (
+          <span className="shrink-0 rounded-full bg-warn-bg px-1.5 font-bold text-warn-ink" title="An agent proposed a change: open the card to approve or reject it">
+            ✋ {board.proposalsFor(email.threadId)}
+          </span>
+        )}
         {email.number !== null && (
           <span className="shrink-0 font-mono text-faint" title={`Card #${email.number}: refer to it by this, it never changes`}>
             #{email.number}

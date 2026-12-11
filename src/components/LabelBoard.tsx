@@ -20,6 +20,8 @@ import {
 } from "@dnd-kit/core";
 import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable } from "@dnd-kit/sortable";
 import { CSS, getEventCoordinates } from "@dnd-kit/utilities";
+import { decideProposal, fetchProposals, type ProposalDTO } from "@/app/proposals";
+import { ProposalsButton } from "./Proposals";
 import { acknowledgeCard, addThreadToCard, rememberSenders, archiveDoneCards, unarchiveCards, restoreLastArchive, applyLaneTemplate, arrangeEmails, createLane, createWorkspace, deleteLaneTemplate, deleteTicket, deleteLane, ignoreSenders, unignoreSender, markOpened, linkCards, messagesToCard, chatToCard, addMessagesToCard, removeThreadFromCard, renameLane, setHidden, setHiddenMany, createTicket, trashCard, unlinkCards, untrashCard, reorderLanes, saveLaneCustom, saveLaneTemplate, setEmailLabels, setLaneFinished, updateTask } from "@/app/actions";
 import { fetchChats, refreshEmails } from "@/lib/reads";
 import type { ChatDTO, BoardEmail, LaneCustom, LaneDTO, LaneTemplateDTO, ThreadSnapshot, WorkspaceDTO } from "@/lib/types";
@@ -260,6 +262,10 @@ export function LabelBoard({
   const [unsorted, setUnsorted] = useState<string[]>(workspace.ticketIds);
   const [selected, setSelected] = useState<string | null>(initialThreadId ?? null);
   const [saveError, setSaveError] = useState("");
+  // Changes agents proposed, waiting for the user: asked for with the board's own checks.
+  const [proposals, setProposals] = useState<ProposalDTO[]>([]);
+  const loadProposals = useCallback(() => void fetchProposals().then(setProposals, () => {}), []);
+  useEffect(() => loadProposals(), [loadProposals]);
 
   // ----- instant messages (WhatsApp chats): a source like the inbox -----
   const [chats, setChats] = useState<ChatDTO[]>([]);
@@ -370,6 +376,7 @@ export function LabelBoard({
         mergeEmails(r.emails);
         reloadPins();
       });
+      loadProposals();
     };
     const timer = setInterval(check, REFRESH_MS);
     document.addEventListener("visibilitychange", check);
@@ -379,7 +386,7 @@ export function LabelBoard({
       document.removeEventListener("visibilitychange", check);
       window.removeEventListener("focus", check);
     };
-  }, [mergeEmails, reloadPins]);
+  }, [mergeEmails, reloadPins, loadProposals]);
 
   // Open a card or email, fetching it first if the board hasn't loaded it.
   const openAny = (threadId: string) => {
@@ -1258,6 +1265,27 @@ export function LabelBoard({
     if (e && openInGmail(e)) setSelected((cur) => (cur === threadId ? null : cur));
   };
 
+  // Approve (the change is made now) or reject a proposed change. A move, archive
+  // or link reshapes the board, so it's reloaded; anything else refreshes the card.
+  const decide = (p: ProposalDTO, approve: boolean) => {
+    setProposals((prev) => prev.filter((x) => x.id !== p.id));
+    void decideProposal(p.id, approve).then(
+      (res) => {
+        if (res.error) {
+          setSaveError(`Couldn't make that change: ${res.error}`);
+          loadProposals();
+          return;
+        }
+        if (res.status === "approved" && ["move", "archive", "link"].includes(p.action)) window.location.reload();
+        else if (res.status === "approved") void refreshEmails([p.cardId]).then((r) => mergeEmails(r.emails));
+      },
+      () => {
+        setSaveError("Couldn't reach the server. Try again.");
+        loadProposals();
+      },
+    );
+  };
+
   // "Got it": its new reply or New mark has been dealt with, without moving it.
   const acknowledge = (cardId: string) => {
     setEmails((prev) => {
@@ -1286,6 +1314,7 @@ export function LabelBoard({
     remove: (threadId: string) => void trash(threadId),
     gmail: (threadId: string) => openGmail(threadId),
     acknowledge,
+    proposalsFor: (threadId: string) => proposals.filter((p) => p.cardId === threadId).length,
   };
 
 
@@ -1743,7 +1772,9 @@ export function LabelBoard({
             color={lens ? colorOf(lens.labelId) : undefined}
             customised={customisedHere}
           />
-          <span />
+          <div className="flex justify-end">
+            <ProposalsButton proposals={proposals} onDecide={decide} onOpen={openAny} />
+          </div>
         </div>
         {/* Kept (out of sight) while a row dragged from it is carried over to the lanes. */}
         {(view === "emails" || listDrag) && (
@@ -2124,6 +2155,8 @@ export function LabelBoard({
           }}
           onTrash={() => void trash(selectedEmail.threadId)}
           onAcknowledge={() => acknowledge(selectedEmail.threadId)}
+          proposals={proposals.filter((x) => x.cardId === selectedEmail.threadId)}
+          onDecide={decide}
           onIgnoreSender={
             !!me && senderAddress(selectedEmail.from) === me.toLowerCase() ? undefined : () => void ignoreSender(selectedEmail.threadId)
           }

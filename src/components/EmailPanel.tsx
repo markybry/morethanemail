@@ -20,6 +20,8 @@ import { CardBoardContext } from "./CardFace";
 import { useMail } from "./MailContext";
 import { LabelPicker } from "./LabelPicker";
 import { BriefFiles, CardBrief } from "./CardBrief";
+import { CardProposals, type Decide } from "./Proposals";
+import type { ProposalDTO } from "@/app/proposals";
 
 export const UNSORTED = "__unsorted";
 
@@ -40,6 +42,8 @@ type Props = {
   onTrash: () => void; // a card with email: move its emails to Gmail's Trash
   onIgnoreSender?: () => void; // its sender's mail stays out of To do from now on (not for your own)
   onAcknowledge?: () => void; // its New or new-reply mark dealt with, without moving it
+  proposals?: ProposalDTO[]; // changes agents proposed on it, waiting for the user
+  onDecide?: Decide;
   onClose: () => void;
 };
 
@@ -123,8 +127,10 @@ export function EmailPanel(p: Props) {
         </div>
       </DrawerHeader>
 
-      {/* What it is (description, labels), what's going on (brief), what to do
-          (tasks), then its messages, notes and files. Every section folds. */}
+      {/* Anything an agent is waiting on you to approve; then what it is
+          (description, labels), what's going on (brief), what to do (tasks),
+          then its messages, notes and files. Every section folds. */}
+      {p.proposals && p.onDecide && <CardProposals proposals={p.proposals} onDecide={p.onDecide} />}
       {email.local && (
         <TextBlock
           title="Description"

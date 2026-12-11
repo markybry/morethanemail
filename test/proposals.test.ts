@@ -1,0 +1,88 @@
+import { describe, expect, it } from "vitest";
+import { decideProposal, fetchProposals, setAgentRule } from "@/app/proposals";
+import { runAs } from "@/lib/session";
+import { connect, testUser } from "./mcp";
+
+type List = { name: string; cards: { id: string }[] };
+type Card = { list: string | null; labels: string[]; proposals?: { id: string; change: string; reason: string; by: string }[] };
+
+async function setup(agent = "Claude") {
+  const user = await testUser();
+  const mcp = await connect(user.id, agent);
+  const [first, second] = await mcp.call<List[]>("get_board");
+  const { card } = await mcp.call<{ card: string }>("create_ticket", { title: "Roof repair", list: first.name });
+  const as = <T,>(fn: () => Promise<T>) => runAs(user.id, fn);
+  return { user, ...mcp, first, second, card, as };
+}
+
+describe("MCP: proposals and approval", () => {
+  it("moving needs approval by default: the tool says to propose instead", async () => {
+    const { call, close, second, card } = await setup();
+    await expect(call("move_card", { card_id: card, list: second.name })).rejects.toThrow(/needs the user's approval.*propose_change/);
+    await expect(call("archive_card", { card_id: card })).rejects.toThrow(/approval/);
+    await close();
+  });
+
+  it("propose_change queues the change without making it; approving makes it", async () => {
+    const { call, close, first, second, card, as } = await setup();
+    const res = await call<{ proposal: string; status: string; change: string }>("propose_change", {
+      card_id: card,
+      change: { action: "move", list: second.name },
+      reason: "The roofer has replied",
+    });
+    expect(res.status).toBe("pending");
+    expect(res.change).toBe(`Move to ${second.name}`);
+
+    let got = await call<Card>("get_card", { card_id: card });
+    expect(got.list).toBe(first.name); // not moved yet
+    expect(got.proposals).toEqual([expect.objectContaining({ change: `Move to ${second.name}`, reason: "The roofer has replied", by: "Claude" })]);
+    expect((await as(fetchProposals)).map((p) => p.id)).toEqual([res.proposal]);
+
+    expect(await as(() => decideProposal(res.proposal, true))).toMatchObject({ status: "approved" });
+    got = await call<Card>("get_card", { card_id: card });
+    expect(got.list).toBe(second.name);
+    expect(got.proposals).toBeUndefined();
+    expect(await as(fetchProposals)).toEqual([]);
+    await close();
+  });
+
+  it("rejecting leaves the card as it was", async () => {
+    const { call, close, first, second, card, as } = await setup();
+    const { proposal } = await call<{ proposal: string }>("propose_change", { card_id: card, change: { action: "move", list: second.name }, reason: "Done?" });
+    expect(await as(() => decideProposal(proposal, false))).toMatchObject({ status: "rejected" });
+    expect((await call<Card>("get_card", { card_id: card })).list).toBe(first.name);
+    // Deciding again changes nothing.
+    expect(await as(() => decideProposal(proposal, true))).toMatchObject({ status: "rejected" });
+    await close();
+  });
+
+  it("refuses a proposal it couldn't carry out", async () => {
+    const { call, close, card } = await setup();
+    await expect(call("propose_change", { card_id: card, change: { action: "move", list: "No such list" }, reason: "x" })).rejects.toThrow(/No list called/);
+    await expect(call("propose_change", { card_id: card, change: { action: "link", into_card_id: card }, reason: "x" })).rejects.toThrow(/itself/);
+    await close();
+  });
+
+  it("proposes task and brief changes too, and approving makes them", async () => {
+    const { call, close, card, as } = await setup();
+    const t = await call<{ proposal: string }>("propose_change", { card_id: card, change: { action: "add_task", title: "Book scaffolding", owner: "me" }, reason: "Needed first" });
+    const br = await call<{ proposal: string }>("propose_change", { card_id: card, change: { action: "update_brief", waiting_on: "Roofer" }, reason: "Quote requested" });
+    await as(() => decideProposal(t.proposal, true));
+    await as(() => decideProposal(br.proposal, true));
+    const got = await call<{ tasks: { title: string; owner?: string }[]; brief: { waiting_on: string | null; updated_by: string | null } }>("get_card", { card_id: card });
+    expect(got.tasks).toEqual([expect.objectContaining({ title: "Book scaffolding", owner: "me" })]);
+    expect(got.brief).toMatchObject({ waiting_on: "Roofer", updated_by: "Claude" });
+    await close();
+  });
+
+  it("the user can let agents act directly, per kind of change", async () => {
+    const { call, close, second, card, as } = await setup();
+    await as(() => setAgentRule("move", "act"));
+    await expect(call("move_card", { card_id: card, list: second.name })).resolves.toMatchObject({ list: second.name });
+    // Notes and the brief are direct by default; turned to "propose", they're refused.
+    await expect(call("add_note", { card_id: card, text: "Called them" })).resolves.toBeTruthy();
+    await as(() => setAgentRule("brief", "propose"));
+    await expect(call("update_brief", { card_id: card, where_its_at: "x" })).rejects.toThrow(/approval/);
+    await close();
+  });
+});
