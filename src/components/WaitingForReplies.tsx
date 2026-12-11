@@ -70,7 +70,7 @@ export function WaitingForReplies({
   const dismiss = async (w: Waiting) => {
     const before = items;
     setItems((prev) => prev?.filter((x) => x.messageId !== w.messageId) ?? null);
-    const res = await notWaiting(w.messageId);
+    const res = await notWaiting(w.messageIds ?? w.messageId);
     if (res.error) {
       setItems(before);
       setError(res.error);
@@ -82,7 +82,7 @@ export function WaitingForReplies({
   const drop = (w: Waiting, remember: boolean) => {
     setItems((prev) => prev?.filter((x) => x.messageId !== w.messageId) ?? null);
     if (remember)
-      void notWaiting(w.messageId).then((res) => {
+      void notWaiting(w.messageIds ?? w.messageId).then((res) => {
         if (res.error) setError(res.error);
       });
   };
@@ -158,6 +158,11 @@ export function WaitingForReplies({
                     {w.done ? `✓ ${w.status}` : (w.status ?? "Not on the board")}
                   </span>
                   <span className="truncate">To {w.to.map(senderName).join(", ") || "(no one)"}</span>
+                  {w.emails > 1 && (
+                    <span className="shrink-0" title="Emails on this card where yours is the last word">
+                      · ✉ {w.emails}
+                    </span>
+                  )}
                 </div>
               </div>
               <div className={`flex shrink-0 gap-1.5 ${compact ? "flex-wrap items-center justify-between" : "flex-col items-end"}`}>

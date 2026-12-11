@@ -2391,6 +2391,8 @@ export type Waiting = {
   cardId: string | null; // the card it's on, to open (a thread added to a card opens that card)
   status: string | null; // its status on the Workspace, if it's in one
   done: boolean; // in a finished status
+  messageIds: string[]; // every sent message this stands for (a card's emails show once): "No reply needed" clears them all
+  emails: number; // how many of the card's emails are waiting
 };
 
 // Sent emails nobody has answered yet, minus the ones marked "No reply needed".
@@ -2411,9 +2413,26 @@ export async function fetchWaiting(): Promise<{ items: Waiting[]; error?: string
       const card = row?.parent ?? row;
       const at = card?.placements[0]?.lane;
       const labelIds = [...new Set([...w.labelIds, ...(row?.parent?.labelIds ?? [])])];
-      return { ...w, labelIds, cardId: card?.threadId ?? null, status: at?.name ?? null, done: !!at?.finished };
+      return { ...w, labelIds, cardId: card?.threadId ?? null, status: at?.name ?? null, done: !!at?.finished, messageIds: [w.messageId], emails: 1 };
     });
-    return { items };
+    // A card with several emails shows once: by the latest message sent on it,
+    // standing for the others too. Oldest first, as before.
+    const byCard = new Map<string, Waiting>();
+    for (const w of items) {
+      const key = w.cardId ?? w.threadId;
+      const had = byCard.get(key);
+      if (!had) byCard.set(key, w);
+      else {
+        const [older, newer] = had.date <= w.date ? [had, w] : [w, had];
+        byCard.set(key, {
+          ...newer,
+          labelIds: [...new Set([...older.labelIds, ...newer.labelIds])],
+          messageIds: [...older.messageIds, ...newer.messageIds],
+          emails: older.emails + newer.emails,
+        });
+      }
+    }
+    return { items: [...byCard.values()].sort((a, b) => a.date.localeCompare(b.date)) };
   } catch (e) {
     console.error("fetchWaiting failed", e);
     return { items: [], error: mailErrorMessage(e) };
@@ -2421,10 +2440,11 @@ export async function fetchWaiting(): Promise<{ items: Waiting[]; error?: string
 }
 
 // This sent message needs no answer. A later message in the thread is tracked again.
-export async function notWaiting(messageId: string): Promise<{ error?: string }> {
+export async function notWaiting(messageId: string | string[]): Promise<{ error?: string }> {
   const user = await requireUser();
-  if (!/^[\w-]{1,64}$/.test(messageId)) return { error: "That message can't be found." };
-  const list = [...new Set([...user.notWaiting, messageId])].slice(-500);
+  const ids = [messageId].flat();
+  if (!ids.length || ids.length > 50 || !ids.every((id) => /^[\w-]{1,64}$/.test(id))) return { error: "That message can't be found." };
+  const list = [...new Set([...user.notWaiting, ...ids])].slice(-500);
   await db.user.update({ where: { id: user.id }, data: { notWaiting: list } });
   return {};
 }
