@@ -1286,6 +1286,25 @@ export function LabelBoard({
     );
   };
 
+  // A group proposed together, all at once: one after another, then the board catches up once.
+  const decideAll = (ps: ProposalDTO[], approve: boolean) => {
+    const ids = new Set(ps.map((p) => p.id));
+    setProposals((prev) => prev.filter((x) => !ids.has(x.id)));
+    void (async () => {
+      const failed: string[] = [];
+      for (const p of ps) {
+        const res = await decideProposal(p.id, approve).catch(() => ({ error: "Couldn't reach the server." }) as { error: string; status?: string });
+        if (res.error) failed.push(`${p.summary}: ${res.error}`);
+      }
+      if (failed.length) {
+        setSaveError(`Couldn't make ${failed.length === 1 ? "one change" : `${failed.length} changes`}: ${failed.join("; ")}`);
+        loadProposals();
+      }
+      if (approve && ps.some((p) => ["move", "archive", "link"].includes(p.action))) window.location.reload();
+      else if (approve) void refreshEmails([...new Set(ps.map((p) => p.cardId))]).then((r) => mergeEmails(r.emails));
+    })();
+  };
+
   // "Got it": its new reply or New mark has been dealt with, without moving it.
   const acknowledge = (cardId: string) => {
     setEmails((prev) => {
@@ -1773,7 +1792,7 @@ export function LabelBoard({
             customised={customisedHere}
           />
           <div className="flex justify-end">
-            <ProposalsButton proposals={proposals} onDecide={decide} onOpen={openAny} />
+            <ProposalsButton proposals={proposals} onDecide={decide} onDecideAll={decideAll} onOpen={openAny} />
           </div>
         </div>
         {/* Kept (out of sight) while a row dragged from it is carried over to the lanes. */}

@@ -1,4 +1,5 @@
 import "server-only";
+import { randomUUID } from "crypto";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { addChatToCard, addNote, addThreadToCard, createTicket, deleteNote, fetchInboxTriage, searchEverything, updateCard, updateNote, updateTask, updateTicket } from "@/app/actions";
@@ -583,60 +584,79 @@ export function mcpServer(ctx: Ctx) {
     }),
   );
 
+  // A change an agent can propose, as the matching tool would take it.
+  const changeSchema = z.discriminatedUnion("action", [
+      z.object({ action: z.literal("move"), list: z.string().describe('a list name, or "inbox" to take it off the board') }),
+      z.object({ action: z.literal("archive") }),
+      z.object({ action: z.literal("link"), into_card_id: z.string().describe("the card it would join (merged in)") }),
+      z.object({ action: z.literal("add_label"), label: z.string() }),
+      z.object({ action: z.literal("remove_label"), label: z.string() }),
+      z.object({ action: z.literal("add_task"), title: z.string().min(1), due_date: z.string().optional(), owner: z.string().optional() }),
+      z.object({
+        action: z.literal("update_task"),
+        task_id: z.string(),
+        done: z.boolean().optional(),
+        title: z.string().optional(),
+        due_date: z.string().nullable().optional(),
+        owner: z.string().optional(),
+      }),
+      z.object({
+        action: z.literal("update_brief"),
+        where_its_at: z.string().optional(),
+        waiting_on: z.string().optional(),
+        waiting_since: z.string().optional(),
+        waiting_until: z.string().optional(),
+        decisions: listChange(z.string(), "decisions to take off"),
+        watch: listChange(z.string(), "items to take off"),
+        files: listChange(z.object({ label: z.string(), location: z.string() }), "labels or locations to take off"),
+      }),
+    ]);
+
   server.registerTool(
     "propose_change",
     {
-      title: "Propose a change",
+      title: "Propose changes",
       description:
-        "Ask the user to approve a change instead of making it: it waits on the card until they approve (it's made then) or reject it. Use for anything the user should decide, and whenever a tool says it needs approval.",
+        "Ask the user to approve changes instead of making them: each waits on its card until they approve (it's made then) or reject it. Give one change (card_id, change) or several in batch (shown together, to approve all at once). Use whenever a tool says it needs approval.",
       inputSchema: {
-        card_id: z.string(),
-        change: z
-          .discriminatedUnion("action", [
-            z.object({ action: z.literal("move"), list: z.string().describe('a list name, or "inbox" to take it off the board') }),
-            z.object({ action: z.literal("archive") }),
-            z.object({ action: z.literal("link"), into_card_id: z.string().describe("the card it would join (merged in)") }),
-            z.object({ action: z.literal("add_label"), label: z.string() }),
-            z.object({ action: z.literal("remove_label"), label: z.string() }),
-            z.object({ action: z.literal("add_task"), title: z.string().min(1), due_date: z.string().optional(), owner: z.string().optional() }),
-            z.object({
-              action: z.literal("update_task"),
-              task_id: z.string(),
-              done: z.boolean().optional(),
-              title: z.string().optional(),
-              due_date: z.string().nullable().optional(),
-              owner: z.string().optional(),
-            }),
-            z.object({
-              action: z.literal("update_brief"),
-              where_its_at: z.string().optional(),
-              waiting_on: z.string().optional(),
-              waiting_since: z.string().optional(),
-              waiting_until: z.string().optional(),
-              decisions: listChange(z.string(), "decisions to take off"),
-              watch: listChange(z.string(), "items to take off"),
-              files: listChange(z.object({ label: z.string(), location: z.string() }), "labels or locations to take off"),
-            }),
-          ])
-          .describe("the change, as the matching tool would take it, with its action"),
-        reason: z.string().min(1).describe("why: shown to the user beside the change"),
+        card_id: z.string().optional().describe("the card, for a single change"),
+        change: changeSchema.optional().describe("a single change, with its action"),
+        batch: z
+          .array(z.object({ card_id: z.string(), change: changeSchema, reason: z.string().optional().describe("this one's own reason, if it differs") }))
+          .max(50)
+          .optional()
+          .describe("several changes at once, across cards"),
+        reason: z.string().min(1).describe("why: shown to the user beside the change(s)"),
       },
     },
-    as(ctx, async ({ card_id, change, reason }: { card_id: string; change: Change; reason: string }) => {
+    as(ctx, async (args: { card_id?: string; change?: Change; batch?: { card_id: string; change: Change; reason?: string }[]; reason: string }) => {
       const b = await board();
-      const e = await cardFor(b.user.id, card_id);
-      if (typeof e === "string") return fail(e);
-      const c = change.action === "link" ? { ...change, into_card_id: (await cardIdByNumber(b.user.id, change.into_card_id)) ?? change.into_card_id } : change;
-      const problem = await checkChange(b, e, c);
-      if (problem) return fail(problem);
-      const task = c.action === "update_task" ? e.tasks.find((t) => t.id === c.task_id) : undefined;
-      const summary = describeChange(b, c, task?.title);
-      const row = await db.email.findUniqueOrThrow({ where: { userId_threadId: { userId: b.user.id, threadId: e.threadId } }, select: { id: true } });
-      const p = await db.changeProposal.create({
-        data: { userId: b.user.id, emailId: row.id, agent: ctx.agent ?? "Agent", change: c, summary, reason: reason.trim().slice(0, 500) },
-      });
-      await log(b.user.id, e.threadId, `proposed: ${summary}`);
-      return ok({ proposal: p.id, status: "pending", change: summary, kind: CHANGE_KIND[c.action] });
+      const items = args.batch?.length ? args.batch : args.card_id && args.change ? [{ card_id: args.card_id, change: args.change }] : [];
+      if (!items.length) return fail("Give card_id and change, or batch.");
+      // Check them all first: none is queued if any couldn't be carried out.
+      const ready: { e: BoardEmail; c: Change; reason: string; summary: string; emailId: string }[] = [];
+      for (const [i, it] of items.entries()) {
+        const where = items.length > 1 ? `Change ${i + 1}: ` : "";
+        const cardId = (await cardIdByNumber(b.user.id, it.card_id)) ?? it.card_id;
+        const e = await cardFor(b.user.id, cardId);
+        if (typeof e === "string") return fail(where + e);
+        const c = it.change.action === "link" ? { ...it.change, into_card_id: (await cardIdByNumber(b.user.id, it.change.into_card_id)) ?? it.change.into_card_id } : it.change;
+        const problem = await checkChange(b, e, c);
+        if (problem) return fail(where + problem);
+        const task = c.action === "update_task" ? e.tasks.find((t) => t.id === c.task_id) : undefined;
+        const row = await db.email.findUniqueOrThrow({ where: { userId_threadId: { userId: b.user.id, threadId: e.threadId } }, select: { id: true } });
+        ready.push({ e, c, reason: ("reason" in it && it.reason) || args.reason, summary: describeChange(b, c, task?.title), emailId: row.id });
+      }
+      const batchId = ready.length > 1 ? randomUUID() : null;
+      const out = [];
+      for (const r of ready) {
+        const p = await db.changeProposal.create({
+          data: { userId: b.user.id, emailId: r.emailId, agent: ctx.agent ?? "Agent", change: r.c, summary: r.summary, reason: r.reason.trim().slice(0, 500), batchId },
+        });
+        await log(b.user.id, r.e.threadId, `proposed: ${r.summary}`);
+        out.push({ proposal: p.id, card: r.e.threadId, change: r.summary, kind: CHANGE_KIND[r.c.action] });
+      }
+      return ok(out.length === 1 ? { ...out[0], status: "pending" } : { status: "pending", batch: batchId, proposals: out });
     }),
   );
 

@@ -35,7 +35,18 @@ function Row({ p, onDecide, onOpen }: { p: ProposalDTO; onDecide: Decide; onOpen
 }
 
 // On the board: how many changes agents are waiting on you for, and the list.
-export function ProposalsButton({ proposals, onDecide, onOpen }: { proposals: ProposalDTO[]; onDecide: Decide; onOpen: (cardId: string) => void }) {
+// Changes proposed together show as one group, to approve or reject at once.
+export function ProposalsButton({
+  proposals,
+  onDecide,
+  onDecideAll,
+  onOpen,
+}: {
+  proposals: ProposalDTO[];
+  onDecide: Decide;
+  onDecideAll: (ps: ProposalDTO[], approve: boolean) => void;
+  onOpen: (cardId: string) => void;
+}) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -45,6 +56,16 @@ export function ProposalsButton({ proposals, onDecide, onOpen }: { proposals: Pr
     return () => document.removeEventListener("mousedown", close);
   }, [open]);
   if (!proposals.length) return null;
+  const groups: ProposalDTO[][] = [];
+  for (const p of proposals) {
+    const g = p.batchId ? groups.find((x) => x[0].batchId === p.batchId) : undefined;
+    if (g) g.push(p);
+    else groups.push([p]);
+  }
+  const openCard = (id: string) => {
+    setOpen(false);
+    onOpen(id);
+  };
   return (
     <div ref={box} className="relative">
       <button onClick={() => setOpen((v) => !v)} aria-expanded={open} className="btn btn-warn font-bold" title="Changes agents have proposed, waiting for you">
@@ -52,18 +73,31 @@ export function ProposalsButton({ proposals, onDecide, onOpen }: { proposals: Pr
       </button>
       {open && (
         <div className="paper animate-pop absolute top-full right-0 z-40 mt-1.5 max-h-[70vh] w-96 max-w-[90vw] overflow-y-auto rounded-2xl border border-line p-2 shadow-2xl">
-          <ul className="space-y-1.5">
-            {proposals.map((p) => (
-              <Row
-                key={p.id}
-                p={p}
-                onDecide={onDecide}
-                onOpen={(id) => {
-                  setOpen(false);
-                  onOpen(id);
-                }}
-              />
-            ))}
+          <ul className="space-y-2">
+            {groups.map((g) =>
+              g.length === 1 ? (
+                <Row key={g[0].id} p={g[0]} onDecide={onDecide} onOpen={openCard} />
+              ) : (
+                <li key={g[0].batchId} className="rounded-2xl border border-line-strong p-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5 px-1.5 pb-1.5">
+                    <span className="mr-auto text-xs font-semibold text-muted">
+                      {g[0].agent} · {g.length} changes together
+                    </span>
+                    <button onClick={() => onDecideAll(g, false)} className="btn btn-danger" title="Don't make any of these">
+                      Reject all
+                    </button>
+                    <button onClick={() => onDecideAll(g, true)} className="btn btn-add" title="Make all of these now">
+                      ✓ Approve all
+                    </button>
+                  </div>
+                  <ul className="space-y-1.5">
+                    {g.map((p) => (
+                      <Row key={p.id} p={p} onDecide={onDecide} onOpen={openCard} />
+                    ))}
+                  </ul>
+                </li>
+              ),
+            )}
           </ul>
         </div>
       )}

@@ -378,6 +378,7 @@ model ChangeProposal {
   change    Json // what to do, as propose_change took it: { action, ... }
   summary   String // the change in words, as shown
   reason    String    @default("")
+  batchId   String? // proposed together in one call: shown as one group, approved or rejected together
   status    String    @default("pending") // pending | approved | rejected | failed
   result    String    @default("") // after approving: what happened, or why it failed
   createdAt DateTime  @default(now())

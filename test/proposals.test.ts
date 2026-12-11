@@ -85,4 +85,34 @@ describe("MCP: proposals and approval", () => {
     await expect(call("update_brief", { card_id: card, where_its_at: "x" })).rejects.toThrow(/approval/);
     await close();
   });
+
+  it("takes several changes across cards in one call, grouped, and queues none if one is wrong", async () => {
+    const { call, close, first, second, card, as } = await setup();
+    const other = (await call<{ card: string }>("create_ticket", { title: "Gutter", list: first.name })).card;
+    await expect(
+      call("propose_change", {
+        batch: [
+          { card_id: card, change: { action: "move", list: second.name } },
+          { card_id: other, change: { action: "move", list: "No such list" } },
+        ],
+        reason: "Board pass",
+      }),
+    ).rejects.toThrow(/Change 2: No list called/);
+    expect(await as(fetchProposals)).toEqual([]);
+
+    const res = await call<{ batch: string; proposals: { proposal: string; card: string }[] }>("propose_change", {
+      batch: [
+        { card_id: card, change: { action: "move", list: second.name } },
+        { card_id: "#2", change: { action: "move", list: second.name }, reason: "Roofer booked" },
+      ],
+      reason: "Board pass",
+    });
+    expect(res.proposals.map((p) => p.card)).toEqual([card, other]);
+    const queued = await as(fetchProposals);
+    expect(new Set(queued.map((p) => p.batchId))).toEqual(new Set([res.batch]));
+    expect(queued.map((p) => p.reason)).toEqual(["Board pass", "Roofer booked"]);
+    for (const p of queued) await as(() => decideProposal(p.id, true));
+    expect((await call<Card>("get_card", { card_id: other })).list).toBe(second.name);
+    await close();
+  });
 });

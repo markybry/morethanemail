@@ -18,6 +18,7 @@ export type ProposalDTO = {
   action: string; // move, archive, link, add_label, remove_label, add_task, update_task, update_brief
   summary: string;
   reason: string;
+  batchId: string | null; // proposed together with others in one call
   at: string;
 };
 
@@ -38,6 +39,7 @@ export async function fetchProposals(): Promise<ProposalDTO[]> {
     action: String((r.change as { action?: unknown })?.action ?? ""),
     summary: r.summary,
     reason: r.reason,
+    batchId: r.batchId,
     at: r.createdAt.toISOString(),
   }));
 }
