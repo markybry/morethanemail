@@ -43,9 +43,30 @@ export const CardBoardContext = createContext<{
   label: (threadId: string) => void; // add a label, without filing
   remove: (threadId: string) => void; // to Gmail's Trash
   gmail: (threadId: string) => void; // a double-click: straight to the email in Gmail
+  acknowledge: (threadId: string) => void; // its new reply or New mark dealt with, without moving it
 } | null>(null);
 
 const LATEST_SHOWN = 3;
+
+// On a card's New or replied band: dealt with, without moving it or answering.
+// Reading the card doesn't clear the band; this, a move, or a reply does.
+function AckButton({ onAck }: { onAck: () => void }) {
+  return (
+    <button
+      onPointerDown={(e) => e.stopPropagation()}
+      onClick={(e) => {
+        e.stopPropagation();
+        onAck();
+      }}
+      onDoubleClick={(e) => e.stopPropagation()}
+      className="-my-0.5 flex h-5 w-5 shrink-0 items-center justify-center self-center rounded-full bg-cream/90 text-[0.6875rem] font-extrabold text-ink shadow-sm hover:bg-cream"
+      title="Got it: dealt with for now (the next reply marks it again)"
+      aria-label="Acknowledge"
+    >
+      ✓
+    </button>
+  );
+}
 
 type Happening = { key: string; at: string; icon: string; who?: string; text: string; fresh?: boolean };
 
@@ -151,6 +172,7 @@ export function CardFace({
                 {timeAgo(age.since)}
               </span>
             )}
+            {board && <AckButton onAck={() => board.acknowledge(email.threadId)} />}
           </div>
         </div>
       )}
@@ -164,6 +186,7 @@ export function CardFace({
             <span className="shrink-0 font-semibold opacity-80" title={new Date(reply.date).toLocaleString()}>
               {timeAgo(reply.date)}
             </span>
+            {board && <AckButton onAck={() => board.acknowledge(email.threadId)} />}
           </div>
           {reply.snippet && <div className={`${compact ? "truncate" : "line-clamp-2"} leading-snug opacity-90`}>{reply.snippet}</div>}
         </div>

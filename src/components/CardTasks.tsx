@@ -62,7 +62,7 @@ export function TaskList(p: Props) {
   };
 
   return (
-    <Section title={`Tasks${email.tasks.length ? ` · ${done.length}/${email.tasks.length} done` : ""}`}>
+    <Section id="tasks" title={`Tasks${email.tasks.length ? ` · ${done.length}/${email.tasks.length} done` : ""}`}>
       <div className="relative">
       {cheer > 0 && (
         <span key={cheer} className="animate-cheer pointer-events-none absolute -top-3 left-3 z-10 rounded-full bg-moss px-2 py-0.5 text-xs font-bold text-cream shadow">

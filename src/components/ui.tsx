@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { useStoredFlag } from "@/lib/stored";
 import { FoldHeader } from "./PanelToggle";
 
 // Text that becomes an input on click; saves on Enter or blur.
@@ -178,30 +179,61 @@ export function KebabMenu({
   );
 }
 
-// A section that folds, for what's seldom needed. Its contents stay put while
-// folded, so anything they keep up to date carries on.
-export function FoldSection({ title, count, initial = false, children }: { title: string; count?: number; initial?: boolean; children: React.ReactNode }) {
-  const [open, setOpen] = useState(initial);
-  return (
-    <section className="animate-rise border-t border-dashed border-line px-5 py-3">
-      <FoldHeader title={title} open={open} onToggle={() => setOpen(!open)}>
+// A section of the card panel. Every one folds, and stays as it was left (per
+// section, in this browser). Folded, its contents aren't loaded at all, so a
+// folded email isn't fetched (or marked read). A section inside another (the
+// parts of Messages, Files) shows as a lighter sub-section.
+const InSection = createContext(false);
+
+export function Section({
+  id,
+  title,
+  count,
+  action,
+  defaultOpen = true,
+  children,
+}: {
+  id?: string; // what its open state is remembered by: give one when the title changes (it has a count in it)
+  title: string;
+  count?: number;
+  action?: React.ReactNode;
+  defaultOpen?: boolean;
+  children: React.ReactNode;
+}) {
+  const nested = useContext(InSection);
+  const [open, toggle] = useStoredFlag(`mte.card.${id ?? title}`, defaultOpen);
+  const header = (
+    <div className="flex items-center gap-2">
+      <FoldHeader title={title} open={open} onToggle={toggle} className="min-w-0 flex-1">
         {!!count && <span className="text-xs font-semibold text-muted">{count}</span>}
       </FoldHeader>
-      <div className="mt-2" hidden={!open}>
-        {children}
+      {open && action && <div className="ml-auto">{action}</div>}
+    </div>
+  );
+  if (nested)
+    return (
+      <div className="mt-3 border-l-2 border-line pl-3 first:mt-1">
+        {header}
+        {open && <div className="mt-1.5">{children}</div>}
       </div>
+    );
+  return (
+    <section className={`animate-rise border-t border-dashed border-line px-5 ${open ? "py-3.5" : "py-2"}`}>
+      {header}
+      {open && (
+        <InSection.Provider value={true}>
+          <div className="mt-2">{children}</div>
+        </InSection.Provider>
+      )}
     </section>
   );
 }
 
-export function Section({ title, children, action }: { title: string; children: React.ReactNode; action?: React.ReactNode }) {
+// One that starts folded until opened, for what's seldom needed.
+export function FoldSection({ title, count, initial = false, children }: { title: string; count?: number; initial?: boolean; children: React.ReactNode }) {
   return (
-    <section className="animate-rise border-t border-dashed border-line px-5 py-4">
-      <div className="mb-2 flex items-center">
-        <h3 className="text-sm font-semibold text-terracotta">{title}</h3>
-        <div className="ml-auto">{action}</div>
-      </div>
+    <Section title={title} count={count} defaultOpen={initial}>
       {children}
-    </section>
+    </Section>
   );
 }

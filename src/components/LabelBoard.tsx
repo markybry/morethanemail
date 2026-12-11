@@ -20,7 +20,7 @@ import {
 } from "@dnd-kit/core";
 import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable } from "@dnd-kit/sortable";
 import { CSS, getEventCoordinates } from "@dnd-kit/utilities";
-import { addThreadToCard, rememberSenders, archiveDoneCards, unarchiveCards, restoreLastArchive, applyLaneTemplate, arrangeEmails, createLane, createWorkspace, deleteLaneTemplate, deleteTicket, deleteLane, ignoreSenders, unignoreSender, markOpened, linkCards, messagesToCard, chatToCard, addMessagesToCard, removeThreadFromCard, renameLane, setHidden, setHiddenMany, createTicket, trashCard, unlinkCards, untrashCard, reorderLanes, saveLaneCustom, saveLaneTemplate, setEmailLabels, setLaneFinished, updateTask } from "@/app/actions";
+import { acknowledgeCard, addThreadToCard, rememberSenders, archiveDoneCards, unarchiveCards, restoreLastArchive, applyLaneTemplate, arrangeEmails, createLane, createWorkspace, deleteLaneTemplate, deleteTicket, deleteLane, ignoreSenders, unignoreSender, markOpened, linkCards, messagesToCard, chatToCard, addMessagesToCard, removeThreadFromCard, renameLane, setHidden, setHiddenMany, createTicket, trashCard, unlinkCards, untrashCard, reorderLanes, saveLaneCustom, saveLaneTemplate, setEmailLabels, setLaneFinished, updateTask } from "@/app/actions";
 import { fetchChats, refreshEmails } from "@/lib/reads";
 import type { ChatDTO, BoardEmail, LaneCustom, LaneDTO, LaneTemplateDTO, ThreadSnapshot, WorkspaceDTO } from "@/lib/types";
 import { CardFace, CardBoardContext, type CardAge, type DropLine } from "./CardFace";
@@ -1258,6 +1258,16 @@ export function LabelBoard({
     if (e && openInGmail(e)) setSelected((cur) => (cur === threadId ? null : cur));
   };
 
+  // "Got it": its new reply or New mark has been dealt with, without moving it.
+  const acknowledge = (cardId: string) => {
+    setEmails((prev) => {
+      const e = prev[cardId];
+      if (!e) return prev;
+      const threads = e.threads.map((t) => ({ ...t, newReply: false }));
+      return { ...prev, [cardId]: { ...e, threads, newReply: false, fresh: false } };
+    });
+    void acknowledgeCard(cardId).then(reloadPins, () => {});
+  };
   const cardBoard = {
     toggleTask,
     ageOf,
@@ -1275,6 +1285,7 @@ export function LabelBoard({
     label: (threadId: string) => setLabelAsk([threadId]),
     remove: (threadId: string) => void trash(threadId),
     gmail: (threadId: string) => openGmail(threadId),
+    acknowledge,
   };
 
 
@@ -1599,12 +1610,12 @@ export function LabelBoard({
     return () => window.removeEventListener("keydown", onKey);
   });
 
-  // Opening a card notes when, for Today's "Opened today".
+  // Opening a card notes when, for Today's "Opened today". It isn't dealt with
+  // by being opened: New and new replies stay marked until it's moved,
+  // acknowledged, or answered.
   useEffect(() => {
     if (!selected) return;
     void markOpened(selected).catch(() => {});
-    // Opened: no longer new (the server notes it too).
-    setEmails((prev) => (prev[selected]?.fresh ? { ...prev, [selected]: { ...prev[selected], fresh: false } } : prev));
   }, [selected]);
   // Moved to another list by hand: no longer new either.
   const laneWas = useRef(laneOfCard);
@@ -1620,15 +1631,14 @@ export function LabelBoard({
     });
   }, [laneOfCard]);
 
-  // Opening a thread on a card marks that thread seen (Gmail itself is untouched).
+  // Opening a thread on a card reads it (and marks it read in Gmail). Its new
+  // reply stays marked: reading isn't dealing with it.
   const seenThread = (cardId: string, threadId: string) => {
     setEmails((prev) => {
       const e = prev[cardId];
-      if (!e) return prev;
-      const threads = e.threads.map((t) => (t.threadId === threadId ? { ...t, newReply: false } : t));
-      return { ...prev, [cardId]: { ...e, threads, newReply: threads.some((t) => t.newReply), unread: threadId === cardId ? false : e.unread } };
+      if (!e || threadId !== cardId || !e.unread) return prev;
+      return { ...prev, [cardId]: { ...e, unread: false } };
     });
-    reloadPins(); // the server marked it seen as it loaded: the sidebar's counts drop
   };
 
   // Where a status added on this label can sit: any it inherits.
@@ -2113,6 +2123,7 @@ export function LabelBoard({
             return undefined;
           }}
           onTrash={() => void trash(selectedEmail.threadId)}
+          onAcknowledge={() => acknowledge(selectedEmail.threadId)}
           onIgnoreSender={
             !!me && senderAddress(selectedEmail.from) === me.toLowerCase() ? undefined : () => void ignoreSender(selectedEmail.threadId)
           }

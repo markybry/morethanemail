@@ -8,10 +8,11 @@ import type { BoardEmail } from "@/lib/types";
 import { shortDate } from "@/lib/format";
 import { Section } from "./ui";
 
-// The card's brief, first on the card: where it's at, who it's waiting on,
-// what's been decided, what to watch out for, and where the files are. Each
+// The card's brief: where it's at, who it's waiting on, what's been decided and
+// what to watch out for. (Its files show in the card's Files section.) Each
 // part saves on its own; the footer says when it last changed and by whom.
-export function CardBrief({ email, onChange }: { email: BoardEmail; onChange: (e: BoardEmail) => void }) {
+// Saves part of the brief and puts the result on the card.
+function useSaveBrief(email: BoardEmail, onChange: (e: BoardEmail) => void) {
   const [error, setError] = useState("");
   const save = async (patch: BriefPatch) => {
     setError("");
@@ -27,6 +28,22 @@ export function CardBrief({ email, onChange }: { email: BoardEmail; onChange: (e
       throw e;
     }
   };
+  return { save, error };
+}
+
+// The brief's files: shown apart, in the card's Files section with its links and meetings.
+export function BriefFiles({ email, onChange }: { email: BoardEmail; onChange: (e: BoardEmail) => void }) {
+  const { save, error } = useSaveBrief(email, onChange);
+  return (
+    <Section id="brief-files" title="Documents" count={email.brief.files.length}>
+      <Files files={email.brief.files} onAdd={(f) => save({ files: { add: [f] } })} onRemove={(loc) => save({ files: { remove: [loc] } })} />
+      {error && <p className="mt-1 text-sm text-bad-ink">{error}</p>}
+    </Section>
+  );
+}
+
+export function CardBrief({ email, onChange }: { email: BoardEmail; onChange: (e: BoardEmail) => void }) {
+  const { save, error } = useSaveBrief(email, onChange);
   const { brief } = email;
   const age = briefAgeDays(brief.updatedAt);
   // Still being worked on (in a list, not finished) and not touched for a while.
@@ -54,7 +71,6 @@ export function CardBrief({ email, onChange }: { email: BoardEmail; onChange: (e
           onAdd={(v) => save({ watch: { add: [v] } })}
           onRemove={(v) => save({ watch: { remove: [v] } })}
         />
-        <Files files={brief.files} onAdd={(f) => save({ files: { add: [f] } })} onRemove={(loc) => save({ files: { remove: [loc] } })} />
         {error && <p className="text-sm text-bad-ink">{error}</p>}
         {stale ? (
           <p className="rounded-xl bg-warn-bg px-2.5 py-1.5 text-xs font-semibold text-warn-ink">
@@ -223,7 +239,7 @@ function Files({
   const [location, setLocation] = useState("");
   return (
     <div>
-      <Label hint="A Drive path, web address or folder on your computer">Files</Label>
+      <p className="mb-1 text-xs text-muted">A Drive path, web address or folder on your computer.</p>
       {files.length > 0 && (
         <ul className="mb-1.5 space-y-1">
           {files.map((f) => (

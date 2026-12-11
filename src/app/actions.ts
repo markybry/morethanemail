@@ -260,6 +260,9 @@ export async function refreshEmails(threadIds: string[]): Promise<{ emails: Boar
         }),
       ),
     );
+    // Answered by the user (their message is the latest): no longer a new reply.
+    const mine = live.filter((t) => senderAddress(t.from) === user.email.toLowerCase()).map((t) => t.threadId);
+    if (mine.length) await markSeen(user.id, { threadIds: mine });
     // Confirmed unchanged up to now: move their version on, so the next check starts from here.
     if (current && unchanged.length)
       await db.email.updateMany({ where: { userId: user.id, threadId: { in: unchanged } }, data: { historyId: current } });
@@ -374,7 +377,14 @@ export async function fetchThread(threadId: string): Promise<{ thread: ThreadDet
       await db.email.upsert({
         where: { userId_threadId: { userId: user.id, threadId } },
         create: { userId: user.id, threadId, ...snapshotData(snap), lastSeenAt: new Date(last.date), openedAt: new Date() },
-        update: { from: last.from, date: new Date(last.date), lastSeenAt: new Date(last.date), openedAt: new Date() },
+        // Reading isn't dealing with it: a new reply stays marked until the card is
+        // moved, acknowledged, or answered (the user's own message is the latest).
+        update: {
+          from: last.from,
+          date: new Date(last.date),
+          openedAt: new Date(),
+          ...(senderAddress(last.from) === user.email.toLowerCase() ? { lastSeenAt: new Date(last.date) } : {}),
+        },
       });
     }
     return { thread };
@@ -1213,6 +1223,8 @@ export async function arrangeEmails(
     // was), so the next reply shows as new even if it was never opened here.
     db.$executeRaw`UPDATE "Email" SET "lastSeenAt" = "date" WHERE "lastSeenAt" IS NULL AND "id" = ANY(${[...idOf.values()]})`,
   ]);
+  // Moved to another list: whatever was new on it has been dealt with.
+  if (moves.length) await markSeen(user.id, { ids: moves.map((m) => m.emailId) });
   // The calendar's Done entry: on the day a card goes into a finished status;
   // gone again if it comes back out (its newer one replaces it if it's done again).
   const finished = new Set(
@@ -2477,11 +2489,31 @@ export async function triageWaiting(threadIds: string[]): Promise<{ emails: Boar
 
 // A card was opened: noted for "Opened today", tickets with no email too (an
 // email's own opening is noted when it's read).
+// Opened: noted for Today's "Opened today". Not dealt with: a card marked New or
+// with a new reply stays so until it's moved, acknowledged or answered.
 export async function markOpened(threadId: string): Promise<void> {
   const user = await requireUser();
   await db.email.updateMany({ where: { userId: user.id, threadId }, data: { openedAt: new Date() } });
-  // Opened: no longer new on the board.
-  await db.placement.updateMany({ where: { fresh: true, email: { userId: user.id, threadId } }, data: { fresh: false } });
+}
+
+// Cards (with their emails) seen up to their latest message, and no longer New.
+// By card row id, or by thread id (a thread stands for its card).
+async function markSeen(userId: string, by: { ids?: string[]; threadIds?: string[] }) {
+  const rows = by.threadIds?.length
+    ? await db.email.findMany({ where: { userId, threadId: { in: by.threadIds } }, select: { id: true, parentId: true } })
+    : [];
+  const cards = [...new Set([...(by.ids ?? []), ...rows.map((r) => r.parentId ?? r.id)])];
+  if (!cards.length) return;
+  await db.$executeRaw`UPDATE "Email" SET "lastSeenAt" = "date" WHERE "userId" = ${userId} AND ("id" = ANY(${cards}) OR "parentId" = ANY(${cards}))`;
+  await db.placement.updateMany({ where: { emailId: { in: cards }, fresh: true }, data: { fresh: false } });
+}
+
+// "Got it": the card's new reply (or its New mark) has been dealt with, without
+// moving it or answering. The next reply marks it again.
+export async function acknowledgeCard(threadId: string): Promise<void> {
+  const user = await requireUser();
+  await markSeen(user.id, { threadIds: [threadId] });
+  revalidateBoards();
 }
 
 // Opened lately, wherever they are (a thread added to a card shows as the card),

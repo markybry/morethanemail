@@ -19,7 +19,7 @@ import { Chevron } from "./PanelToggle";
 import { CardBoardContext } from "./CardFace";
 import { useMail } from "./MailContext";
 import { LabelPicker } from "./LabelPicker";
-import { CardBrief } from "./CardBrief";
+import { BriefFiles, CardBrief } from "./CardBrief";
 
 export const UNSORTED = "__unsorted";
 
@@ -39,6 +39,7 @@ type Props = {
   onDelete: () => Promise<void>; // only for tickets with no email
   onTrash: () => void; // a card with email: move its emails to Gmail's Trash
   onIgnoreSender?: () => void; // its sender's mail stays out of To do from now on (not for your own)
+  onAcknowledge?: () => void; // its New or new-reply mark dealt with, without moving it
   onClose: () => void;
 };
 
@@ -76,6 +77,12 @@ export function EmailPanel(p: Props) {
           className="w-full text-xl font-semibold text-walnut"
         />
         <div className="mt-1 flex flex-wrap items-center gap-2 text-sm text-muted">
+          {(email.newReply || email.fresh) && p.onAcknowledge && (
+            // Reading it doesn't clear its New or replied mark: this does (or moving it, or answering).
+            <button onClick={p.onAcknowledge} className="btn btn-add" title="Got it: dealt with for now. The next reply marks it again.">
+              ✓ Acknowledge
+            </button>
+          )}
           {email.number !== null && <CardNumber number={email.number} />}
           <ListPicker threadId={email.threadId} />
           {email.local && emailCount === 0 ? (
@@ -116,9 +123,8 @@ export function EmailPanel(p: Props) {
         </div>
       </DrawerHeader>
 
-      {/* The brief first (what's going on), then what it's about, its labels and
-          its tasks in order; the emails and the rest come after. */}
-      <CardBrief email={email} onChange={onChange} />
+      {/* What it is (description, labels), what's going on (brief), what to do
+          (tasks), then its messages, notes and files. Every section folds. */}
       {email.local && (
         <TextBlock
           title="Description"
@@ -132,29 +138,35 @@ export function EmailPanel(p: Props) {
       )}
       {/* A ticket has labels too (kept in the app), with its linked emails' as well. */}
       <Labels email={email} here={p.workspaceLabelId} onLabelsChange={p.onLabelsChange} />
+      <CardBrief email={email} onChange={onChange} />
       <TaskList email={email} snapshot={snapshot(email)} onChange={onChange} />
-      {newest && (
-        <Section title={emailCount > 1 ? "Latest email" : "Email"}>
-          <ThreadView
-            key={newest.threadId}
-            threadId={newest.threadId}
-            onLoaded={() => p.onSeenThread(newest.threadId)}
-            highlight={{ from: newest.from, date: newest.date, text: newest.snippet }}
-          />
-        </Section>
-      )}
-      {email.messages.length > 0 && <Messages email={email} onChange={onChange} />}
-      <Linked
-        email={email}
-        onSeenThread={p.onSeenThread}
-        onAddThread={p.onAddThread}
-        onRemoveThread={p.onRemoveThread}
-        choices={email.local ? [] : p.cardChoices}
-        onAddToCard={p.onAddToCard}
-      />
+      <Section id="messages" title="Messages" count={emailCount + email.messages.length + email.tickets.length}>
+        {newest && (
+          <Section id="latest-email" title={emailCount > 1 ? "Latest email" : "Email"}>
+            <ThreadView
+              key={newest.threadId}
+              threadId={newest.threadId}
+              onLoaded={() => p.onSeenThread(newest.threadId)}
+              highlight={{ from: newest.from, date: newest.date, text: newest.snippet }}
+            />
+          </Section>
+        )}
+        {email.messages.length > 0 && <Messages email={email} onChange={onChange} />}
+        <Linked
+          email={email}
+          onSeenThread={p.onSeenThread}
+          onAddThread={p.onAddThread}
+          onRemoveThread={p.onRemoveThread}
+          choices={email.local ? [] : p.cardChoices}
+          onAddToCard={p.onAddToCard}
+        />
+      </Section>
       <Notes email={email} onChange={onChange} />
-      <Links email={email} onChange={onChange} />
-      <Meetings email={email} snapshot={snapshot(email)} onChange={onChange} />
+      <Section id="files" title="Files" count={email.brief.files.length + email.links.length + email.events.length}>
+        <BriefFiles email={email} onChange={onChange} />
+        <Links email={email} onChange={onChange} />
+        <Meetings email={email} snapshot={snapshot(email)} onChange={onChange} />
+      </Section>
     </Drawer>
   );
 }
@@ -330,7 +342,7 @@ function Linked({
     });
 
   return (
-    <Section title={`Linked emails and tickets${count ? ` · ${count}` : ""}`}>
+    <Section id="linked" title={`Linked emails and tickets${count ? ` · ${count}` : ""}`}>
       {count === 0 && <p className="text-sm text-muted">{threads.length ? "Just the email above." : "Nothing linked yet."}</p>}
       {count > 0 && (
         <div className="space-y-1.5">
@@ -744,7 +756,7 @@ function Messages({ email, onChange }: { email: BoardEmail; onChange: (e: BoardE
   const [error, setError] = useState("");
   const chats = [...new Set(email.messages.map((m) => m.chat))];
   return (
-    <Section title={`WhatsApp · ${email.messages.length}`}>
+    <Section id="chat" title={`WhatsApp · ${email.messages.length}`}>
       <div className="space-y-3">
         {chats.map((chat) => (
           <div key={chat}>

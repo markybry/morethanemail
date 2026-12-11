@@ -244,6 +244,7 @@ export function mcpServer(ctx: Ctx) {
         kind: e.local && e.threads.every((t) => isLocalThread(t.threadId)) ? "ticket" : "email",
         list: lane ? listName(b.lanes, lane) : null,
         labels: labelNames(b, cardLabelIds(e)),
+        newReply: e.newReply || undefined, // a reply not yet dealt with (moved, acknowledged or answered)
         // What's going on: read this first.
         brief: briefOut({ ...e.brief, whereItsAt: e.summary }),
         description: e.local ? e.snippet : undefined,
