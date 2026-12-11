@@ -550,7 +550,8 @@ function Labels({
               id === here ? "border-terracotta/50 bg-accent-soft text-accent-ink" : "border-line bg-row text-bark"
             }`}
           >
-            <Link href={`/l/${encodeURIComponent(id)}?thread=${email.threadId}`} className="hover:underline">
+            {/* To the label's board, with the card closed: you go there to see the board. */}
+            <Link href={`/l/${encodeURIComponent(id)}`} className="hover:underline">
               {nameOf(id)!.split("/").join(" › ")}
             </Link>
             <button
