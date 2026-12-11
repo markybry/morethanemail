@@ -18,11 +18,13 @@ import {
   updateTicket,
 } from "@/app/actions";
 import { boardEmailsFor, cardIdByNumber, ensureMainWorkflow, loadWorkspace } from "./board";
+import { saveBrief } from "./brief";
 import { db } from "./db";
 import { listLabels, type MailLabel } from "./mail";
 import { requireUser, runAs } from "./session";
 import type { BoardEmail, LaneDTO, ThreadSnapshot } from "./types";
 import { isLocalThread } from "./format";
+import type { BriefFile, ListChange } from "./briefOps";
 
 // The board over MCP: the same lists, cards, labels, tasks and notes as the
 // page, read and changed through the app's own functions (acting as the user
@@ -100,9 +102,34 @@ const summary = (b: Board, e: BoardEmail) => {
     labels: labelNames(b, cardLabelIds(e)),
     emails: e.threads.filter((t) => !isLocalThread(t.threadId)).length,
     newReply: e.newReply || undefined,
+    // Enough of the brief to sort the board without opening every card.
+    where_its_at: e.summary || undefined,
+    waiting_on: e.brief.waitingOn ? { who: e.brief.waitingOn, since: e.brief.waitingSince?.slice(0, 10) } : undefined,
     nextTask: next ? { id: next.id, title: next.title, due: next.dueDate } : undefined,
   };
 };
+
+// The whole brief, as get_card and update_brief give it.
+const briefOut = (b: { whereItsAt: string; waitingOn: string; waitingSince: string | null; decisions: string[]; watch: string[]; files: { label: string; location: string }[]; updatedAt: string | null; updatedBy: string }) => ({
+  where_its_at: b.whereItsAt,
+  waiting_on: b.waitingOn || null,
+  waiting_since: b.waitingSince?.slice(0, 10) ?? null,
+  decisions: b.decisions,
+  watch: b.watch,
+  files: b.files,
+  updated_at: b.updatedAt,
+  updated_by: b.updatedBy || null,
+});
+
+// set/add/remove for one of the brief's lists.
+const listChange = <T extends z.ZodTypeAny>(item: T, what: string) =>
+  z
+    .object({
+      set: z.array(item).optional().describe("replace the whole list"),
+      add: z.array(item).optional(),
+      remove: z.array(z.string()).optional().describe(what),
+    })
+    .optional();
 
 // A list by id, its name, or "List › Section".
 function findList(b: Board, name: string): LaneDTO | string {
@@ -143,7 +170,7 @@ export function mcpServer(ctx: Ctx) {
     { name: "more-than-email", version: "1.0.0" },
     {
       instructions:
-        "More Than Email: the user's Gmail as one board. Cards (an email thread, several linked, or a ticket with no email) sit in lists (statuses such as Not started, Active, Waiting, Paused, Done; a list can have sections). New mail not on the board yet waits in the Inbox, to be archived under labels or tracked on the board (triage). Labels are Gmail labels, nested with '/'. Use get_board or get_triage to find card ids (a card's number, such as #42, works as its id too), get_card for a card's tasks, notes and emails, read_email for an email's full text. Changes show on the card. Ask the user before moving, archiving, linking or relabelling unless they asked for it.",
+        "More Than Email: the user's Gmail as one board. Cards (an email thread, several linked, or a ticket with no email) sit in lists (statuses such as Not started, Active, Waiting, Paused, Done; a list can have sections). New mail not on the board yet waits in the Inbox, to be archived under labels or tracked on the board (triage). Labels are Gmail labels, nested with '/'. Use get_board or get_triage to find card ids (a card's number, such as #42, works as its id too), get_card for a card's brief, tasks, notes and emails, read_email for an email's full text. Each card has a brief (where it's at, who it's waiting on, decisions, things to watch, files): read it first, and keep it current with update_brief when things change. Changes show on the card. Ask the user before moving, archiving, linking or relabelling unless they asked for it.",
     },
   );
 
@@ -201,7 +228,7 @@ export function mcpServer(ctx: Ctx) {
     "get_card",
     {
       title: "Get a card",
-      description: "One card in full: its list, labels, summary, tasks, notes, the emails on it (subject, sender, snippet) and recent history.",
+      description: "One card in full, brief first (where it's at, who it's waiting on, decisions, things to watch, files), then its tasks in order, notes, emails (newest first), chat and history.",
       inputSchema: { card_id: z.string() },
       annotations: { readOnlyHint: true },
     },
@@ -209,9 +236,16 @@ export function mcpServer(ctx: Ctx) {
       const b = await board();
       const e = await cardFor(b.user.id, card_id);
       if (typeof e === "string") return fail(e);
+      const lane = listOf(b, e.threadId);
       return ok({
-        ...summary(b, e),
-        summary: e.summary || undefined,
+        id: e.threadId,
+        number: e.number !== null ? `#${e.number}` : undefined,
+        title: e.title,
+        kind: e.local && e.threads.every((t) => isLocalThread(t.threadId)) ? "ticket" : "email",
+        list: lane ? listName(b.lanes, lane) : null,
+        labels: labelNames(b, cardLabelIds(e)),
+        // What's going on: read this first.
+        brief: briefOut({ ...e.brief, whereItsAt: e.summary }),
         description: e.local ? e.snippet : undefined,
         tasks: e.tasks.map((t) => ({ id: t.id, title: t.title, done: t.done, due: t.dueDate, notes: t.notes || undefined })),
         notes: e.notes.map((n) => ({ at: n.createdAt, text: n.body })),
@@ -422,7 +456,7 @@ export function mcpServer(ctx: Ctx) {
     "update_card",
     {
       title: "Update a card",
-      description: "Change a card's title or summary (a ticket's description too).",
+      description: "Change a card's title, or a ticket's description. (summary sets the brief's where_its_at: prefer update_brief.)",
       inputSchema: { card_id: z.string(), title: z.string().optional(), summary: z.string().optional(), description: z.string().optional() },
     },
     as(ctx, async ({ card_id, title, summary: sum, description }: { card_id: string; title?: string; summary?: string; description?: string }) => {
@@ -430,9 +464,56 @@ export function mcpServer(ctx: Ctx) {
       const e = await cardFor(userId, card_id);
       if (typeof e === "string") return fail(e);
       if (e.local && (title || description !== undefined)) await updateTicket(card_id, { ...(title ? { subject: title } : {}), ...(description !== undefined ? { snippet: description } : {}) });
-      if ((!e.local && title !== undefined) || sum !== undefined) await updateCard(card_id, { ...(!e.local && title !== undefined ? { title } : {}), ...(sum !== undefined ? { summary: sum } : {}) });
+      if (!e.local && title !== undefined) await updateCard(card_id, { title });
+      if (sum !== undefined) await saveBrief(userId, e.threadId, { whereItsAt: sum }, ctx.agent ?? "Agent");
       await note(userId, card_id, "card details changed");
       return ok({ card: card_id, updated: true });
+    }),
+  );
+
+  server.registerTool(
+    "update_brief",
+    {
+      title: "Update a card's brief",
+      description:
+        "Change part of a card's brief; what's left out stays. Lists (decisions, watch, files) take set (replace), add, or remove (by text; a file by its label or location). Setting waiting_on starts waiting_since today unless given; \"\" clears it.",
+      inputSchema: {
+        card_id: z.string(),
+        where_its_at: z.string().optional().describe("the situation now, in a line or two"),
+        waiting_on: z.string().optional().describe('who the ball is with: a person, an organisation, or "me"; "" for no one'),
+        waiting_since: z.string().optional().describe('YYYY-MM-DD; "" clears it'),
+        decisions: listChange(z.string(), "the decisions to take off"),
+        watch: listChange(z.string(), "the items to take off"),
+        files: listChange(z.object({ label: z.string(), location: z.string().describe("Drive path, URL or local path") }), "labels or locations to take off"),
+      },
+    },
+    as(ctx, async (args: {
+      card_id: string;
+      where_its_at?: string;
+      waiting_on?: string;
+      waiting_since?: string;
+      decisions?: ListChange<string>;
+      watch?: ListChange<string>;
+      files?: ListChange<BriefFile>;
+    }) => {
+      const userId = (await requireUser()).id;
+      const e = await cardFor(userId, args.card_id);
+      if (typeof e === "string") return fail(e);
+      const saved = await saveBrief(
+        userId,
+        e.threadId,
+        {
+          whereItsAt: args.where_its_at,
+          waitingOn: args.waiting_on,
+          waitingSince: args.waiting_since === undefined ? undefined : args.waiting_since || null,
+          decisions: args.decisions,
+          watch: args.watch,
+          files: args.files,
+        },
+        ctx.agent ?? "Agent",
+      );
+      await note(userId, e.threadId, "brief updated");
+      return ok({ card: e.threadId, brief: briefOut(saved) });
     }),
   );
 

@@ -37,6 +37,7 @@ import { parseTemplateLanes } from "@/lib/laneTemplates";
 import { isEmptyCustom, withDescendants } from "@/lib/lanes";
 import { isLocalThread, LOCAL_PREFIX, senderName } from "@/lib/format";
 import { senderAddress } from "@/lib/cards";
+import { saveBrief, type BriefPatch, type SavedBrief } from "@/lib/brief";
 import { createHash, randomUUID } from "crypto";
 import { boardEmailsFor, customisedBoards, emailInclude, ensureMainWorkflow, ensureTemplates, type CustomisedBoard, eventDTO, laneDTO, numberCards, cardIdByNumber, parseLaneCustom, snapshotData, toBoardEmail, upsertEmail } from "@/lib/board";
 import { calendarErrorMessage, createEvent, getEvent, listEvents, listEventsBetween } from "@/lib/calendar";
@@ -971,16 +972,22 @@ export async function removeThreadFromCard(threadId: string): Promise<{ card?: B
 }
 
 // A card's own title (empty goes back to the first email's subject) and summary.
+// The card's title. (Its summary is the brief's "where it's at": a change to it
+// goes through the brief, so it's dated and signed like the rest.)
 export async function updateCard(threadId: string, patch: { title?: string; summary?: string }) {
   const user = await requireUser();
-  await db.email.updateMany({
-    where: { userId: user.id, threadId },
-    data: {
-      ...(patch.title !== undefined ? { title: patch.title.trim().slice(0, 200) || null } : {}),
-      ...(patch.summary !== undefined ? { summary: patch.summary.slice(0, 5000) } : {}),
-    },
-  });
+  if (patch.title !== undefined)
+    await db.email.updateMany({ where: { userId: user.id, threadId }, data: { title: patch.title.trim().slice(0, 200) || null } });
+  if (patch.summary !== undefined) await saveBrief(user.id, threadId, { whereItsAt: patch.summary }, user.name ?? "Me");
   revalidateBoards();
+}
+
+// The card's brief, changed from the page: signed with the user's name.
+export async function updateBrief(threadId: string, patch: BriefPatch): Promise<SavedBrief> {
+  const user = await requireUser();
+  const saved = await saveBrief(user.id, threadId, patch, user.name ?? "Me");
+  revalidateBoards();
+  return saved;
 }
 
 // ---------- lane templates ----------

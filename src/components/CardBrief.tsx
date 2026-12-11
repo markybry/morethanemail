@@ -1,0 +1,270 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { updateBrief } from "@/app/actions";
+import type { BriefPatch } from "@/lib/brief";
+import { BRIEF_STALE_DAYS, briefAgeDays } from "@/lib/briefOps";
+import type { BoardEmail } from "@/lib/types";
+import { shortDate } from "@/lib/format";
+import { Section } from "./ui";
+
+// The card's brief, first on the card: where it's at, who it's waiting on,
+// what's been decided, what to watch out for, and where the files are. Each
+// part saves on its own; the footer says when it last changed and by whom.
+export function CardBrief({ email, onChange }: { email: BoardEmail; onChange: (e: BoardEmail) => void }) {
+  const [error, setError] = useState("");
+  const save = async (patch: BriefPatch) => {
+    setError("");
+    try {
+      const b = await updateBrief(email.threadId, patch);
+      onChange({
+        ...email,
+        summary: b.whereItsAt,
+        brief: { waitingOn: b.waitingOn, waitingSince: b.waitingSince, decisions: b.decisions, watch: b.watch, files: b.files, updatedAt: b.updatedAt, updatedBy: b.updatedBy },
+      });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't save. Try again.");
+      throw e;
+    }
+  };
+  const { brief } = email;
+  const age = briefAgeDays(brief.updatedAt);
+  // Still being worked on (in a list, not finished) and not touched for a while.
+  const stale = age !== null && age > BRIEF_STALE_DAYS && !!email.homeId && !email.done;
+
+  return (
+    <Section title="Brief">
+      <div className="space-y-3">
+        <Text label="Where it's at" value={email.summary} placeholder="The situation now, in a line or two…" onSave={(v) => save({ whereItsAt: v })} />
+        <Waiting key={`${brief.waitingOn}|${brief.waitingSince}`} who={brief.waitingOn} since={brief.waitingSince} onSave={save} />
+        <Items
+          label="Decided"
+          hint="Decided already: not to be reopened"
+          items={brief.decisions}
+          placeholder="Add a decision…"
+          onAdd={(v) => save({ decisions: { add: [v] } })}
+          onRemove={(v) => save({ decisions: { remove: [v] } })}
+        />
+        <Items
+          label="Watch"
+          hint="Tone, sensitivities, things not to do"
+          items={brief.watch}
+          placeholder="Add something to watch…"
+          tone="warn"
+          onAdd={(v) => save({ watch: { add: [v] } })}
+          onRemove={(v) => save({ watch: { remove: [v] } })}
+        />
+        <Files files={brief.files} onAdd={(f) => save({ files: { add: [f] } })} onRemove={(loc) => save({ files: { remove: [loc] } })} />
+        {error && <p className="text-sm text-bad-ink">{error}</p>}
+        {stale ? (
+          <p className="rounded-xl bg-warn-bg px-2.5 py-1.5 text-xs font-semibold text-warn-ink">
+            Brief updated {age} days ago{brief.updatedBy ? ` by ${brief.updatedBy}` : ""}: is it still right?
+          </p>
+        ) : (
+          brief.updatedAt && (
+            <p className="text-xs text-muted" title={new Date(brief.updatedAt).toLocaleString()}>
+              Updated {age === 0 ? "today" : age === 1 ? "yesterday" : `${age} days ago`}
+              {brief.updatedBy ? ` by ${brief.updatedBy}` : ""}
+            </p>
+          )
+        )}
+      </div>
+    </Section>
+  );
+}
+
+const Label = ({ children, hint }: { children: React.ReactNode; hint?: string }) => (
+  <div className="mb-1 text-xs font-bold tracking-wide text-muted uppercase" title={hint}>
+    {children}
+  </div>
+);
+
+// A text that saves when it's changed and left (or with Save).
+function Text({ label, value, placeholder, onSave }: { label: string; value: string; placeholder: string; onSave: (v: string) => Promise<void> }) {
+  const [draft, setDraft] = useState(value);
+  const [saving, setSaving] = useState(false);
+  useEffect(() => setDraft(value), [value]);
+  const dirty = draft !== value;
+  const commit = async () => {
+    if (!dirty || saving) return;
+    setSaving(true);
+    try {
+      await onSave(draft);
+    } catch {
+      // shown by the brief
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <div>
+      <Label>{label}</Label>
+      <textarea
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={() => void commit()}
+        rows={draft ? 3 : 2}
+        placeholder={placeholder}
+        className="field w-full rounded-xl px-2.5 py-1.5 text-sm"
+      />
+      {dirty && (
+        <button onClick={() => void commit()} disabled={saving} className="btn btn-add mt-1 px-3 py-1 text-sm">
+          {saving ? "Saving…" : "Save"}
+        </button>
+      )}
+    </div>
+  );
+}
+
+// Who it's waiting on, and since when.
+function Waiting({ who, since, onSave }: { who: string; since: string | null; onSave: (p: BriefPatch) => Promise<void> }) {
+  const [name, setName] = useState(who);
+  const day = since?.slice(0, 10) ?? "";
+  const commitName = () => {
+    if (name.trim() !== who) void onSave({ waitingOn: name.trim() }).catch(() => {});
+  };
+  return (
+    <div>
+      <Label hint='Who the ball is with: a person, an organisation, or "me"'>Waiting on</Label>
+      <div className="flex flex-wrap items-center gap-1.5">
+        <input
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          onBlur={commitName}
+          onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+          placeholder="No one"
+          className="field min-w-0 flex-1 rounded-xl px-2.5 py-1 text-sm"
+        />
+        {who && (
+          <>
+            <span className="text-xs text-muted">since</span>
+            <input
+              type="date"
+              value={day}
+              onChange={(e) => void onSave({ waitingSince: e.target.value || null }).catch(() => {})}
+              className="field rounded-xl px-2 py-1 text-sm"
+              title={since ? `Waiting since ${shortDate(since)}` : "Since when"}
+            />
+            <button onClick={() => void onSave({ waitingOn: "" }).catch(() => {})} className="btn btn-icon" aria-label="No longer waiting" title="No longer waiting">
+              ✕
+            </button>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// A short list: each item with ✕ to take it off, and a line to add one.
+function Items({
+  label,
+  hint,
+  items,
+  placeholder,
+  tone,
+  onAdd,
+  onRemove,
+}: {
+  label: string;
+  hint: string;
+  items: string[];
+  placeholder: string;
+  tone?: "warn";
+  onAdd: (v: string) => Promise<void>;
+  onRemove: (v: string) => Promise<void>;
+}) {
+  const [draft, setDraft] = useState("");
+  return (
+    <div>
+      <Label hint={hint}>{label}</Label>
+      {items.length > 0 && (
+        <ul className="mb-1.5 space-y-1">
+          {items.map((it) => (
+            <li key={it} className={`flex items-start gap-2 rounded-lg px-2.5 py-1 text-sm ${tone === "warn" ? "bg-warn-bg text-warn-ink" : "bg-row text-ink"}`}>
+              <span className="min-w-0 flex-1">{tone === "warn" ? "⚠ " : "✓ "}{it}</span>
+              <button onClick={() => void onRemove(it).catch(() => {})} className="btn btn-icon shrink-0" aria-label={`Take off: ${it}`} title="Take it off">
+                ✕
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          const v = draft.trim();
+          if (!v) return;
+          void onAdd(v).then(() => setDraft(""), () => {});
+        }}
+        className="flex gap-1.5"
+      >
+        <input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder={placeholder} className="field min-w-0 flex-1 rounded-xl px-2.5 py-1 text-sm" />
+        <button disabled={!draft.trim()} className="btn btn-add btn-icon" aria-label={`Add to ${label}`}>
+          +
+        </button>
+      </form>
+    </div>
+  );
+}
+
+const isUrl = (s: string) => /^https?:\/\//i.test(s);
+
+// Where the files are: a label and a place (a link when it's a web address).
+function Files({
+  files,
+  onAdd,
+  onRemove,
+}: {
+  files: { label: string; location: string }[];
+  onAdd: (f: { label: string; location: string }) => Promise<void>;
+  onRemove: (location: string) => Promise<void>;
+}) {
+  const [label, setLabel] = useState("");
+  const [location, setLocation] = useState("");
+  return (
+    <div>
+      <Label hint="A Drive path, web address or folder on your computer">Files</Label>
+      {files.length > 0 && (
+        <ul className="mb-1.5 space-y-1">
+          {files.map((f) => (
+            <li key={f.location || f.label} className="flex items-center gap-2 rounded-lg bg-row px-2.5 py-1 text-sm">
+              <span className="min-w-0 flex-1 truncate" title={f.location}>
+                📄{" "}
+                {isUrl(f.location) ? (
+                  <a href={f.location} target="_blank" rel="noreferrer noopener" className="font-semibold text-walnut hover:text-terracotta">
+                    {f.label || f.location}
+                  </a>
+                ) : (
+                  <>
+                    <span className="font-semibold text-ink">{f.label}</span>
+                    {f.location && <span className="text-muted"> · {f.location}</span>}
+                  </>
+                )}
+              </span>
+              <button onClick={() => void onRemove(f.location || f.label).catch(() => {})} className="btn btn-icon shrink-0" aria-label={`Take off ${f.label}`} title="Take it off">
+                ✕
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!label.trim() && !location.trim()) return;
+          void onAdd({ label: label.trim(), location: location.trim() }).then(() => {
+            setLabel("");
+            setLocation("");
+          }, () => {});
+        }}
+        className="flex flex-wrap gap-1.5"
+      >
+        <input value={label} onChange={(e) => setLabel(e.target.value)} placeholder="What it is" className="field min-w-0 flex-1 basis-28 rounded-xl px-2.5 py-1 text-sm" />
+        <input value={location} onChange={(e) => setLocation(e.target.value)} placeholder="Where (link or path)" className="field min-w-0 flex-[2] basis-40 rounded-xl px-2.5 py-1 text-sm" />
+        <button disabled={!label.trim() && !location.trim()} className="btn btn-add btn-icon" aria-label="Add a file">
+          +
+        </button>
+      </form>
+    </div>
+  );
+}

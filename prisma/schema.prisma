@@ -146,7 +146,15 @@ model Email {
   threads     Email[]      @relation("CardThreads")
   number      Int? // the card's number (#42), the user's own sequence: stays when the title changes. Set once it's on the board, or a ticket
   title       String? // the card's own title; the first email's subject when unset
-  summary     String       @default("") // where things stand and what was decided
+  summary     String       @default("") // the brief's "where it's at": the situation now, in a line or two
+  // The rest of the card's brief, shown at the top of the card (agents read it first).
+  waitingOn      String    @default("") // who the ball is with: a person, an organisation, or "me"
+  waitingSince   DateTime? // since when
+  decisions      String[]  @default([]) // decided already: not to be reopened
+  watch          String[]  @default([]) // tone, sensitivities, things not to do
+  files          Json      @default("[]") // [{ label, location }]: a Drive path, URL or local path
+  briefUpdatedAt DateTime? // when any part of the brief last changed
+  briefUpdatedBy String    @default("") // who changed it: the user's name, or the agent's
   hiddenAt    DateTime? // hidden from the first column ("doesn't need tracking") until a newer message arrives
   lastSeenAt  DateTime? // latest message the user has opened; newer means a new reply
   openedAt    DateTime? // when the user last opened it, for "recently opened" on Today

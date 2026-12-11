@@ -204,6 +204,13 @@ export function CardFace({
         {email.title}
       </div>
       {!compact && summary && <div className="mt-0.5 line-clamp-3 text-xs text-bark">{summary}</div>}
+      {email.brief.waitingOn && (
+        // From the brief: who the ball is with.
+        <div className="mt-1 truncate text-xs font-semibold text-info-ink" title={email.brief.waitingSince ? `Since ${new Date(email.brief.waitingSince).toLocaleDateString()}` : undefined}>
+          ⏳ Waiting on {email.brief.waitingOn}
+          {email.brief.waitingSince && <span className="font-normal text-muted"> · {timeAgo(email.brief.waitingSince)}</span>}
+        </div>
+      )}
       {compact ? null : happenings.length > 0 ? (
         <ul className="mt-2 space-y-1 border-t border-dashed border-line pt-1.5">
           {happenings.slice(0, LATEST_SHOWN).map((h) => (

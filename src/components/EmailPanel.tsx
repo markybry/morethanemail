@@ -19,6 +19,7 @@ import { Chevron } from "./PanelToggle";
 import { CardBoardContext } from "./CardFace";
 import { useMail } from "./MailContext";
 import { LabelPicker } from "./LabelPicker";
+import { CardBrief } from "./CardBrief";
 
 export const UNSORTED = "__unsorted";
 
@@ -115,8 +116,9 @@ export function EmailPanel(p: Props) {
         </div>
       </DrawerHeader>
 
-      {/* What it's about in a few lines, its labels, what to do (the top task is the
-          next action), then what's linked to it. The rest is below. */}
+      {/* The brief first (what's going on), then what it's about, its labels and
+          its tasks in order; the emails and the rest come after. */}
+      <CardBrief email={email} onChange={onChange} />
       {email.local && (
         <TextBlock
           title="Description"
@@ -128,6 +130,9 @@ export function EmailPanel(p: Props) {
           }}
         />
       )}
+      {/* A ticket has labels too (kept in the app), with its linked emails' as well. */}
+      <Labels email={email} here={p.workspaceLabelId} onLabelsChange={p.onLabelsChange} />
+      <TaskList email={email} snapshot={snapshot(email)} onChange={onChange} />
       {newest && (
         <Section title={emailCount > 1 ? "Latest email" : "Email"}>
           <ThreadView
@@ -139,10 +144,6 @@ export function EmailPanel(p: Props) {
         </Section>
       )}
       {email.messages.length > 0 && <Messages email={email} onChange={onChange} />}
-      {/* Labels always come before tasks: what it's about, then what to do. */}
-      {/* A ticket has labels too (kept in the app), with its linked emails' as well. */}
-      <Labels email={email} here={p.workspaceLabelId} onLabelsChange={p.onLabelsChange} />
-      <TaskList email={email} snapshot={snapshot(email)} onChange={onChange} />
       <Linked
         email={email}
         onSeenThread={p.onSeenThread}
@@ -151,17 +152,6 @@ export function EmailPanel(p: Props) {
         choices={email.local ? [] : p.cardChoices}
         onAddToCard={p.onAddToCard}
       />
-      {!email.local && (
-        <TextBlock
-          title="Summary"
-          value={email.summary}
-          placeholder="Where things stand and what was decided…"
-          onSave={async (summary) => {
-            await updateCard(email.threadId, { summary });
-            onChange({ ...email, summary });
-          }}
-        />
-      )}
       <Notes email={email} onChange={onChange} />
       <Links email={email} onChange={onChange} />
       <Meetings email={email} snapshot={snapshot(email)} onChange={onChange} />
@@ -169,7 +159,6 @@ export function EmailPanel(p: Props) {
   );
 }
 
-// A block of text kept on the card: a ticket's description, or a card's summary.
 // The card's number, to refer to it by (the title can change). A click copies "#42".
 function CardNumber({ number }: { number: number }) {
   const [copied, setCopied] = useState(false);
@@ -189,6 +178,7 @@ function CardNumber({ number }: { number: number }) {
   );
 }
 
+// A block of text kept on the card: a ticket's description.
 function TextBlock({ title, value, placeholder, onSave }: { title: string; value: string; placeholder: string; onSave: (v: string) => Promise<void> }) {
   const [draft, setDraft] = useState(value);
   const [state, setState] = useState<"idle" | "saving" | "error">("idle");

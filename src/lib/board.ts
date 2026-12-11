@@ -4,6 +4,7 @@ import { db } from "./db";
 import { isLocalThread } from "./format";
 import { getLabelName, INBOX, labelChain, type ThreadSummary } from "./mail";
 import { BUILT_IN_TEMPLATES, parseTemplateLanes } from "./laneTemplates";
+import { readFiles } from "./briefOps";
 import type { BoardEmail, LaneCustom, LaneDTO, LaneTemplateDTO, Lens, TemplateLane, ThreadSnapshot, WorkspaceDTO } from "./types";
 
 const threadFields = { threadId: true, title: true, summary: true, subject: true, from: true, snippet: true, date: true, lastSeenAt: true, labelIds: true } as const;
@@ -141,6 +142,15 @@ export function toBoardEmail(stored: EmailWithMeta | undefined, live?: ThreadSum
     number: stored?.number ?? null,
     title: stored?.title || first.subject,
     summary: stored?.summary ?? "",
+    brief: {
+      waitingOn: stored?.waitingOn ?? "",
+      waitingSince: stored?.waitingSince?.toISOString() ?? null,
+      decisions: stored?.decisions ?? [],
+      watch: stored?.watch ?? [],
+      files: readFiles(stored?.files),
+      updatedAt: stored?.briefUpdatedAt?.toISOString() ?? null,
+      updatedBy: stored?.briefUpdatedBy ?? "",
+    },
     threads,
     tickets: (stored?.threads ?? [])
       .filter((t) => isLocalThread(t.threadId))

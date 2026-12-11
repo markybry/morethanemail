@@ -42,6 +42,18 @@ export type ActivityDTO = { kind: string; detail: string; at: string };
 // labelIds, when known, is saved so label views can filter without asking Gmail.
 export type ThreadSnapshot = { threadId: string; subject: string; from: string; snippet: string; date: string; labelIds?: string[] };
 
+// What's going on with a card, beyond its list: read first by people and agents.
+// "Where it's at" is the card's summary.
+export type Brief = {
+  waitingOn: string; // who the ball is with ("me", a person, an organisation); "" for no one
+  waitingSince: string | null; // ISO date
+  decisions: string[]; // decided already: not to be reopened
+  watch: string[]; // tone, sensitivities, things not to do
+  files: { label: string; location: string }[];
+  updatedAt: string | null;
+  updatedBy: string;
+};
+
 // One email thread on a card, as last seen.
 export type CardThread = {
   threadId: string;
@@ -69,7 +81,8 @@ export type BoardEmail = ThreadSnapshot & {
   homeId: string | null; // the workflow it sits in a status of, if any (a card has one home)
   number: number | null; // the card's number (#42), to refer to it by: it never changes. Null until it's on the board
   title: string; // the card's title: its own, or the first thread's subject
-  summary: string; // where things stand and what was decided
+  summary: string; // the brief's "where it's at": the situation now
+  brief: Brief; // the rest of the brief, shown at the top of the card
   threads: CardThread[];
   tickets: { threadId: string; title: string; text: string }[]; // cards with no email linked into this one
   partOf: string | null; // for a thread added to another card: that card's threadId
