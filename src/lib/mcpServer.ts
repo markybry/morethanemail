@@ -1,7 +1,7 @@
 import "server-only";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { addNote, addThreadToCard, createTicket, deleteNote, fetchInboxTriage, fetchThread, searchEverything, updateCard, updateNote, updateTask, updateTicket } from "@/app/actions";
+import { addChatToCard, addNote, addThreadToCard, createTicket, deleteNote, fetchInboxTriage, fetchThread, searchEverything, updateCard, updateNote, updateTask, updateTicket } from "@/app/actions";
 import { cardIdByNumber } from "./board";
 import { saveBrief } from "./brief";
 import { db } from "./db";
@@ -36,6 +36,7 @@ import { isLocalThread } from "./format";
 import type { BriefFile, ListChange } from "./briefOps";
 import { ownerMatches } from "./owners";
 import { relate, relatedTo, unrelate } from "./relations";
+import { parseChat } from "./chatPaste";
 
 // The board over MCP: the same lists, cards, labels, tasks and notes as the
 // page, read and changed through the app's own functions (acting as the user
@@ -666,6 +667,32 @@ export function mcpServer(ctx: Ctx) {
       if (res.error) return fail(res.error);
       await log(user.id, e.threadId, `email added: ${t.thread.subject}`);
       return ok({ card: e.threadId, added: thread_id });
+    }),
+  );
+
+  server.registerTool(
+    "add_chat",
+    {
+      title: "Add WhatsApp messages to a card",
+      description:
+        "Put WhatsApp messages onto a card, as add_email does an email: text as copied or exported from WhatsApp (\"[03/12/2026, 10:15] Sarah: ...\" lines). Kept in the chat named; the same messages again add nothing new.",
+      inputSchema: {
+        card_id: z.string(),
+        chat_with: z.string().min(1).describe("who the chat is with: a person, or the group's name"),
+        text: z.string().min(1),
+      },
+    },
+    as(ctx, async ({ card_id, chat_with, text }: { card_id: string; chat_with: string; text: string }) => {
+      const user = await requireUser();
+      const e = await cardFor(user.id, card_id);
+      if (typeof e === "string") return fail(e);
+      if (await mustPropose(user.id, "relate")) return fail("Agents may not add chats to cards here (the user turned it off in Settings).");
+      const messages = parseChat(text);
+      if (!messages.length) return fail("No messages found in that text.");
+      const res = await addChatToCard(e.threadId, chat_with, messages);
+      if (res.error) return fail(res.error);
+      await log(user.id, e.threadId, `chat added: ${messages.length} message${messages.length === 1 ? "" : "s"} with ${chat_with}`);
+      return ok({ card: e.threadId, messages: messages.length, new: res.added });
     }),
   );
 

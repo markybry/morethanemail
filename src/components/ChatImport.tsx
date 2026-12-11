@@ -16,6 +16,7 @@ export function ChatImport({
   onDone,
   onClose,
   makeCard,
+  onCard,
 }: {
   chats: ChatDTO[];
   initialChat?: string; // importing more into this chat
@@ -24,6 +25,8 @@ export function ChatImport({
   onClose: () => void;
   // From WhatsApp on a list: the messages become a card there (returns an error, if any).
   makeCard?: (chat: string, messages: PastedMessage[], title: string) => Promise<string | undefined>;
+  // Pasted onto a card: the messages go on it (returns an error, if any).
+  onCard?: (chat: string, messages: PastedMessage[]) => Promise<string | undefined>;
 }) {
   const { myName } = useMail();
   const [text, setText] = useState("");
@@ -70,6 +73,11 @@ export function ChatImport({
           if (!messages.length) return setError("Paste some messages, or load an exported chat.");
           setBusy(true);
           setError("");
+          if (onCard) {
+            const err = await onCard(shownName, messages).catch(() => "Couldn't add them. Check your connection and try again.");
+            setBusy(false);
+            return err ? setError(err) : onClose();
+          }
           if (makeCard) {
             const err = await makeCard(shownName, messages, title.trim() || cardTitle).catch(() => "Couldn't make the card. Check your connection and try again.");
             setBusy(false);
@@ -85,7 +93,7 @@ export function ChatImport({
         className="dialog animate-zoom-in flex max-h-[90vh] w-full max-w-lg flex-col gap-3 overflow-y-auto rounded-3xl p-4 text-sm text-ink"
       >
         <div>
-          <h2 className="font-display text-lg font-semibold text-walnut">💬 {makeCard ? "Card from WhatsApp" : "Import WhatsApp messages"}</h2>
+          <h2 className="font-display text-lg font-semibold text-walnut">💬 {onCard ? "WhatsApp messages onto this card" : makeCard ? "Card from WhatsApp" : "Import WhatsApp messages"}</h2>
           <p className="text-xs text-muted">
             In WhatsApp, select messages and copy them, then paste them here. Or export the chat (chat ⋮ or name › Export chat, without media) and load the
             .txt file. Importing again only adds new messages.
@@ -137,7 +145,7 @@ export function ChatImport({
         {error && <p className="text-xs text-bad-ink">{error}</p>}
         <div className="flex gap-2">
           <button type="submit" disabled={busy || !messages.length || !shownName.trim()} className="btn btn-add disabled:opacity-50">
-            {busy ? (makeCard ? "Making…" : "Importing…") : makeCard ? "Make card" : "Import"}
+            {busy ? (onCard ? "Adding…" : makeCard ? "Making…" : "Importing…") : onCard ? "Add to card" : makeCard ? "Make card" : "Import"}
           </button>
           <button type="button" onClick={onClose} className="btn">
             Cancel

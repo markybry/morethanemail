@@ -1443,6 +1443,22 @@ export async function addMessagesToCard(cardThreadId: string, messageIds: string
   return { card: toBoardEmail(full) };
 }
 
+// WhatsApp messages pasted straight onto a card, as an email is added to one:
+// kept in their chat (pasting the same again adds nothing new) and put on the card.
+export async function addChatToCard(cardThreadId: string, name: string, messages: PastedMessage[]): Promise<{ card?: BoardEmail; added?: number; error?: string }> {
+  const user = await requireUser();
+  const chatName = name.trim().slice(0, 120);
+  if (!chatName) return { error: "Say who the chat is with." };
+  const row = await db.email.findUnique({ where: { userId_threadId: { userId: user.id, threadId: cardThreadId } }, select: { id: true, parentId: true } });
+  if (!row) return { error: "That card no longer exists." };
+  const cardId = row.parentId ?? row.id;
+  const { chat, added, keys } = await storeChat(user.id, chatName, messages);
+  await db.chatMessage.updateMany({ where: { chatId: chat.id, key: { in: keys } }, data: { emailId: cardId, sortedAt: new Date() } });
+  revalidateBoards();
+  const full = await db.email.findUniqueOrThrow({ where: { id: cardId }, include: emailInclude });
+  return { card: toBoardEmail(full), added };
+}
+
 // Taken off its card: back in its chat, to sort again.
 export async function removeMessageFromCard(messageId: string): Promise<{ card?: BoardEmail }> {
   const user = await requireUser();

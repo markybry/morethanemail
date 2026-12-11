@@ -42,3 +42,18 @@ describe("MCP: related cards and adding emails", () => {
     await close();
   });
 });
+
+describe("MCP: chats onto cards", () => {
+  it("puts pasted WhatsApp messages on a card, and the same again adds nothing", async () => {
+    const user = await testUser();
+    const { call, close } = await connect(user.id);
+    const { card } = await call<{ card: string }>("create_ticket", { title: "Saturday party" });
+    const text = "[03/12/2026, 10:15:22] Sarah: Cake's sorted\n[03/12/2026, 10:16:01] Sarah: And balloons";
+    expect(await call("add_chat", { card_id: card, chat_with: "Sarah", text })).toMatchObject({ messages: 2, new: 2 });
+    expect(await call("add_chat", { card_id: card, chat_with: "Sarah", text })).toMatchObject({ messages: 2, new: 0 });
+    const got = await call<{ chat?: { from: string; text: string }[] }>("get_card", { card_id: card });
+    expect(got.chat?.map((m) => m.text)).toEqual(["Cake's sorted", "And balloons"]);
+    await expect(call("add_chat", { card_id: card, chat_with: "Sarah", text: "   " })).rejects.toThrow();
+    await close();
+  });
+});

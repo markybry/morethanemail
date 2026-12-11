@@ -4,10 +4,10 @@ import { useContext, useMemo, useState } from "react";
 import { startNavigation } from "./NavProgress";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { addLink, addNote, createLabelForEmail, deleteLink, deleteNote, updateNote, removeMessageFromCard, createWorkspace, setEmailLabels, updateCard, updateTicket } from "@/app/actions";
+import { addChatToCard, addLink, addNote, createLabelForEmail, deleteLink, deleteNote, updateNote, removeMessageFromCard, createWorkspace, setEmailLabels, updateCard, updateTicket } from "@/app/actions";
 import { searchMail } from "@/lib/reads";
 import type { MailLabel } from "@/lib/mail";
-import type { BoardEmail, ThreadSnapshot } from "@/lib/types";
+import type { BoardEmail, ChatDTO, ThreadSnapshot } from "@/lib/types";
 import { gmailLink, isLocalThread, senderName, shortDate } from "@/lib/format";
 import { cardLabelIds, latestThread, senderAddress } from "@/lib/cards";
 import { Drawer, DrawerHeader } from "./Drawer";
@@ -22,6 +22,8 @@ import { LabelPicker } from "./LabelPicker";
 import { BriefFiles, CardBrief } from "./CardBrief";
 import { AgentActivity, CardProposals, type Decide } from "./Proposals";
 import { RelatedCards } from "./RelatedCards";
+import { ChatImport } from "./ChatImport";
+import { fetchChats } from "@/lib/reads";
 import type { ProposalDTO } from "@/app/proposals";
 
 export const UNSORTED = "__unsorted";
@@ -160,6 +162,7 @@ export function EmailPanel(p: Props) {
           </Section>
         )}
         {email.messages.length > 0 && <Messages email={email} onChange={onChange} />}
+        <PasteChat email={email} onChange={onChange} />
         <Linked
           email={email}
           onSeenThread={p.onSeenThread}
@@ -709,6 +712,38 @@ function Links({ email, onChange }: { email: BoardEmail; onChange: (e: BoardEmai
       </form>
       {error && <p className="mt-1 text-sm text-red-600">{error}</p>}
     </FoldSection>
+  );
+}
+
+// WhatsApp messages pasted onto the card, as an email is added to it.
+function PasteChat({ email, onChange }: { email: BoardEmail; onChange: (e: BoardEmail) => void }) {
+  const [open, setOpen] = useState(false);
+  const [chats, setChats] = useState<ChatDTO[]>([]);
+  return (
+    <div className="mt-3">
+      <button
+        onClick={() => {
+          setOpen(true);
+          void fetchChats().then(setChats, () => {});
+        }}
+        className="btn"
+        title="Paste messages copied in WhatsApp (or load an exported chat) onto this card"
+      >
+        💬 Paste a chat
+      </button>
+      {open && (
+        <ChatImport
+          chats={chats}
+          onDone={() => setOpen(false)}
+          onClose={() => setOpen(false)}
+          onCard={async (name, messages) => {
+            const res = await addChatToCard(email.threadId, name, messages);
+            if (res.error || !res.card) return res.error ?? "Couldn't add them.";
+            onChange(res.card);
+          }}
+        />
+      )}
+    </div>
   );
 }
 
