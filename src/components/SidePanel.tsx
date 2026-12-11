@@ -125,7 +125,7 @@ export function SidePanel({
       <Section id="tasks" keep title="Tasks" count={notLate.length}>
         <TaskList rows={notLate} labelName={labelName} onCreate={onCreateTask} onDone={doneTask} onOpen={onOpen} />
       </Section>
-      <Section id="replies" title="New replies" count={replies.length}>
+      <Section id="replies" keep title="New replies" count={replies.length} hint="Cards in a list under this label with a reply you haven't opened yet">
         <CardRows rows={replies.map(({ card, status }) => ({ card, right: status }))} onOpen={onOpen} empty="No new replies on these cards." />
       </Section>
       <Section id="opened" title="Opened today" count={openedToday.length} hint="Tickets you've opened today, under this label">

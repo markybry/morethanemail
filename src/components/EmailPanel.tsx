@@ -75,6 +75,7 @@ export function EmailPanel(p: Props) {
           className="w-full text-xl font-semibold text-walnut"
         />
         <div className="mt-1 flex flex-wrap items-center gap-2 text-sm text-muted">
+          {email.number !== null && <CardNumber number={email.number} />}
           <ListPicker threadId={email.threadId} />
           {email.local && emailCount === 0 ? (
             <>
@@ -169,6 +170,25 @@ export function EmailPanel(p: Props) {
 }
 
 // A block of text kept on the card: a ticket's description, or a card's summary.
+// The card's number, to refer to it by (the title can change). A click copies "#42".
+function CardNumber({ number }: { number: number }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <button
+      onClick={() => {
+        void navigator.clipboard?.writeText(`#${number}`).then(() => {
+          setCopied(true);
+          setTimeout(() => setCopied(false), 1200);
+        });
+      }}
+      className="btn font-mono"
+      title="This card's number: it never changes. Click to copy it; search #number to find the card"
+    >
+      {copied ? "Copied" : `#${number}`}
+    </button>
+  );
+}
+
 function TextBlock({ title, value, placeholder, onSave }: { title: string; value: string; placeholder: string; onSave: (v: string) => Promise<void> }) {
   const [draft, setDraft] = useState(value);
   const [state, setState] = useState<"idle" | "saving" | "error">("idle");

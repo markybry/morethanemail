@@ -33,6 +33,9 @@ type MailContextValue = {
   noteLabelUsed: (labelId: string) => void;
   inboxCount: number | null; // mail left to triage, as the Inbox view last counted it (null: not yet)
   setInboxCount: (n: number) => void;
+  // Opened in the app, so read in Gmail now: their unread marks go at once.
+  isRead: (threadId: string) => boolean;
+  noteRead: (threadId: string) => void;
 };
 
 const RECENT_KEY = "mte.recentLabels";
@@ -104,6 +107,16 @@ export function MailProvider({
   }, [labelsKey, reloadLabels]);
 
   const labelNames = useMemo(() => new Map(labels.map((l) => [l.id, l.name])), [labels]);
+
+  const [readNow, setReadNow] = useState<Set<string>>(new Set());
+  const isRead = useCallback((threadId: string) => readNow.has(threadId), [readNow]);
+  const noteRead = useCallback(
+    (threadId: string) => {
+      setReadNow((prev) => new Set(prev).add(threadId));
+      reloadLabels(); // the labels' unread counts drop
+    },
+    [reloadLabels],
+  );
 
   // Pinned labels, and the labels on each open card for their counts.
   const [pinned, setPinned] = useState<string[]>([]);
@@ -223,7 +236,7 @@ export function MailProvider({
   );
 
   return (
-    <MailContext.Provider value={{ me, myName, labels, labelsLoading, labelNames, colorOfPath, colorOf, reloadLabels, pinned, togglePin, setPins, openCount, replyCount, replyTotal: replyCards.length, reloadPins, boardChanged, changeTick, recentLabels, noteLabelUsed, inboxCount, setInboxCount }}>
+    <MailContext.Provider value={{ me, myName, labels, labelsLoading, labelNames, colorOfPath, colorOf, reloadLabels, pinned, togglePin, setPins, openCount, replyCount, replyTotal: replyCards.length, reloadPins, boardChanged, changeTick, recentLabels, noteLabelUsed, inboxCount, setInboxCount, isRead, noteRead }}>
       {children}
     </MailContext.Provider>
   );

@@ -157,6 +157,9 @@ function AllMail({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [searched, setSearched] = useState("");
+  // Only unread mail (Gmail's is:unread), so the label's unread count can be found.
+  const [unread, setUnread] = useState(false);
+  const [unreadShown, setUnreadShown] = useState(false);
   const [sort, setSort] = useState<Sort>("newest");
   useEffect(() => {
     try {
@@ -176,19 +179,20 @@ function AllMail({
   // Searches and "Load more" always ask Gmail.
   const allKey = `all:${labelId}`;
   const load = useCallback(
-    async (q: string, pageToken?: string) => {
+    async (q: string, pageToken?: string, onlyUnread = false) => {
       setBusy(true);
       setError("");
-      const res = await fetchLabelEmails(labelId, { query: q, pageToken });
+      const res = await fetchLabelEmails(labelId, { query: [onlyUnread ? "is:unread" : "", q].join(" ").trim(), pageToken });
       setBusy(false);
       if (res.error) return setError(res.error);
       setSearched(q);
+      setUnreadShown(onlyUnread);
       // Threads added to a card show up as that card, under Done or on the board.
       const own = res.emails.filter((e) => !e.partOf);
       mergeEmails(own);
       setItems((prev) => (pageToken ? [...(prev ?? []), ...own.filter((e) => !prev?.some((p) => p.threadId === e.threadId))] : own));
       setNext(res.nextPageToken);
-      if (!q && !pageToken) remember(allKey, { items: own, next: res.nextPageToken }, true);
+      if (!q && !pageToken && !onlyUnread) remember(allKey, { items: own, next: res.nextPageToken }, true);
     },
     [labelId, mergeEmails, allKey],
   );
@@ -212,7 +216,7 @@ function AllMail({
         className="flex gap-2 p-2 pb-0"
         onSubmit={(e) => {
           e.preventDefault();
-          void load(query.trim());
+          void load(query.trim(), undefined, unread);
         }}
       >
         <input
@@ -223,6 +227,18 @@ function AllMail({
         />
         <button disabled={busy} className="btn-press rounded-xl bg-oat px-3 text-sm font-semibold text-bark disabled:opacity-50">
           {busy ? "…" : "Search"}
+        </button>
+        <button
+          type="button"
+          aria-pressed={unread}
+          onClick={() => {
+            setUnread(!unread);
+            void load(query.trim(), undefined, !unread);
+          }}
+          className={`btn-press rounded-xl px-3 text-sm font-semibold ${unread ? "bg-terracotta text-cream" : "bg-oat text-bark"}`}
+          title={unread ? "Showing only unread mail: click to show all" : "Show only unread mail (unread in Gmail)"}
+        >
+          ● Unread
         </button>
         <select
           value={sort}
@@ -239,14 +255,14 @@ function AllMail({
         </select>
       </form>
       {error && <p className="p-3 text-sm text-red-600">{error}</p>}
-      <List loading={!items && !error} empty={searched ? "Nothing found." : "Nothing here yet."}>
+      <List loading={!items && !error} empty={unreadShown ? "Nothing unread here." : searched ? "Nothing found." : "Nothing here yet."}>
         {(() => {
           // Tickets first (anything that became a card: in a list, off the board, or with
           // something added), then the plain emails. The Inbox isn't only for emails.
           // Archived only: not on the board (that's Lanes), and out of the Inbox (still
           // to triage there) or done.
           const archived = (e: BoardEmail) => !statusOf(e.threadId) && (e.hidden || e.done || e.local || !cardLabelIds(e).includes("INBOX"));
-          const all = [...pinned.filter((e) => !searched || matchesText(e, searched)), ...(items ?? []).filter((e) => !pinned.some((p) => p.threadId === e.threadId))]
+          const all = [...pinned.filter((e) => (!searched || matchesText(e, searched)) && (!unreadShown || e.unread)), ...(items ?? []).filter((e) => !pinned.some((p) => p.threadId === e.threadId))]
             .map((item) => emails[item.threadId] ?? item) // live state, so edits in the open card show here
             .filter(archived)
             .sort(SORTS[sort].compare);
@@ -283,7 +299,7 @@ function AllMail({
         <div className="p-2">
           <button
             disabled={busy}
-            onClick={() => void load(query.trim(), next)}
+            onClick={() => void load(query.trim(), next, unreadShown)}
             className="btn-press w-full rounded-xl bg-oat p-2 text-sm font-semibold text-bark disabled:opacity-50"
           >
             {busy ? "Loading…" : "Load more"}
@@ -339,7 +355,8 @@ export function Row({
   dragProps?: React.ComponentProps<"li">; // a row that can be dragged up to the board
   dragging?: boolean;
 }) {
-  const { labelNames, colorOf } = useMail();
+  const { labelNames, colorOf, isRead } = useMail();
+  const unread = card.unread && !isRead(card.threadId);
   const here = hideLabelId ? labelNames.get(hideLabelId) : undefined;
   const labels = useMemo(() => {
     const named = cardLabelIds(card)
@@ -380,7 +397,8 @@ export function Row({
                 ✉
               </span>
             )}
-            <button className="min-w-0 flex-1 truncate text-left text-sm font-semibold text-walnut group-hover:text-terracotta">{card.title}</button>
+            {unread && <span className="h-2 w-2 shrink-0 self-center rounded-full bg-terracotta" title="Unread in Gmail" />}
+            <button className={`min-w-0 flex-1 truncate text-left text-sm ${unread ? "font-extrabold" : "font-semibold"} text-walnut group-hover:text-terracotta`}>{card.title}</button>
             <span className="shrink-0 text-xs text-muted">{shortDate(when)}</span>
           </div>
           <div className="mt-0.5 flex items-center gap-1.5 text-xs text-bark">

@@ -92,7 +92,8 @@ export function CardFace({
   dragging?: boolean;
   tall?: boolean; // in the first column: more of the email shows, and room for the buttons
 }) {
-  const { labelNames, colorOf, me } = useMail();
+  const { labelNames, colorOf, me, isRead } = useMail();
+  const unread = email.unread && !isRead(email.threadId);
   const compact = useTheme().density === "compact";
   const board = useContext(CardBoardContext);
   const toggleTask = board?.toggleTask;
@@ -168,9 +169,15 @@ export function CardFace({
         </div>
       )}
       <div className="flex items-baseline gap-2 text-xs">
-        <span className={`min-w-0 flex-1 truncate ${email.unread ? "font-bold text-walnut" : "text-bark"}`}>
+        {unread && <span className="h-2 w-2 shrink-0 self-center rounded-full bg-terracotta" title="Unread in Gmail" />}
+        <span className={`min-w-0 flex-1 truncate ${unread ? "font-bold text-walnut" : "text-bark"}`}>
           {email.local && email.threads.length <= 1 ? "✎ Ticket" : senderName(latest.from)}
         </span>
+        {email.number !== null && (
+          <span className="shrink-0 font-mono text-faint" title={`Card #${email.number}: refer to it by this, it never changes`}>
+            #{email.number}
+          </span>
+        )}
         <span className="shrink-0 text-muted" title={`Last change ${new Date(lastChange).toLocaleString()}`}>
           {timeAgo(lastChange)}
         </span>
@@ -191,7 +198,7 @@ export function CardFace({
         )}
       </div>
       <div
-        className={`mt-0.5 text-sm leading-snug ${compact ? "line-clamp-2" : ""} ${email.unread ? "font-extrabold text-walnut" : "font-semibold text-ink"}`}
+        className={`mt-0.5 text-sm leading-snug ${compact ? "line-clamp-2" : ""} ${unread ? "font-extrabold text-walnut" : "font-semibold text-ink"}`}
         title={compact ? summary || latest.snippet : undefined}
       >
         {email.title}

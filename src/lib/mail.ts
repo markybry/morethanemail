@@ -83,7 +83,7 @@ export type MessageDetail = {
   attachments: Attachment[];
 };
 
-export type ThreadDetail = { threadId: string; subject: string; messages: MessageDetail[] };
+export type ThreadDetail = { threadId: string; subject: string; messages: MessageDetail[]; unread?: boolean }; // unread: a message is unread in Gmail
 
 export const INBOX = "INBOX";
 
@@ -124,6 +124,11 @@ async function gmailLabelsWith(user: User, ids: string[]): Promise<GmailLabel[]>
   if (ids.every((id) => id === INBOX || have.has(id))) return labels;
   forgetLabels(user.id);
   return gmailLabels(user);
+}
+
+// After mail is marked read: the labels' unread counts are asked for again.
+export function forgetUnread(userId: string) {
+  unreadCache.delete(userId);
 }
 
 // After a label is made (or anything else that changes the list) in the app.
@@ -544,7 +549,8 @@ export async function getThread(user: User, threadId: string): Promise<ThreadDet
     subject: header(m, "Subject"),
     ...parseMessageParts(m.id!, m.payload),
   }));
-  return { threadId, subject: messages[0]?.subject || "(no subject)", messages };
+  const unread = (t.data.messages ?? []).some((m) => m.labelIds?.includes("UNREAD"));
+  return { threadId, subject: messages[0]?.subject || "(no subject)", messages, unread };
 }
 
 // Production hides the text of errors thrown from server actions, so mail

@@ -67,6 +67,7 @@ export type BoardEmail = ThreadSnapshot & {
   newReply: boolean; // has messages newer than the user last opened
   local: boolean; // a ticket with no email: subject is its title, snippet its description
   homeId: string | null; // the workflow it sits in a status of, if any (a card has one home)
+  number: number | null; // the card's number (#42), to refer to it by: it never changes. Null until it's on the board
   title: string; // the card's title: its own, or the first thread's subject
   summary: string; // where things stand and what was decided
   threads: CardThread[];

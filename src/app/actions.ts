@@ -11,6 +11,7 @@ import {
   trashThread,
   listLabels,
   modifyThreadLabels,
+  forgetUnread,
   moveLabelTo,
   deleteLabelTree,
   listThreads,
@@ -37,7 +38,7 @@ import { isEmptyCustom, withDescendants } from "@/lib/lanes";
 import { isLocalThread, LOCAL_PREFIX, senderName } from "@/lib/format";
 import { senderAddress } from "@/lib/cards";
 import { createHash, randomUUID } from "crypto";
-import { boardEmailsFor, customisedBoards, emailInclude, ensureMainWorkflow, ensureTemplates, type CustomisedBoard, eventDTO, laneDTO, parseLaneCustom, snapshotData, toBoardEmail, upsertEmail } from "@/lib/board";
+import { boardEmailsFor, customisedBoards, emailInclude, ensureMainWorkflow, ensureTemplates, type CustomisedBoard, eventDTO, laneDTO, numberCards, cardIdByNumber, parseLaneCustom, snapshotData, toBoardEmail, upsertEmail } from "@/lib/board";
 import { calendarErrorMessage, createEvent, getEvent, listEvents, listEventsBetween } from "@/lib/calendar";
 
 // ---------- ownership guards ----------
@@ -216,6 +217,7 @@ export async function refreshEmails(threadIds: string[]): Promise<{ emails: Boar
   const user = await requireUser();
   if (threadIds.length === 0) return { emails: [] };
   try {
+    await numberCards(user.id); // cards put on the board since get theirs
     const rows = await db.email.findMany({
       where: { userId: user.id, threadId: { in: threadIds } },
       select: { threadId: true, parent: { select: { threadId: true } } },
@@ -289,7 +291,7 @@ export async function searchMail(query: string): Promise<ListResult> {
 
 // The search bar: all mail (Gmail's own search, so from:, subject:, has:attachment
 // and the rest work), plus cards whose title, summary, notes or tasks match.
-export type CardHit = { threadId: string; title: string; from: string; date: string; local: boolean; where: string };
+export type CardHit = { threadId: string; number: number | null; title: string; from: string; date: string; local: boolean; where: string };
 export async function searchEverything(
   query: string,
   pageToken?: string,
@@ -298,6 +300,8 @@ export async function searchEverything(
   const q = query.trim().slice(0, 500);
   if (!q) return { emails: [], cards: [] };
   const contains = { contains: q, mode: "insensitive" as const };
+  // "#42": the card with that number (or the card it's now part of) as well.
+  const byNumber = !pageToken && /^#\d{1,9}$/.test(q) ? await cardIdByNumber(user.id, q) : null;
   const cardsQuery = pageToken
     ? Promise.resolve([])
     : db.email.findMany({
@@ -305,6 +309,7 @@ export async function searchEverything(
           userId: user.id,
           parentId: null,
           OR: [
+            ...(byNumber ? [{ threadId: byNumber }] : []),
             { title: contains },
             { summary: contains },
             { workspaceId: { not: null }, snippet: contains }, // a ticket's description
@@ -314,12 +319,15 @@ export async function searchEverything(
         },
         orderBy: { date: "desc" },
         take: 20,
-        select: { threadId: true, title: true, subject: true, from: true, date: true, workspaceId: true, summary: true, notes: { where: { body: contains }, take: 1, select: { body: true } }, tasks: { where: { title: contains }, take: 1, select: { title: true } } },
+        select: { threadId: true, number: true, title: true, subject: true, from: true, date: true, workspaceId: true, summary: true, notes: { where: { body: contains }, take: 1, select: { body: true } }, tasks: { where: { title: contains }, take: 1, select: { title: true } } },
       });
   try {
     const [res, stored] = await Promise.all([listThreads(user, { query: q, pageToken }), cardsQuery]);
-    const cards = stored.map((c) => ({
+    const cards = stored
+      .sort((a, b) => Number(b.threadId === byNumber) - Number(a.threadId === byNumber)) // the numbered card first
+      .map((c) => ({
       threadId: c.threadId,
+      number: c.number,
       title: c.title || c.subject,
       from: c.from,
       date: c.date.toISOString(),
@@ -372,6 +380,22 @@ export async function fetchThread(threadId: string): Promise<{ thread: ThreadDet
   } catch (e) {
     console.error("fetchThread failed", e);
     return { thread: null, error: mailErrorMessage(e) };
+  }
+}
+
+// Read in the app: read in Gmail too, so its unread count and the app's agree.
+// Only when the user opens it on a page (Claude reading over MCP leaves it).
+export async function markThreadRead(threadId: string): Promise<{ error?: string }> {
+  const user = await requireUser();
+  if (isLocalThread(threadId)) return {};
+  try {
+    await modifyThreadLabels(user, threadId, [], ["UNREAD"]);
+    await db.email.updateMany({ where: { userId: user.id, threadId }, data: { unread: false } });
+    forgetUnread(user.id);
+    return {};
+  } catch (e) {
+    console.error("markThreadRead failed", e);
+    return { error: mailErrorMessage(e) };
   }
 }
 
@@ -701,9 +725,11 @@ export async function createTicket(
     include: emailInclude,
   });
   await db.activity.create({ data: { userId: user.id, workspaceId, emailId: ticket.id, kind: "ticket" } });
+  await numberCards(user.id);
+  const { number } = await db.email.findUniqueOrThrow({ where: { id: ticket.id }, select: { number: true } });
   revalidateBoards();
   revalidateTaskPages();
-  return toBoardEmail(ticket);
+  return { ...toBoardEmail(ticket), number };
 }
 
 // Title and description of a ticket with no email. Emails' own subjects come from Gmail.

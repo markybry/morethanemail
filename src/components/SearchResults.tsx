@@ -59,7 +59,10 @@ export function SearchResults({ query }: { query: string }) {
                 <li key={c.threadId} className="list-row animate-rise" style={{ animationDelay: `${Math.min(i, 15) * 25}ms` }}>
                   <Link href={cardLink(c.threadId)} className="group flex items-center gap-3 px-3 py-2">
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm font-semibold text-walnut group-hover:text-terracotta">{c.title}</span>
+                      <span className="block truncate text-sm font-semibold text-walnut group-hover:text-terracotta">
+                        {c.number !== null && <span className="mr-1.5 font-mono font-normal text-faint">#{c.number}</span>}
+                        {c.title}
+                      </span>
                       <span className="block truncate text-xs text-muted">
                         {c.local ? "✎ Ticket" : senderName(c.from)}
                         {c.where && ` · ${c.where}`}

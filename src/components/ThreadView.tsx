@@ -2,6 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { fetchThread } from "@/lib/reads";
+import { markThreadRead } from "@/app/actions";
+import { useMail } from "./MailContext";
 import type { MessageDetail, ThreadDetail } from "@/lib/mail";
 import { senderName } from "@/lib/format";
 import { Chevron } from "./PanelToggle";
@@ -26,6 +28,9 @@ export function ThreadView({
   const [thread, setThread] = useState<ThreadDetail | null | undefined>(undefined);
   const [error, setError] = useState("");
   const [open, setOpen] = useState<Set<string>>(new Set());
+  const { noteRead } = useMail();
+  const noteReadRef = useRef(noteRead);
+  noteReadRef.current = noteRead;
   const onLoadedRef = useRef(onLoaded);
   useEffect(() => {
     onLoadedRef.current = onLoaded;
@@ -42,6 +47,11 @@ export function ThreadView({
           const last = res.thread?.messages[res.thread.messages.length - 1];
           setOpen(new Set(last ? [last.id] : []));
           onLoadedRef.current?.();
+          // Read here, so read in Gmail too.
+          if (res.thread?.unread)
+            void markThreadRead(threadId).then((r) => {
+              if (!r.error) noteReadRef.current(threadId);
+            });
         }
       })
       .catch((e) => live && setError(e instanceof Error ? e.message : "Could not load email"));

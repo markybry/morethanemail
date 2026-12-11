@@ -903,6 +903,8 @@ function QueueRow({
   onTick: () => void;
   onDelete: () => void;
 }) {
+  const { isRead } = useMail();
+  const unread = email.unread && !isRead(email.threadId);
   return (
     <li
       draggable
@@ -918,11 +920,11 @@ function QueueRow({
       {current && <span aria-hidden className="absolute inset-y-0 left-0 w-1 bg-terracotta" />}
       <button onClick={onOpen} className="min-w-0 flex-1 text-left">
         <span className="flex items-baseline gap-1.5">
-          {email.unread && <span className="h-1.5 w-1.5 shrink-0 self-center rounded-full bg-terracotta" title="Unread" />}
-          <span className={`min-w-0 flex-1 truncate text-sm ${email.unread ? "font-bold text-ink" : "text-bark"}`}>{senderName(email.from)}</span>
+          {unread && <span className="h-1.5 w-1.5 shrink-0 self-center rounded-full bg-terracotta" title="Unread" />}
+          <span className={`min-w-0 flex-1 truncate text-sm ${unread ? "font-bold text-ink" : "text-bark"}`}>{senderName(email.from)}</span>
           <span className="shrink-0 text-[0.6875rem] text-muted">{timeAgo(email.date)}</span>
         </span>
-        <span className={`block truncate text-sm ${email.unread ? "font-semibold text-ink" : "text-muted"}`}>{email.subject || "(no subject)"}</span>
+        <span className={`block truncate text-sm ${unread ? "font-semibold text-ink" : "text-muted"}`}>{email.subject || "(no subject)"}</span>
         {why && <span className="text-[0.6875rem] font-semibold text-info-ink">{why}</span>}
       </button>
       <span className={`flex shrink-0 flex-col items-center gap-1 self-center ${ticked ? "" : "md:opacity-0 md:group-hover:opacity-100 md:focus-within:opacity-100"}`}>

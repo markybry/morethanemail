@@ -144,6 +144,7 @@ model Email {
   parentId    String? // the card this thread belongs to, if it was added to one
   parent      Email?       @relation("CardThreads", fields: [parentId], references: [id], onDelete: SetNull)
   threads     Email[]      @relation("CardThreads")
+  number      Int? // the card's number (#42), the user's own sequence: stays when the title changes. Set once it's on the board, or a ticket
   title       String? // the card's own title; the first email's subject when unset
   summary     String       @default("") // where things stand and what was decided
   hiddenAt    DateTime? // hidden from the first column ("doesn't need tracking") until a newer message arrives
@@ -160,6 +161,7 @@ model Email {
   activity    Activity[]
 
   @@unique([userId, threadId])
+  @@unique([userId, number])
   @@index([workspaceId])
   @@index([parentId])
 }

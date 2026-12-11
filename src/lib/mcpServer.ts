@@ -17,7 +17,7 @@ import {
   updateTask,
   updateTicket,
 } from "@/app/actions";
-import { boardEmailsFor, ensureMainWorkflow, loadWorkspace } from "./board";
+import { boardEmailsFor, cardIdByNumber, ensureMainWorkflow, loadWorkspace } from "./board";
 import { db } from "./db";
 import { listLabels, type MailLabel } from "./mail";
 import { requireUser, runAs } from "./session";
@@ -33,12 +33,28 @@ type Ctx = { userId: string };
 const ok = (data: unknown) => ({ content: [{ type: "text" as const, text: JSON.stringify(data, null, 1) }] });
 const fail = (message: string) => ({ content: [{ type: "text" as const, text: message }], isError: true });
 
+// A card can be given by its number ("#42") wherever an id goes: turned into its id first.
+async function byNumber<A,>(userId: string, args: A): Promise<A | string> {
+  if (!args || typeof args !== "object") return args;
+  const out = { ...args } as Record<string, unknown>;
+  for (const key of ["card_id", "into_card_id"]) {
+    const v = out[key];
+    if (typeof v !== "string" || !/^#\d+$/.test(v.trim())) continue;
+    const id = await cardIdByNumber(userId, v);
+    if (!id) return `No card ${v.trim()}.`;
+    out[key] = id;
+  }
+  return out as unknown as A;
+}
+
 // Each tool runs as the token's user; a thrown error comes back as a message.
 const as =
   <A,>(ctx: Ctx, run: (args: A) => Promise<ReturnType<typeof ok> | ReturnType<typeof fail>>) =>
   async (args: A) => {
     try {
-      return await runAs(ctx.userId, () => run(args));
+      const resolved = await byNumber(ctx.userId, args);
+      if (typeof resolved === "string") return fail(resolved);
+      return await runAs(ctx.userId, () => run(resolved));
     } catch (e) {
       console.error("mcp tool failed", e);
       return fail(e instanceof Error ? e.message : "That didn't work.");
@@ -75,6 +91,7 @@ const summary = (b: Board, e: BoardEmail) => {
   const next = e.tasks.find((t) => !t.done);
   return {
     id: e.threadId,
+    number: e.number !== null ? `#${e.number}` : undefined,
     title: e.title,
     kind: e.local && e.threads.every((t) => isLocalThread(t.threadId)) ? "ticket" : "email",
     from: e.from,
@@ -126,7 +143,7 @@ export function mcpServer(ctx: Ctx) {
     { name: "more-than-email", version: "1.0.0" },
     {
       instructions:
-        "More Than Email: the user's Gmail as one board. Cards (an email thread, several linked, or a ticket with no email) sit in lists (statuses such as Not started, Active, Waiting, Paused, Done; a list can have sections). New mail not on the board yet waits in the Inbox, to be archived under labels or tracked on the board (triage). Labels are Gmail labels, nested with '/'. Use get_board or get_triage to find card ids, get_card for a card's tasks, notes and emails, read_email for an email's full text. Changes show on the card. Ask the user before moving, archiving, linking or relabelling unless they asked for it.",
+        "More Than Email: the user's Gmail as one board. Cards (an email thread, several linked, or a ticket with no email) sit in lists (statuses such as Not started, Active, Waiting, Paused, Done; a list can have sections). New mail not on the board yet waits in the Inbox, to be archived under labels or tracked on the board (triage). Labels are Gmail labels, nested with '/'. Use get_board or get_triage to find card ids (a card's number, such as #42, works as its id too), get_card for a card's tasks, notes and emails, read_email for an email's full text. Changes show on the card. Ask the user before moving, archiving, linking or relabelling unless they asked for it.",
     },
   );
 

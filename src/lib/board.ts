@@ -45,6 +45,40 @@ export const eventDTO = (e: CardEvent) => ({
   cancelled: e.cancelled,
 });
 
+// Give a number (#42) to each card that hasn't one yet: on the board (now or
+// before) or a ticket, the next in the user's own sequence, oldest first. One
+// statement; two at once may pick the same numbers, and the loser is left for
+// the next call (every board load makes one).
+export async function numberCards(userId: string): Promise<void> {
+  try {
+    await db.$executeRaw`
+      UPDATE "Email" e SET "number" = n.num
+      FROM (
+        SELECT x."id",
+          (SELECT COALESCE(MAX(y."number"), 0) FROM "Email" y WHERE y."userId" = ${userId})
+            + ROW_NUMBER() OVER (ORDER BY x."createdAt", x."id") AS num
+        FROM "Email" x
+        WHERE x."userId" = ${userId} AND x."number" IS NULL AND x."parentId" IS NULL
+          AND (x."threadId" LIKE 'local:%' OR EXISTS (SELECT 1 FROM "Placement" p WHERE p."emailId" = x."id"))
+      ) n
+      WHERE e."id" = n."id"`;
+  } catch (e) {
+    console.error("numberCards failed", e);
+  }
+}
+
+// A card by its number ("#42" or "42"): its threadId, or the card it is now
+// part of. Null when there's no such number.
+export async function cardIdByNumber(userId: string, ref: string): Promise<string | null> {
+  const m = ref.trim().match(/^#?(\d{1,9})$/);
+  if (!m) return null;
+  const row = await db.email.findUnique({
+    where: { userId_number: { userId, number: Number(m[1]) } },
+    select: { threadId: true, parent: { select: { threadId: true } } },
+  });
+  return row ? (row.parent?.threadId ?? row.threadId) : null;
+}
+
 // A thread has a new reply when its latest message is newer than the one last opened.
 const isNewer = (date: string, seen: Date | null | undefined) => !!seen && new Date(date).getTime() > seen.getTime() + 1000;
 
@@ -104,6 +138,7 @@ export function toBoardEmail(stored: EmailWithMeta | undefined, live?: ThreadSum
     newReply: threads.some((t) => t.newReply),
     local: isLocalThread(first.threadId),
     homeId: stored?.placements?.[0]?.workspaceId ?? null,
+    number: stored?.number ?? null,
     title: stored?.title || first.subject,
     summary: stored?.summary ?? "",
     threads,
@@ -295,6 +330,7 @@ export async function loadWorkspace(
   lens: Lens | null = null,
   chain: Lens[] = [],
 ): Promise<{ workspace: WorkspaceDTO; emails: Record<string, BoardEmail> }> {
+  await numberCards(userId); // cards that came onto the board since get theirs
   const ws = await db.workspace.findFirstOrThrow({
     where: { id: workspaceId, userId },
     include: {
