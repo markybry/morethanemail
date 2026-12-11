@@ -1,7 +1,7 @@
 import "server-only";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { addNote, createTicket, fetchInboxTriage, fetchThread, searchEverything, updateCard, updateTask, updateTicket } from "@/app/actions";
+import { addNote, createTicket, deleteNote, fetchInboxTriage, fetchThread, searchEverything, updateCard, updateNote, updateTask, updateTicket } from "@/app/actions";
 import { cardIdByNumber } from "./board";
 import { saveBrief } from "./brief";
 import { db } from "./db";
@@ -45,13 +45,14 @@ type Ctx = { userId: string; agent?: string }; // agent: the connected app's nam
 const ok = (data: unknown) => ({ content: [{ type: "text" as const, text: JSON.stringify(data, null, 1) }] });
 const fail = (message: string) => ({ content: [{ type: "text" as const, text: message }], isError: true });
 
-// A card can be given by its number ("#42") wherever an id goes: turned into its id first.
+// A card can be given by its number ("#42" or "42") wherever an id goes: turned
+// into its id first. (Gmail's ids are 16 characters, so a short number is never one.)
 async function byNumber<A,>(userId: string, args: A): Promise<A | string> {
   if (!args || typeof args !== "object") return args;
   const out = { ...args } as Record<string, unknown>;
   for (const key of ["card_id", "into_card_id"]) {
     const v = out[key];
-    if (typeof v !== "string" || !/^#\d+$/.test(v.trim())) continue;
+    if (typeof v !== "string" || !/^#?\d{1,9}$/.test(v.trim())) continue;
     const id = await cardIdByNumber(userId, v);
     if (!id) return `No card ${v.trim()}.`;
     out[key] = id;
@@ -94,6 +95,11 @@ const summary = (b: Board, e: BoardEmail) => {
     nextTask: next ? { id: next.id, title: next.title, due: next.dueDate, owner: next.owner || undefined } : undefined,
   };
 };
+
+// A list named in the card's history: says so when there's no list by that name
+// any more (it was renamed or removed since).
+const oldListName = (b: Board, name: string) =>
+  !name || b.lanes.some((l) => l.name === name || listName(b.lanes, l) === name) ? name : `${name} (old list)`;
 
 // Changes proposed on a card and waiting for the user.
 async function pendingFor(userId: string, cardId: string) {
@@ -151,7 +157,7 @@ export function mcpServer(ctx: Ctx) {
     { name: "more-than-email", version: "1.0.0" },
     {
       instructions:
-        "More Than Email: the user's Gmail as one board. Cards (an email thread, several linked, or a ticket with no email) sit in lists (statuses such as Not started, Active, Waiting, Paused, Done; a list can have sections). New mail not on the board yet waits in the Inbox, to be archived under labels or tracked on the board (triage). Labels are Gmail labels, nested with '/'. Use get_board or get_triage to find card ids (a card's number, such as #42, works as its id too), get_card for a card's brief, tasks, notes and emails, read_email for an email's full text. Each card has a brief (where it's at, who it's waiting on, decisions, things to watch, files): read it first, and keep it current with update_brief when things change. Changes show on the card. Moving, linking, archiving and relabelling usually need the user's approval: use propose_change with a reason (a tool that needs approval says so).",
+        "More Than Email: the user's Gmail as one board. Cards (an email thread, several linked, or a ticket with no email) sit in lists (statuses such as Not started, Active, Waiting, Paused, Done; a list can have sections). New mail not on the board yet waits in the Inbox, to be archived under labels or tracked on the board (triage). Labels are Gmail labels, nested with '/'. Use get_board or get_triage to find card ids (a card's number, such as #42 or 42, works as its id too), get_card for a card's brief, tasks, notes and emails, read_email for an email's full text. Each card has a brief (where it's at, who it's waiting on, decisions, things to watch, files): read it first, and keep it current with update_brief when things change. Changes show on the card. Moving, linking, archiving and relabelling usually need the user's approval: use propose_change with a reason (a tool that needs approval says so).",
     },
   );
 
@@ -237,14 +243,16 @@ export function mcpServer(ctx: Ctx) {
         brief: briefOut({ ...e.brief, whereItsAt: e.summary }),
         description: e.local ? e.snippet : undefined,
         tasks: e.tasks.map((t) => ({ id: t.id, title: t.title, done: t.done, due: t.dueDate, owner: t.owner || undefined, notes: t.notes || undefined })),
-        notes: e.notes.map((n) => ({ at: n.createdAt, text: n.body })),
+        notes: e.notes.map((n) => ({ id: n.id, at: n.createdAt, text: n.body })),
         threads: e.threads
           .filter((t) => !isLocalThread(t.threadId))
           .map((t) => ({ threadId: t.threadId, subject: t.subject, from: t.from, date: t.date, snippet: t.snippet, labels: labelNames(b, t.labelIds) })),
         chat: e.messages.length ? e.messages.map((m) => ({ from: m.sender, at: m.sentAt, text: m.text })) : undefined,
         proposals: await pendingFor(b.user.id, e.threadId),
         agent_activity: await agentActivity(b.user.id, e.threadId),
-        history: e.activity.filter((a) => a.kind !== "mcp" && a.kind !== "proposal").map((a) => ({ kind: a.kind, detail: a.detail, at: a.at })),
+        history: e.activity
+          .filter((a) => a.kind !== "mcp" && a.kind !== "proposal")
+          .map((a) => ({ kind: a.kind, detail: a.kind === "moved" ? oldListName(b, a.detail) : a.detail, at: a.at })),
       });
     }),
   );
@@ -432,6 +440,40 @@ export function mcpServer(ctx: Ctx) {
       const n = await addNote(snapshot(e), text);
       await log(userId, e.threadId, `note added: ${text.trim().slice(0, 80)}`);
       return ok({ card: card_id, note: n.id });
+    }),
+  );
+
+  server.registerTool(
+    "update_note",
+    { title: "Change a note", description: "Replace a note's text (a note id from get_card).", inputSchema: { note_id: z.string(), text: z.string().min(1) } },
+    as(ctx, async ({ note_id, text }: { note_id: string; text: string }) => {
+      const user = await requireUser();
+      const n = await db.note.findFirst({ where: { id: note_id, email: { userId: user.id } }, select: { email: { select: { threadId: true } } } });
+      if (!n) return fail(`No note ${note_id}.`);
+      if (await mustPropose(user.id, "notes")) return fail("Agents may not change notes here (the user turned it off in Settings).");
+      const res = await updateNote(note_id, text);
+      if (res.error) return fail(res.error);
+      await log(user.id, n.email.threadId, `note changed: ${text.trim().slice(0, 80)}`);
+      return ok({ note: note_id, updated: true });
+    }),
+  );
+
+  server.registerTool(
+    "delete_note",
+    {
+      title: "Delete a note",
+      description: "Delete a note from a card (a note id from get_card).",
+      inputSchema: { note_id: z.string() },
+      annotations: { destructiveHint: true },
+    },
+    as(ctx, async ({ note_id }: { note_id: string }) => {
+      const user = await requireUser();
+      const n = await db.note.findFirst({ where: { id: note_id, email: { userId: user.id } }, select: { body: true, email: { select: { threadId: true } } } });
+      if (!n) return fail(`No note ${note_id}.`);
+      if (await mustPropose(user.id, "notes")) return fail("Agents may not change notes here (the user turned it off in Settings).");
+      await deleteNote(note_id);
+      await log(user.id, n.email.threadId, `note deleted: ${n.body.slice(0, 80)}`);
+      return ok({ note: note_id, deleted: true });
     }),
   );
 

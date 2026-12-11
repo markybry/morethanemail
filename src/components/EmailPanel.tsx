@@ -4,7 +4,7 @@ import { useContext, useMemo, useState } from "react";
 import { startNavigation } from "./NavProgress";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { addLink, addNote, createLabelForEmail, deleteLink, deleteNote, removeMessageFromCard, createWorkspace, setEmailLabels, updateCard, updateTicket } from "@/app/actions";
+import { addLink, addNote, createLabelForEmail, deleteLink, deleteNote, updateNote, removeMessageFromCard, createWorkspace, setEmailLabels, updateCard, updateTicket } from "@/app/actions";
 import { searchMail } from "@/lib/reads";
 import type { MailLabel } from "@/lib/mail";
 import type { BoardEmail, ThreadSnapshot } from "@/lib/types";
@@ -709,6 +709,46 @@ function Links({ email, onChange }: { email: BoardEmail; onChange: (e: BoardEmai
   );
 }
 
+// A note's text: click to change it (Ctrl+Enter or leaving it saves; Esc puts it back).
+function NoteBody({ body, onSave }: { body: string; onSave: (body: string) => Promise<void> }) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(body);
+  if (!editing)
+    return (
+      <p
+        onClick={() => {
+          setDraft(body);
+          setEditing(true);
+        }}
+        className="cursor-text text-sm whitespace-pre-wrap text-walnut"
+        title="Click to change it"
+      >
+        {body}
+      </p>
+    );
+  const done = () => {
+    setEditing(false);
+    if (draft.trim() && draft.trim() !== body) void onSave(draft.trim());
+  };
+  return (
+    <textarea
+      autoFocus
+      value={draft}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={done}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) e.currentTarget.blur();
+        if (e.key === "Escape") {
+          setDraft(body);
+          setEditing(false);
+        }
+      }}
+      rows={Math.min(8, Math.max(2, draft.split("\n").length))}
+      className="field w-full rounded-lg px-2 py-1 text-sm"
+    />
+  );
+}
+
 function Notes({ email, onChange }: { email: BoardEmail; onChange: (e: BoardEmail) => void }) {
   const [body, setBody] = useState("");
   return (
@@ -737,7 +777,13 @@ function Notes({ email, onChange }: { email: BoardEmail; onChange: (e: BoardEmai
       <ul className="mt-2 space-y-2">
         {email.notes.map((n) => (
           <li key={n.id} className="group animate-rise -rotate-[0.4deg] rounded-xl border border-note-line bg-note px-3 py-2 shadow-[0_2px_0_var(--color-note-edge),0_6px_12px_-6px_rgb(var(--shadow-tint)/0.3)] even:rotate-[0.4deg]">
-            <p className="text-sm whitespace-pre-wrap text-walnut">{n.body}</p>
+            <NoteBody
+              body={n.body}
+              onSave={async (body) => {
+                onChange({ ...email, notes: email.notes.map((x) => (x.id === n.id ? { ...x, body } : x)) });
+                await updateNote(n.id, body);
+              }}
+            />
             <div className="mt-1 flex text-xs text-muted">
               <span>{new Date(n.createdAt).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}</span>
               <button

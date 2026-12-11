@@ -1644,6 +1644,15 @@ export async function deleteNote(noteId: string) {
   await db.note.deleteMany({ where: { id: noteId, email: { userId: user.id } } });
 }
 
+// A note's text, changed. An empty one is refused (delete it instead).
+export async function updateNote(noteId: string, body: string): Promise<{ error?: string }> {
+  const user = await requireUser();
+  const text = body.trim().slice(0, 10_000);
+  if (!text) return { error: "A note can't be empty: delete it instead." };
+  const res = await db.note.updateMany({ where: { id: noteId, email: { userId: user.id } }, data: { body: text } });
+  return res.count ? {} : { error: `No note ${noteId}.` };
+}
+
 // ---------- links ----------
 
 // Only web links are kept, so a saved link can't run script when opened.

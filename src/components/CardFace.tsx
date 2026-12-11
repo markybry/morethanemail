@@ -73,7 +73,8 @@ type Happening = { key: string; at: string; icon: string; who?: string; text: st
 
 // What has happened on the card lately, newest first: the newest message in each
 // of its threads (yours or theirs), notes, and what was done to it.
-function latestHappenings(email: BoardEmail, me: string): Happening[] {
+// lists: the board's list names now, to mark a move into one renamed or removed since.
+function latestHappenings(email: BoardEmail, me: string, lists?: string[]): Happening[] {
   const mine = (from: string) => !!me && senderAddress(from) === me.toLowerCase();
   const out: Happening[] = [];
   if (!email.local)
@@ -89,7 +90,7 @@ function latestHappenings(email: BoardEmail, me: string): Happening[] {
   for (const n of email.notes) out.push({ key: `n:${n.id}`, at: n.createdAt, icon: "✎", text: n.body });
   email.activity.forEach((a, i) => {
     const text = {
-      moved: a.detail ? `Moved to ${a.detail}` : "Back to the Inbox",
+      moved: a.detail ? `Moved to ${a.detail}${lists && !lists.includes(a.detail) ? " (old list)" : ""}` : "Back to the Inbox",
       ticket: "Ticket created",
       task: `Next action added: ${a.detail}`,
       taskDone: `Done: ${a.detail}`,
@@ -139,7 +140,8 @@ export function CardFace({
   // Tracked from the Inbox and not opened yet: needs a first look (a reply says so instead).
   const isNew = email.fresh && !reply && !dragging;
   const replyWho = reply ? (me && senderAddress(reply.from) === me.toLowerCase() ? "You" : senderName(reply.from)) : "";
-  const happenings = latestHappenings(email, me).filter((h) => !reply || h.key !== `m:${reply.threadId}`);
+  const listNames = board?.statuses.flatMap((x) => [x.name, x.name.split(" › ").pop() ?? x.name]);
+  const happenings = latestHappenings(email, me, listNames).filter((h) => !reply || h.key !== `m:${reply.threadId}`);
   const lastChange = happenings[0]?.at ?? latest.date;
   const aged = age && !dragging ? agedLook(age.since, lastChange) : null;
   // Waiting for a reply: the newest message is the user's own. A mark on the
