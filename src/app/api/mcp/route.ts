@@ -8,14 +8,14 @@ import { resourceMetadataUrl, userForToken } from "@/lib/oauth";
 export const maxDuration = 300;
 
 async function handle(req: Request) {
-  const userId = await userForToken(req.headers.get("authorization"));
-  if (!userId)
+  const who = await userForToken(req.headers.get("authorization"));
+  if (!who)
     return Response.json(
       { error: "invalid_token", error_description: "Sign in to More Than Email to connect." },
       { status: 401, headers: { "WWW-Authenticate": `Bearer resource_metadata="${resourceMetadataUrl()}"` } },
     );
   const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
-  const server = mcpServer({ userId });
+  const server = mcpServer(who);
   await server.connect(transport);
   try {
     return await transport.handleRequest(req);

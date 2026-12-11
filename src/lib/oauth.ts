@@ -41,15 +41,17 @@ export function pkceMatches(verifier: string, challenge: string): boolean {
 }
 
 // The user a bearer token acts as, if it's live.
-export async function userForToken(header: string | null): Promise<string | null> {
+// Who a token acts for, and the app it was given to (its name, such as "Claude",
+// says which agent made a change).
+export async function userForToken(header: string | null): Promise<{ userId: string; agent: string } | null> {
   const token = header?.match(/^Bearer\s+(\S+)$/i)?.[1];
   if (!token) return null;
-  const grant = await db.oAuthGrant.findUnique({ where: { accessHash: hashSecret(token) } });
+  const grant = await db.oAuthGrant.findUnique({ where: { accessHash: hashSecret(token) }, include: { client: { select: { name: true } } } });
   if (!grant || grant.revokedAt || !grant.accessExpires || grant.accessExpires < new Date()) return null;
   // Noted at most once a minute, for "last used" in Settings.
   if (!grant.lastUsedAt || Date.now() - grant.lastUsedAt.getTime() > 60_000)
     await db.oAuthGrant.update({ where: { id: grant.id }, data: { lastUsedAt: new Date() } }).catch(() => {});
-  return grant.userId;
+  return { userId: grant.userId, agent: grant.client.name.trim().slice(0, 60) || "Agent" };
 }
 
 // New tokens for a grant (signing in, or refreshing: the old ones stop working).

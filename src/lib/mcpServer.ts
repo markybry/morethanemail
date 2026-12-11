@@ -29,7 +29,7 @@ import { isLocalThread } from "./format";
 // whose token it is), so the rules are the page's. Every change is noted on
 // the card ("Claude: …").
 
-type Ctx = { userId: string };
+type Ctx = { userId: string; agent?: string }; // agent: the connected app's name, for "updated by"
 const ok = (data: unknown) => ({ content: [{ type: "text" as const, text: JSON.stringify(data, null, 1) }] });
 const fail = (message: string) => ({ content: [{ type: "text" as const, text: message }], isError: true });
 
