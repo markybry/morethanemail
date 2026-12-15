@@ -4,7 +4,7 @@ import { useContext, useMemo, useState } from "react";
 import { startNavigation } from "./NavProgress";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { addChatToCard, addLink, addNote, createLabelForEmail, deleteLink, deleteNote, updateNote, removeMessageFromCard, createWorkspace, setEmailLabels, updateCard, updateTicket } from "@/app/actions";
+import { addChatToCard, addLink, exportCardLink, addNote, createLabelForEmail, deleteLink, deleteNote, updateNote, removeMessageFromCard, createWorkspace, setEmailLabels, updateCard, updateTicket } from "@/app/actions";
 import { searchMail } from "@/lib/reads";
 import type { MailLabel } from "@/lib/mail";
 import type { BoardEmail, ChatDTO, ThreadSnapshot } from "@/lib/types";
@@ -50,6 +50,34 @@ type Props = {
   onDecide?: Decide;
   onClose: () => void;
 };
+
+// Downloads the card whole: a PDF of everything on it, zipped with every
+// attachment from its emails (the same as an agent's export_card).
+function ExportButton({ cardId }: { cardId: string }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  return (
+    <>
+      <button
+        className="btn"
+        disabled={busy}
+        title="Download this card as a PDF of everything on it, zipped with all its attachments"
+        onClick={async () => {
+          setBusy(true);
+          setError("");
+          const res = await exportCardLink(cardId).catch(() => ({ error: "Couldn't start the export. Try again.", url: undefined }));
+          if (res.url) window.location.href = res.url; // a download: the page stays
+          else setError(res.error ?? "Couldn't start the export.");
+          // The zip is made as it downloads, which can take a while for big files.
+          setTimeout(() => setBusy(false), 4000);
+        }}
+      >
+        {busy ? "Preparing…" : "Export ↓"}
+      </button>
+      {error && <span className="text-xs text-red-700">{error}</span>}
+    </>
+  );
+}
 
 const snapshot = (e: BoardEmail): ThreadSnapshot => ({
   threadId: e.threadId,
@@ -128,6 +156,7 @@ export function EmailPanel(p: Props) {
               )}
             </>
           )}
+          <ExportButton cardId={email.threadId} />
         </div>
       </DrawerHeader>
 

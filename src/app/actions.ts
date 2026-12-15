@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { db } from "@/lib/db";
+import { exportToken, exportUrl } from "@/lib/cardExport";
 import {
   createLabel,
   forgetLabels,
@@ -767,6 +768,15 @@ export async function createTicket(
   revalidateBoards();
   revalidateTaskPages();
   return { ...toBoardEmail(ticket), number };
+}
+
+// A link to download a card whole (its PDF and attachments, zipped): the same
+// signed link export_card gives agents, lasting an hour.
+export async function exportCardLink(cardId: string): Promise<{ url?: string; error?: string }> {
+  const user = await requireUser();
+  const row = await db.email.findUnique({ where: { userId_threadId: { userId: user.id, threadId: cardId } }, select: { id: true } });
+  if (!row) return { error: "That card isn't saved yet: put it in a list first." };
+  return { url: exportUrl(exportToken(user.id, cardId).token) };
 }
 
 // Title and description of a ticket with no email. Emails' own subjects come from Gmail.
