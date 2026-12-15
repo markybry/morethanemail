@@ -41,6 +41,7 @@ import { parseChat } from "./chatPaste";
 import { stripQuoted } from "./quoted";
 import { getAttachmentBytes, getThread, mailErrorMessage, threadAttachments } from "./mail";
 import { attachmentText } from "./attachmentText";
+import { exportName, exportToken, exportUrl } from "./cardExport";
 
 // The board over MCP: the same lists, cards, labels, tasks and notes as the
 // page, read and changed through the app's own functions (acting as the user
@@ -204,7 +205,7 @@ export function mcpServer(ctx: Ctx) {
 
   const server = new McpServer(
     // Raise the version when the tools change: some clients fetch the list again then.
-    { name: "more-than-email", version: "1.1.0" },
+    { name: "more-than-email", version: "1.2.0" },
     {
       instructions:
         "More Than Email: the user's Gmail as one board. Cards (an email thread, several linked, or a ticket with no email) sit in lists (statuses such as Not started, Active, Waiting, Paused, Done; a list can have sections). New mail not on the board yet waits in the Inbox, to be archived under labels or tracked on the board (triage). Labels are Gmail labels, nested with '/'. Use get_board or get_triage to find card ids (a card's number, such as #42 or 42, works as its id too), get_card for a card's brief, tasks, notes and emails, read_email for an email's full text. Each card has a brief (where it's at, who it's waiting on, decisions, things to watch, files): read it first, and keep it current with update_brief when things change. Cards with new_reply or is_new need the user's attention. Keep the brief saying what's true now rather than piling up notes; mark a note superseded (update_note) when it no longer holds. If add_task has no owner field or update_brief is missing, your copy of the tool list is out of date: ask the user to refresh it before changing anything. Changes show on the card. Moving, linking, archiving and relabelling usually need the user's approval: use propose_change with a reason (a tool that needs approval says so).",
@@ -395,6 +396,41 @@ export function mcpServer(ctx: Ctx) {
         : Buffer.from(f.url.replace(/^data:[^,]*,/, ""), "base64");
       const res = await attachmentText(bytes, f.filename, f.mimeType);
       return ok({ name: f.filename, type: f.mimeType, from: f.from, date: f.date, kind: res.kind, ...(res.note ? { note: res.note } : {}), text: res.text });
+    }),
+  );
+
+  server.registerTool(
+    "export_card",
+    {
+      title: "Export a card",
+      description:
+        "A download link for a whole card, for keeping once it's done: a zip holding a PDF of everything on it (brief, description, tasks, notes, chat, related cards, links, meetings, history, and every email in full) and every file attached to its emails, in an attachments folder. Give the link to the user; it lasts an hour and opens in any browser.",
+      inputSchema: { card_id: z.string() },
+      annotations: { readOnlyHint: true },
+    },
+    as(ctx, async ({ card_id }: { card_id: string }) => {
+      const b = await board();
+      const e = await cardFor(b.user.id, card_id);
+      if (typeof e === "string") return fail(e);
+      const name = exportName(e.number, e.title);
+      const { token, expires } = exportToken(b.user.id, e.threadId);
+      // What it will hold, so the agent can say (names and sizes only: cheap).
+      const files = (
+        await Promise.all(e.threads.filter((t) => !isLocalThread(t.threadId)).map((t) => threadAttachments(b.user, t.threadId).catch(() => [])))
+      ).flat();
+      const lane = listOf(b, e.threadId);
+      const done = e.done || !!lane?.finished;
+      return ok({
+        download_url: exportUrl(token),
+        expires_at: expires.toISOString(),
+        file: `${name}.zip`,
+        contains: {
+          pdf: `${name}.pdf`,
+          emails: e.threads.filter((t) => !isLocalThread(t.threadId)).length,
+          attachments: files.map((f) => `${f.name} (${f.size >= 1_048_576 ? `${(f.size / 1_048_576).toFixed(1)} MB` : `${Math.max(1, Math.round(f.size / 1024))} KB`})`),
+        },
+        ...(done ? {} : { note: "This card isn't done yet: the export is of it as it stands now." }),
+      });
     }),
   );
 
