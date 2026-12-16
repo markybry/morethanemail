@@ -312,26 +312,58 @@ export async function searchMail(query: string): Promise<ListResult> {
 
 // The search bar: all mail (Gmail's own search, so from:, subject:, has:attachment
 // and the rest work), plus cards whose title, summary, notes or tasks match.
+// A card number on its own ("#42" or "42") is looked up here and Gmail isn't
+// asked at all (mailSkipped); a number no card has is searched as text.
 export type CardHit = { threadId: string; number: number | null; title: string; from: string; date: string; local: boolean; where: string };
 export async function searchEverything(
   query: string,
   pageToken?: string,
-): Promise<{ emails: BoardEmail[]; cards: CardHit[]; nextPageToken?: string; error?: string }> {
+): Promise<{ emails: BoardEmail[]; cards: CardHit[]; nextPageToken?: string; mailSkipped?: boolean; error?: string }> {
   const user = await requireUser();
   const q = query.trim().slice(0, 500);
   if (!q) return { emails: [], cards: [] };
   const contains = { contains: q, mode: "insensitive" as const };
-  // "#42": the card with that number (or the card it's now part of) as well.
-  const byNumber = !pageToken && /^#\d{1,9}$/.test(q) ? await cardIdByNumber(user.id, q) : null;
-  const cardsQuery = pageToken
-    ? Promise.resolve([])
-    : db.email.findMany({
+  const select = {
+    threadId: true,
+    number: true,
+    title: true,
+    subject: true,
+    from: true,
+    date: true,
+    workspaceId: true,
+    summary: true,
+    notes: { where: { body: contains }, take: 1, select: { body: true } },
+    tasks: { where: { title: contains }, take: 1, select: { title: true } },
+  } as const;
+  type Row = { threadId: string; number: number | null; title: string | null; subject: string; from: string; date: Date; workspaceId: string | null; summary: string; notes: { body: string }[]; tasks: { title: string }[] };
+  const hit = (c: Row): CardHit => ({
+    threadId: c.threadId,
+    number: c.number,
+    title: c.title || c.subject,
+    from: c.from,
+    date: c.date.toISOString(),
+    local: c.workspaceId !== null,
+    where: c.tasks[0] ? `Task: ${c.tasks[0].title}` : c.notes[0] ? `Note: ${c.notes[0].body}` : c.summary,
+  });
+
+  // "#42": the card with that number (or the card it's now part of), and nothing from Gmail.
+  const byNumber = /^#?\d{1,9}$/.test(q) ? await cardIdByNumber(user.id, q) : null;
+  if (byNumber) {
+    if (pageToken) return { emails: [], cards: [], mailSkipped: true };
+    const row = await db.email.findUnique({ where: { userId_threadId: { userId: user.id, threadId: byNumber } }, select });
+    return { emails: [], cards: row ? [hit(row)] : [], mailSkipped: true };
+  }
+
+  // Cards first, from the database: they're there even if Gmail fails.
+  const stored = pageToken
+    ? []
+    : await db.email.findMany({
         where: {
           userId: user.id,
           parentId: null,
           OR: [
-            ...(byNumber ? [{ threadId: byNumber }] : []),
             { title: contains },
+            { subject: contains }, // a ticket's name, or the email's subject
             { summary: contains },
             { workspaceId: { not: null }, snippet: contains }, // a ticket's description
             { notes: { some: { body: contains } } },
@@ -340,25 +372,15 @@ export async function searchEverything(
         },
         orderBy: { date: "desc" },
         take: 20,
-        select: { threadId: true, number: true, title: true, subject: true, from: true, date: true, workspaceId: true, summary: true, notes: { where: { body: contains }, take: 1, select: { body: true } }, tasks: { where: { title: contains }, take: 1, select: { title: true } } },
+        select,
       });
+  const cards = stored.map(hit);
   try {
-    const [res, stored] = await Promise.all([listThreads(user, { query: q, pageToken }), cardsQuery]);
-    const cards = stored
-      .sort((a, b) => Number(b.threadId === byNumber) - Number(a.threadId === byNumber)) // the numbered card first
-      .map((c) => ({
-      threadId: c.threadId,
-      number: c.number,
-      title: c.title || c.subject,
-      from: c.from,
-      date: c.date.toISOString(),
-      local: c.workspaceId !== null,
-      where: c.tasks[0] ? `Task: ${c.tasks[0].title}` : c.notes[0] ? `Note: ${c.notes[0].body}` : c.summary,
-    }));
+    const res = await listThreads(user, { query: q, pageToken });
     return { emails: await withStoredMeta(user.id, res.threads), cards, nextPageToken: res.nextPageToken };
   } catch (e) {
     console.error("searchEverything failed", e);
-    return { emails: [], cards: [], error: mailErrorMessage(e) };
+    return { emails: [], cards, error: mailErrorMessage(e) };
   }
 }
 

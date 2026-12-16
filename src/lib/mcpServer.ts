@@ -470,17 +470,19 @@ export function mcpServer(ctx: Ctx) {
     "search",
     {
       title: "Search",
-      description: "Search cards (titles, notes, tasks) and all Gmail (Gmail search syntax works, e.g. from:, subject:, label:).",
+      description: "Search cards (titles, notes, tasks) and all Gmail (Gmail search syntax works, e.g. from:, subject:, label:). A card number on its own (#42 or 42) gives just that card, without searching Gmail.",
       inputSchema: { query: z.string().min(1) },
       annotations: { readOnlyHint: true },
     },
     as(ctx, async ({ query }: { query: string }) => {
       const b = await board();
       const res = await searchEverything(query);
-      if (res.error) return fail(res.error);
+      if (res.error && !res.cards.length) return fail(res.error);
       return ok({
         cards: res.cards,
         emails: res.emails.map((e) => ({ ...summary(b, e), onCard: e.partOf ?? undefined, snippet: e.snippet.slice(0, 200) })),
+        ...(res.mailSkipped ? { note: "A card number: only that card, Gmail not searched." } : {}),
+        ...(res.error ? { mail_error: res.error } : {}),
       });
     }),
   );

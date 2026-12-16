@@ -18,6 +18,7 @@ export function SearchResults({ query }: { query: string }) {
   const [next, setNext] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [mailSkipped, setMailSkipped] = useState(false);
 
   const load = useCallback(
     async (pageToken?: string) => {
@@ -25,7 +26,10 @@ export function SearchResults({ query }: { query: string }) {
       const res = await searchEverything(query, pageToken);
       setBusy(false);
       if (res.error) setError(res.error);
-      if (!pageToken) setCards(res.cards);
+      if (!pageToken) {
+        setCards(res.cards);
+        setMailSkipped(!!res.mailSkipped);
+      }
       setEmails((prev) => (pageToken ? [...(prev ?? []), ...res.emails.filter((e) => !prev?.some((p) => p.threadId === e.threadId))] : res.emails));
       setNext(res.nextPageToken);
     },
@@ -80,6 +84,8 @@ export function SearchResults({ query }: { query: string }) {
           <h2 className="mb-2 text-xs font-semibold tracking-wide text-muted uppercase">Mail</h2>
           {!emails ? (
             <p className="text-sm text-muted">Searching…</p>
+          ) : mailSkipped ? (
+            <p className="text-sm text-muted">A card number: mail isn&apos;t searched.</p>
           ) : emails.length === 0 ? (
             <p className="text-sm text-muted">No emails match.</p>
           ) : (
