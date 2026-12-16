@@ -481,7 +481,7 @@ function AgentRulesCard() {
     });
   };
   return (
-    <Card title="What agents may do" hint="For each kind of change: let agents make it, or have them propose it for you to approve on the card (✋).">
+    <Card title="What agents may do" hint="For each kind of change: let agents make it, or have them propose it for you to approve on the card (✋). Approve one and that agent may make that kind of change for a day without asking, except more than 5 cards in 10 minutes.">
       {error && <p className="mb-2 text-sm text-bad-ink">{error}</p>}
       {!rules ? (
         <p className="text-sm text-muted">Loading…</p>

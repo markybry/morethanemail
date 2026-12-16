@@ -10,6 +10,7 @@ import { requireUser, runAs } from "./session";
 import type { BoardEmail, LaneDTO } from "./types";
 import { listLabels } from "./mail";
 import { readRules, RULE_NAMES, CHANGE_KIND, type RuleKind } from "./agentRules";
+import { BULK_CARDS, BULK_MINUTES, CARRY_HOURS, carriesOver } from "./approvalCarry";
 import {
   applyChange,
   archiveCard,
@@ -102,6 +103,7 @@ const summary = (b: Board, e: BoardEmail) => {
     waiting_since: e.brief.waitingOn ? e.brief.waitingSince?.slice(0, 10) : undefined,
     waiting_until: e.brief.waitingUntil?.slice(0, 10) ?? undefined,
     nextTask: next ? { id: next.id, title: next.title, due: next.dueDate, owner: next.owner || undefined } : undefined,
+    ...briefAge(e),
   };
 };
 
@@ -147,13 +149,17 @@ function sameAs(c: Change): string | null {
   }
 }
 
-// Whether agents must propose this kind of change rather than make it (Settings).
-async function mustPropose(userId: string, kind: RuleKind): Promise<boolean> {
+// Whether Settings has agents propose this kind of change rather than make it.
+// (mcpServer's mustPropose adds the carry-over: see approvalCarry.)
+async function ruleSaysPropose(userId: string, kind: RuleKind): Promise<boolean> {
   const u = await db.user.findUnique({ where: { id: userId }, select: { agentRules: true } });
   return readRules(u?.agentRules)[kind] === "propose";
 }
 const needsApproval = (kind: RuleKind, example: string) =>
-  fail(`${RULE_NAMES[kind]} needs the user's approval here: use propose_change with change ${example} and a reason. It's made when they approve it.`);
+  fail(
+    `${RULE_NAMES[kind]} needs the user's approval here: use propose_change with change ${example} and a reason. It's made when they approve it. ` +
+      `Once they approve one, you can make that kind of change yourself for ${CARRY_HOURS} hours, up to ${BULK_CARDS} cards in ${BULK_MINUTES} minutes; propose anything bigger in one propose_change call.`,
+  );
 
 const OWNER_HELP = 'who does it: "me" (the user), a person or organisation by name, or "agent"';
 
@@ -169,6 +175,28 @@ function stateOf(e: BoardEmail, inList: boolean): string {
   if (e.hidden) return "off the board (filed under its labels)";
   return "not on the board";
 }
+
+// How old the brief is, and whether the card moved on since: an email, or a
+// task added or ticked, newer than the brief's last change.
+const BRIEF_STALE = "Brief is older than the latest activity — update it.";
+const NO_BRIEF = "No brief yet — write one with update_brief.";
+function briefAge(e: BoardEmail, now = Date.now()) {
+  const at = e.brief.updatedAt ? new Date(e.brief.updatedAt).getTime() : null;
+  const times = [
+    ...e.threads.filter((t) => !isLocalThread(t.threadId)).map((t) => new Date(t.date).getTime()),
+    ...e.activity.filter((a) => a.kind === "task" || a.kind === "taskDone").map((a) => new Date(a.at).getTime()),
+  ].filter(Number.isFinite);
+  const latest = times.length ? Math.max(...times) : null;
+  const stale = latest !== null && (at === null || latest > at);
+  return {
+    brief_updated_at: e.brief.updatedAt,
+    brief_age_days: at === null ? null : Math.max(0, Math.floor((now - at) / 86_400_000)),
+    ...(stale ? { brief_stale: at === null && !e.summary ? NO_BRIEF : BRIEF_STALE } : {}),
+  };
+}
+
+// Added to what a change tool answers: the brief may need to follow.
+const BRIEF_HINT = { hint: "Remember to update the brief if where it's at has changed." };
 
 // The whole brief, as get_card and update_brief give it.
 const briefOut = (b: { whereItsAt: string; waitingOn: string; waitingSince: string | null; waitingUntil: string | null; decisions: string[]; watch: string[]; files: { label: string; location: string }[]; updatedAt: string | null; updatedBy: string }) => ({
@@ -202,13 +230,16 @@ const textOf = (m: { text: string | null; html: string | null }) =>
 export function mcpServer(ctx: Ctx) {
   // Every change an agent makes is noted on the card, with the agent's name.
   const log = (userId: string, cardId: string, detail: string) => note(userId, cardId, detail, "mcp", ctx.agent ?? "Agent");
+  // Settings says propose, and no recent approval of this kind from this agent carries over.
+  const mustPropose = async (userId: string, kind: RuleKind) =>
+    (await ruleSaysPropose(userId, kind)) && !(await carriesOver(userId, ctx.agent ?? "Agent", kind));
 
   const server = new McpServer(
     // Raise the version when the tools change: some clients fetch the list again then.
-    { name: "more-than-email", version: "1.2.0" },
+    { name: "more-than-email", version: "1.3.0" },
     {
       instructions:
-        "More Than Email: the user's Gmail as one board. Cards (an email thread, several linked, or a ticket with no email) sit in lists (statuses such as Not started, Active, Waiting, Paused, Done; a list can have sections). New mail not on the board yet waits in the Inbox, to be archived under labels or tracked on the board (triage). Labels are Gmail labels, nested with '/'. Use get_board or get_triage to find card ids (a card's number, such as #42 or 42, works as its id too), get_card for a card's brief, tasks, notes and emails, read_email for an email's full text. Each card has a brief (where it's at, who it's waiting on, decisions, things to watch, files): read it first, and keep it current with update_brief when things change. Cards with new_reply or is_new need the user's attention. Keep the brief saying what's true now rather than piling up notes; mark a note superseded (update_note) when it no longer holds. If add_task has no owner field or update_brief is missing, your copy of the tool list is out of date: ask the user to refresh it before changing anything. Changes show on the card. Moving, linking, archiving and relabelling usually need the user's approval: use propose_change with a reason (a tool that needs approval says so).",
+        "More Than Email: the user's Gmail as one board. Cards (an email thread, several linked, or a ticket with no email) sit in lists (statuses such as Not started, Active, Waiting, Paused, Done; a list can have sections). New mail not on the board yet waits in the Inbox, to be archived under labels or tracked on the board (triage). Labels are Gmail labels, nested with '/'. Use get_board or get_triage to find card ids (a card's number, such as #42 or 42, works as its id too), get_card for a card's brief, tasks, notes and emails, read_email for an email's full text. Each card has a brief (where it's at, who it's waiting on, decisions, things to watch, files): read it first, and keep it current with update_brief when things change. Cards with new_reply or is_new need the user's attention. Keep the brief saying what's true now rather than piling up notes; mark a note superseded (update_note) when it no longer holds. After any work on a card (drafting or sending an email, changing a document, making a decision, finishing a task), update that card before you reply to the user: its brief (update_brief: where_its_at, waiting_on, decisions, files), its tasks (tick what's done, add what's next) and a short note of what changed. get_card and get_board say brief_stale when the card has moved on since the brief. If add_task has no owner field or update_brief is missing, your copy of the tool list is out of date: ask the user to refresh it before changing anything. Changes show on the card. The brief, tasks and notes need no approval unless a tool says so. Moving, linking, archiving and relabelling may: then use propose_change with a reason. Once the user approves one, you can make that kind of change yourself for a day without asking again, except a bulk change (more than a few cards at once), which you propose in one propose_change call.",
     },
   );
 
@@ -293,6 +324,7 @@ export function mcpServer(ctx: Ctx) {
         ...needsAction(e),
         // What's going on: read this first.
         brief: briefOut({ ...e.brief, whereItsAt: e.summary }),
+        ...briefAge(e),
         description: e.local ? e.snippet : undefined,
         tasks: e.tasks.map((t) => ({ id: t.id, title: t.title, done: t.done, due: t.dueDate, owner: t.owner || undefined, notes: t.notes || undefined })),
         related: await relatedOut(b.user.id, e.threadId),
@@ -549,8 +581,8 @@ export function mcpServer(ctx: Ctx) {
       if ("error" in res) return fail(res.error);
       const task = res.ok.task as { owner?: string };
       await log(b.user.id, e.threadId, res.did);
-      if (!task.owner) return ok({ card: card_id, task, note: 'No owner was set: say who does it with update_task owner ("me", a name, or "agent").' });
-      return ok({ card: card_id, task });
+      if (!task.owner) return ok({ card: card_id, task, note: 'No owner was set: say who does it with update_task owner ("me", a name, or "agent").', ...BRIEF_HINT });
+      return ok({ card: card_id, task, ...BRIEF_HINT });
     }),
   );
 
@@ -579,7 +611,7 @@ export function mcpServer(ctx: Ctx) {
         ...(owner !== undefined ? { owner } : {}),
       });
       if (task.email) await log(user.id, task.email.threadId, `task ${done === true ? "done" : done === false ? "reopened" : "changed"}: ${title ?? task.title}`);
-      return ok({ task: task_id, updated: true });
+      return ok({ task: task_id, updated: true, ...BRIEF_HINT });
     }),
   );
 
@@ -593,7 +625,7 @@ export function mcpServer(ctx: Ctx) {
       if (await mustPropose(userId, "notes")) return fail("Agents may not add notes here (the user turned it off in Settings).");
       const n = await addNote(snapshot(e), text);
       await log(userId, e.threadId, `note added: ${text.trim().slice(0, 80)}`);
-      return ok({ card: card_id, note: n.id });
+      return ok({ card: card_id, note: n.id, ...BRIEF_HINT });
     }),
   );
 
@@ -843,7 +875,7 @@ export function mcpServer(ctx: Ctx) {
       });
       if (res.error) return fail(res.error);
       await log(user.id, e.threadId, `email added: ${t.thread.subject}`);
-      return ok({ card: e.threadId, added: thread_id });
+      return ok({ card: e.threadId, added: thread_id, ...BRIEF_HINT });
     }),
   );
 
@@ -927,7 +959,7 @@ export function mcpServer(ctx: Ctx) {
       const res = await linkInto(userId, e, into_card_id);
       if ("error" in res) return fail(res.error);
       await log(userId, String(res.ok.into), `linked in: ${e.title}`);
-      return ok(res.ok);
+      return ok({ ...res.ok, ...BRIEF_HINT });
     }),
   );
 
