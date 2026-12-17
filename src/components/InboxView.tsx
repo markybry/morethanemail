@@ -203,10 +203,6 @@ export function InboxView({ ignoredSenders, allowedSenders }: { ignoredSenders: 
     setQ("");
   };
 
-  // ----- archive or track -----
-  const [mode, setMode] = useState<Mode>("archive");
-  const m = MODES[mode];
-
   // ----- the label tiles -----
   const search = useRef<HTMLInputElement>(null);
   // The numbered rows: search matches while searching (any part of the full
@@ -372,26 +368,10 @@ export function InboxView({ ignoredSenders, allowedSenders }: { ignoredSenders: 
   const targets = currentId ? [currentId, ...batch] : [];
   const withLabel = (labelId: string) => [...new Set([...chosen, labelId])];
   const go = (how: Mode, labelIds: string[]) => void act(how, targets, labelIds);
-  // An email being dragged (the one in hand or a row): the tiles split into Archive and Track.
-  const [dragging, setDragging] = useState(false);
-  useEffect(() => {
-    const start = (e: DragEvent) => {
-      if (e.dataTransfer?.types.includes(DRAG)) setDragging(true);
-    };
-    const end = () => setDragging(false);
-    window.addEventListener("dragstart", start);
-    window.addEventListener("dragend", end);
-    window.addEventListener("drop", end);
-    return () => {
-      window.removeEventListener("dragstart", start);
-      window.removeEventListener("dragend", end);
-      window.removeEventListener("drop", end);
-    };
-  }, []);
-  // Something dragged onto a tile: the item in hand (with its batch), or a row from the list.
-  const dropOn = (labelId: string | null, dragged: string, how: Mode = mode) => {
-    setDragging(false);
-    if (dragged === currentId) return go(how, labelId ? withLabel(labelId) : []);
+  // Something dragged onto a label's Archive or Track side (or the buttons
+  // below, with no label of its own): the item in hand (with its batch), or a row from the list.
+  const dropOn = (labelId: string | null, dragged: string, how: Mode) => {
+    if (dragged === currentId) return go(how, labelId ? withLabel(labelId) : chosen);
     void act(how, [dragged], labelId ? [...new Set([...ownLabels(emails[dragged]), labelId])] : ownLabels(emails[dragged]));
   };
   // A swipe (phone): its labels, or else the likeliest one.
@@ -435,8 +415,7 @@ export function InboxView({ ignoredSenders, allowedSenders }: { ignoredSenders: 
     if (e.key === "ArrowDown" || e.key === "j") step(1);
     else if (e.key === "ArrowUp" || e.key === "k") step(-1);
     else if (tile && e.shiftKey) toggleLabel(tile.id);
-    else if (tile && currentId) go(mode, withLabel(tile.id));
-    else if (e.key === "m") setMode((x) => (x === "archive" ? "track" : "archive"));
+    else if (tile && currentId) go("archive", withLabel(tile.id));
     else if (e.key === "a" && currentId) go("archive", chosen);
     else if (e.key === "t" && currentId) go("track", chosen);
     else if ((e.key === "Delete" || e.key === "#") && currentId) void remove(targets);
@@ -653,24 +632,9 @@ export function InboxView({ ignoredSenders, allowedSenders }: { ignoredSenders: 
           {/* Where it goes: Archive or Track, then a label's tile does it. */}
           <aside className="paper flex min-h-0 shrink-0 flex-col border-line md:w-[25rem] md:border-l">
             <div className="space-y-2 px-3 pt-3">
-              <div role="radiogroup" aria-label="Archive or track" className="grid grid-cols-2 gap-1 rounded-2xl bg-oat p-1 ring-1 ring-line">
-                {(Object.keys(MODES) as Mode[]).map((k) => (
-                  <button
-                    key={k}
-                    role="radio"
-                    aria-checked={mode === k}
-                    onClick={() => setMode(k)}
-                    className={`rounded-xl py-2.5 text-base font-bold transition ${mode === k ? "text-cream shadow-md" : "text-bark hover:bg-cream/60"}`}
-                    style={mode === k ? { background: MODES[k].act } : undefined}
-                    title={`${MODES[k].hint} (M switches)`}
-                  >
-                    {k === "archive" ? "▤ " : "▥ "}
-                    {MODES[k].name}
-                  </button>
-                ))}
-              </div>
               <p className="px-1 text-xs text-muted">
-                {m.hint}. Click a label{targets.length > 1 ? ` (${count(targets.length)})` : ""}.
+                Click a label to <b style={{ color: MODES.archive.act }}>archive</b> under it, or its <b style={{ color: MODES.track.act }}>Track</b> to put it on the board
+                {targets.length > 1 ? ` (${count(targets.length)})` : ""}. Or drag the email onto either side.
               </p>
               <input
                 ref={search}
@@ -684,7 +648,7 @@ export function InboxView({ ignoredSenders, allowedSenders }: { ignoredSenders: 
                   }
                   if (e.key === "Enter" && q.trim()) {
                     if (tiles[0]) {
-                      go(mode, withLabel(tiles[0].id));
+                      go(e.shiftKey ? "track" : "archive", withLabel(tiles[0].id));
                       setQ("");
                     } else if (!exact) void makeLabel();
                   }
@@ -713,10 +677,9 @@ export function InboxView({ ignoredSenders, allowedSenders }: { ignoredSenders: 
                         color={colorOf(t.id)}
                         why={t.why}
                         picked={chosen.includes(t.id)}
-                        act={m.act}
-                        onGo={() => go(mode, withLabel(t.id))}
+                        onArchive={() => go("archive", withLabel(t.id))}
+                        onTrack={() => go("track", withLabel(t.id))}
                         onPick={() => toggleLabel(t.id)}
-                        dragging={dragging}
                         onDrop={(how, dragged) => dropOn(t.id, dragged, how)}
                       />
                     ))}
@@ -735,14 +698,13 @@ export function InboxView({ ignoredSenders, allowedSenders }: { ignoredSenders: 
                         depth={depth}
                         color={node.label ? colorOf(node.label.id) : undefined}
                         picked={!!node.label && chosen.includes(node.label.id)}
-                        act={m.act}
                         subLabels={node.children.length}
                         isOpen={open.has(node.path)}
                         onToggle={() => toggleOpen(node.path)}
-                        onGo={node.label ? () => go(mode, withLabel(node.label!.id)) : () => toggleOpen(node.path)}
+                        onArchive={node.label ? () => go("archive", withLabel(node.label!.id)) : () => toggleOpen(node.path)}
+                        onTrack={node.label ? () => go("track", withLabel(node.label!.id)) : undefined}
                         onPick={node.label ? () => toggleLabel(node.label!.id) : undefined}
-                        dragging={dragging && !!node.label}
-                        onDrop={(how, dragged) => node.label && dropOn(node.label.id, dragged, how)}
+                        onDrop={node.label ? (how, dragged) => dropOn(node.label!.id, dragged, how) : undefined}
                       />
                     ))}
                   </ul>
@@ -750,30 +712,27 @@ export function InboxView({ ignoredSenders, allowedSenders }: { ignoredSenders: 
               )}
             </div>
             <div className="space-y-2 border-t border-line p-3">
-              {dragging ? (
+              {chosen.length > 0 && <p className="truncate px-1 text-xs text-muted">Picked: {chosen.map(nameOf).join(", ")}</p>}
+              <div className="grid grid-cols-2 gap-2">
                 <DropButton
-                  onClick={() => {}}
+                  onClick={() => go("archive", chosen)}
                   onDropped={(id) => dropOn(null, id, "archive")}
                   className={`btn ${MODES.archive.btn} w-full py-3 text-base`}
-                  title="Archive it with no label added"
+                  title={`Archive ${chosen.length ? "under the labels picked" : "with no label added"} (A)`}
                 >
-                  Drop here: Archive with no label
+                  ▤ Archive{chosen.length ? "" : " · no label"}
                 </DropButton>
-              ) : mode === "track" && !chosen.length ? (
-                <p className="rounded-xl border border-dashed border-line px-3 py-3 text-center text-sm text-muted">
-                  Tracked work lives under a label: pick one above
-                </p>
-              ) : (
-                <button
-                  onClick={() => go(mode, chosen)}
-                  className={`btn ${m.btn} w-full truncate py-3 text-base`}
-                  title={`${m.name} with the labels picked (${mode === "archive" ? "A" : "T"})`}
+                <DropButton
+                  onClick={() => go("track", chosen)}
+                  onDropped={(id) => dropOn(null, id, "track")}
+                  className={`btn ${MODES.track.btn} w-full py-3 text-base ${chosen.length ? "" : "opacity-60"}`}
+                  title={chosen.length ? "Track under the labels picked (T)" : "Tracked work lives under a label: pick one above"}
                 >
-                  {m.name} {chosen.length ? `under ${chosen.map(nameOf).join(", ")}` : "with no label"}
-                </button>
-              )}
+                  ▥ Track
+                </DropButton>
+              </div>
               <p className="hidden text-[0.6875rem] text-faint md:block">
-                Keys: ↑↓ move · 1–0 a label · ⇧+number add a label · M switch · A archive · T track · Delete · G Gmail · U undo · / find
+                Keys: ↑↓ move · 1–0 archive under a label · ⇧+number add a label · A archive · T track · Delete · G Gmail · U undo · / find
               </p>
             </div>
           </aside>
@@ -994,9 +953,6 @@ function QueueRow({
   );
 }
 
-// A label as one big target: click it and it's done, in the mode switched on
-// above. While an email is dragged it splits in two, Archive and Track, and
-// where it's let go says which. The corner + adds it without acting, to give several.
 // The labels as a tree, by their names ("Clients/Acme" sits under "Clients").
 // A parent that isn't a label itself still shows, to open.
 type TreeNode = { segment: string; path: string; label?: MailLabel; children: TreeNode[] };
@@ -1024,8 +980,9 @@ function treeRows(nodes: TreeNode[], open: Set<string>, depth = 0): { node: Tree
   return nodes.flatMap((node) => [{ node, depth }, ...(open.has(node.path) ? treeRows(node.children, open, depth + 1) : [])]);
 }
 
-// One label to put the email under: click it to archive or track there (the
-// switch above says which), + to add it as well without acting yet. A
+// One label to put the email under, the same whether clicked or dragged onto:
+// the left side (its name) archives under it, the right side (Track) puts it on
+// the board under it. + adds it as well without acting yet, to give several. A
 // suggestion shows its full path; a row of the tree is indented under its parent.
 function TargetRow({
   n,
@@ -1035,12 +992,11 @@ function TargetRow({
   color,
   why,
   picked,
-  act,
   subLabels = 0,
   isOpen,
   onToggle,
-  dragging,
-  onGo,
+  onArchive,
+  onTrack,
   onPick,
   onDrop,
 }: {
@@ -1051,104 +1007,114 @@ function TargetRow({
   color?: string;
   why?: string;
   picked: boolean;
-  act: string;
   subLabels?: number;
   isOpen?: boolean;
   onToggle?: () => void;
-  dragging: boolean;
-  onGo: () => void;
+  onArchive: () => void;
+  onTrack?: () => void; // none: a parent that isn't a label itself
   onPick?: () => void;
-  onDrop: (mode: Mode, threadId: string) => void;
+  onDrop?: (mode: Mode, threadId: string) => void;
 }) {
   const [over, setOver] = useState<Mode | null>(null);
   const parts = name.split("/");
   const leaf = parts[parts.length - 1];
   const key = n === undefined ? "" : n <= 9 ? String(n) : n === 10 ? "0" : "";
-  const half = (mode: Mode) => ({
-    onDragOver: (e: React.DragEvent) => {
-      if (!e.dataTransfer.types.includes(DRAG)) return;
-      e.preventDefault();
-      e.dataTransfer.dropEffect = "move";
-      setOver(mode);
-    },
-    onDragLeave: () => setOver((o) => (o === mode ? null : o)),
-    onDrop: (e: React.DragEvent) => {
-      setOver(null);
-      const id = e.dataTransfer.getData(DRAG);
-      if (!id) return;
-      e.preventDefault();
-      onDrop(mode, id);
-    },
+  const side = (mode: Mode) =>
+    onDrop
+      ? {
+          onDragOver: (e: React.DragEvent) => {
+            if (!e.dataTransfer.types.includes(DRAG)) return;
+            e.preventDefault();
+            e.dataTransfer.dropEffect = "move";
+            setOver(mode);
+          },
+          onDragLeave: (e: React.DragEvent) => {
+            if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+            setOver((o) => (o === mode ? null : o));
+          },
+          onDrop: (e: React.DragEvent) => {
+            setOver(null);
+            const id = e.dataTransfer.getData(DRAG);
+            if (!id) return;
+            e.preventDefault();
+            onDrop(mode, id);
+          },
+        }
+      : {};
+  // Hovered or dragged over: a tint of the action's colour, the label's own colour kept.
+  const lit = (mode: Mode) => ({
+    background: `color-mix(in srgb, ${MODES[mode].act} 20%, transparent)`,
+    boxShadow: `inset 0 0 0 2px ${MODES[mode].act}`,
   });
   return (
     <li
-      className={`group/row card-tactile relative flex min-h-[2.75rem] items-stretch overflow-hidden rounded-xl transition ${picked ? "ring-2 ring-terracotta" : ""}`}
+      className={`card-tactile relative flex min-h-[2.75rem] items-stretch overflow-hidden rounded-xl transition ${picked ? "ring-2 ring-terracotta" : ""}`}
       style={{ marginLeft: `${depth * 1.25}rem` }}
     >
       <span aria-hidden className="absolute inset-y-0 left-0 w-1.5" style={{ background: color }} />
-      <button
-        onClick={onGo}
-        className="flex min-w-0 flex-1 items-center gap-2 py-2 pr-2 pl-4 text-left transition hover:text-cream"
-        onMouseEnter={(e) => (e.currentTarget.style.background = act)}
-        onMouseLeave={(e) => (e.currentTarget.style.background = "")}
-        title={parts.join(" › ")}
-      >
-        {key && <span className="w-3 shrink-0 font-mono text-xs font-bold opacity-60">{key}</span>}
-        <LabelDot color={color} className="h-2.5 w-2.5 shrink-0" />
-        <span className="min-w-0 flex-1">
-          <span className="block text-sm leading-snug break-words">
-            {fullPath && parts.length > 1 && <span className="opacity-70">{parts.slice(0, -1).join(" › ")} › </span>}
-            <span className="font-bold">{leaf}</span>
-          </span>
-          {why && (
-            <span className="block truncate text-[0.6875rem] leading-tight font-semibold opacity-70" title={`Suggested: ${why}`}>
-              ★ {why}
+      {/* Archive: the label itself. */}
+      <div {...side("archive")} className="flex min-w-0 flex-1 items-stretch transition" style={over === "archive" ? lit("archive") : undefined}>
+        <button
+          onClick={onArchive}
+          className="flex min-w-0 flex-1 items-center gap-2 py-2 pr-2 pl-4 text-left transition"
+          onMouseEnter={(e) => onTrack && Object.assign(e.currentTarget.style, lit("archive"))}
+          onMouseLeave={(e) => Object.assign(e.currentTarget.style, { background: "", boxShadow: "" })}
+          title={onTrack ? `Archive under ${parts.join(" › ")}` : parts.join(" › ")}
+        >
+          {key && <span className="w-3 shrink-0 font-mono text-xs font-bold opacity-60">{key}</span>}
+          <LabelDot color={color} className="h-2.5 w-2.5 shrink-0" />
+          <span className="min-w-0 flex-1">
+            <span className="block text-sm leading-snug break-words">
+              {fullPath && parts.length > 1 && <span className="opacity-70">{parts.slice(0, -1).join(" › ")} › </span>}
+              <span className="font-bold">{leaf}</span>
             </span>
-          )}
-        </span>
-      </button>
-      {!dragging && onPick && (
-        <button
-          onClick={onPick}
-          aria-pressed={picked}
-          className={`my-auto mr-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-sm font-bold transition ${
-            picked ? "bg-terracotta text-cream" : "bg-oat text-muted opacity-70 hover:opacity-100"
-          }`}
-          title={picked ? "Picked: goes on as well as the label clicked" : "Add this label as well (without acting yet)"}
-        >
-          {picked ? "✓" : "+"}
+            {why && (
+              <span className="block truncate text-[0.6875rem] leading-tight font-semibold opacity-70" title={`Suggested: ${why}`}>
+                ★ {why}
+              </span>
+            )}
+          </span>
         </button>
-      )}
-      {!dragging && subLabels > 0 && onToggle && (
+        {onPick && (
+          <button
+            onClick={onPick}
+            aria-pressed={picked}
+            className={`my-auto mr-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-sm font-bold transition ${
+              picked ? "bg-terracotta text-cream" : "bg-oat text-muted opacity-70 hover:opacity-100"
+            }`}
+            title={picked ? "Picked: goes on as well as the label clicked" : "Add this label as well (without acting yet)"}
+          >
+            {picked ? "✓" : "+"}
+          </button>
+        )}
+        {subLabels > 0 && onToggle && (
+          <button
+            onClick={onToggle}
+            aria-expanded={isOpen}
+            className="flex w-8 shrink-0 items-center justify-center text-lg font-bold text-muted transition hover:bg-oat hover:text-ink"
+            title={isOpen ? "Close its labels" : `Open its ${subLabels} label${subLabels === 1 ? "" : "s"}`}
+          >
+            <span className={`transition ${isOpen ? "rotate-90" : ""}`}>›</span>
+          </button>
+        )}
+      </div>
+      {/* Track: always on the right. */}
+      {onTrack ? (
         <button
-          onClick={onToggle}
-          aria-expanded={isOpen}
-          className="flex w-9 shrink-0 items-center justify-center border-l border-line text-lg font-bold text-muted transition hover:bg-oat hover:text-ink"
-          title={isOpen ? "Close its labels" : `Open its ${subLabels} label${subLabels === 1 ? "" : "s"}`}
+          {...side("track")}
+          onClick={onTrack}
+          className="flex w-[4.75rem] shrink-0 items-center justify-center gap-1 border-l border-line text-sm font-bold transition hover:!bg-[var(--color-act-add)] hover:!text-cream"
+          style={
+            over === "track"
+              ? { background: MODES.track.act, color: "var(--color-cream)" }
+              : { background: `color-mix(in srgb, ${MODES.track.act} 12%, transparent)`, color: MODES.track.act }
+          }
+          title={`Track under ${parts.join(" › ")}: on the board, top of the first list`}
         >
-          <span className={`transition ${isOpen ? "rotate-90" : ""}`}>›</span>
+          ▥ Track
         </button>
-      )}
-      {/* Being dragged onto: two halves to let go on, Archive and Track, with
-          the label's name once across both (it lets drops through to them). */}
-      {dragging && (
-        <div className="animate-fade-in absolute inset-0">
-          <div className="grid h-full grid-cols-2">
-            {(Object.keys(MODES) as Mode[]).map((m) => (
-              <div
-                key={m}
-                {...half(m)}
-                className="flex items-center justify-center px-1 text-center text-sm font-bold transition"
-                style={{
-                  background: over === m ? MODES[m].act : `color-mix(in srgb, ${MODES[m].act} 18%, var(--color-cream))`,
-                  color: over === m ? "var(--color-cream)" : MODES[m].act,
-                }}
-              >
-                {MODES[m].name} · {leaf}
-              </div>
-            ))}
-          </div>
-        </div>
+      ) : (
+        <span aria-hidden className="w-[4.75rem] shrink-0 border-l border-line" />
       )}
     </li>
   );
