@@ -104,7 +104,10 @@ const LINK_HOLD_MS = 200;
 const noShift = () => null;
 const GENERAL = "__general"; // the row for cards with no sub-label
 const STALE_DAYS = 7; // a card waiting this long for a reply is flagged
-const REFRESH_MS = 2 * 60_000; // how often cards in a status are checked for new replies
+// How often cards in a status are checked for new replies. New mail is rare and
+// the board can lag Gmail a little: each check costs database operations, which
+// the database plan caps per month. Coming back to the tab checks at most this often too.
+const REFRESH_MS = 10 * 60_000;
 
 // A row of the board: one sub-label of the label being looked through, or on All
 // one top-level label (PAL, Personal…), so a big list splits by area.
@@ -364,11 +367,11 @@ export function LabelBoard({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per board
   }, [refreshIds, mergeEmails, reloadPins]);
   // Then keep checking while the board is open: when the tab comes back into
-  // view, and every couple of minutes while it's visible.
+  // view, and every REFRESH_MS while it's visible (never more often).
   useEffect(() => {
     let last = Date.now();
     const check = () => {
-      if (document.visibilityState !== "visible" || Date.now() - last < 30_000) return;
+      if (document.visibilityState !== "visible" || Date.now() - last < REFRESH_MS - 5_000) return; // (the timer can fire a moment early)
       last = Date.now();
       const ids = [...new Set(lanesRef.current.flatMap((l) => l.threadIds))];
       void refreshEmails(ids).then((r) => {

@@ -41,7 +41,7 @@ type MailContextValue = {
 const RECENT_KEY = "mte.recentLabels";
 const LABELS_KEY = "mte.labels";
 const INBOX_COUNT_KEY = "mte.inboxCount";
-const INBOX_REFRESH_MS = 3 * 60_000;
+const INBOX_REFRESH_MS = 10 * 60_000; // new mail is rare: each check costs Gmail calls and database operations
 
 const MailContext = createContext<MailContextValue | null>(null);
 
