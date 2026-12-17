@@ -9,7 +9,7 @@ import { tracked } from "@/lib/pendingSaves";
 import { byCardDate, cardLabelIds, gmailLinkOf, hasOwnLabel, openInGmail, senderAddress } from "@/lib/cards";
 import { senderName, timeAgo } from "@/lib/format";
 import { cachedInbox, INBOX_CACHE, inboxIsFresh, loadInbox, OTHER_TABS, toTriage, TRIAGE_DRAG, TRIAGE_DROP, type InboxData, type TriageDrop } from "@/lib/inbox";
-import type { MailSearch } from "@/lib/mail";
+import type { MailLabel, MailSearch } from "@/lib/mail";
 import type { BoardEmail, ThreadSnapshot } from "@/lib/types";
 import { useMail } from "./MailContext";
 import { ThemeIcon, useTheme } from "./ThemeContext";
@@ -21,10 +21,13 @@ import { Visitor } from "./Celebrate";
 // The Inbox: new mail, dealt with once. Each item (or several from one sender)
 // is archived onto labels, or put on the board (To do) under them, or deleted.
 // A label is either an archive or work being tracked; only here is that asked.
-// The switch at the top says which; a label's tile then does it in one click.
+// The switch at the top says which; a label's row then does it in one click.
+// The labels on the right read like the sidebar: suggestions first with their
+// full path, then every label as the same tree.
 
 const DRAG = TRIAGE_DRAG;
-const TILES = 10;
+const TILES = 10; // numbered rows: suggestions, or search matches
+const SUGGESTED = 6; // suggestion rows shown (fewer when there are fewer)
 
 // What's in hand while dragging: a small chip with the sender and subject. The
 // browser's own picture of the big card fades out past its edges, taking the
@@ -63,7 +66,7 @@ const ownLabels = (e: BoardEmail | undefined) => (e ? cardLabelIds(e).filter((id
 const count = (n: number) => (n === 1 ? "1 email" : `${n} emails`);
 
 export function InboxView({ ignoredSenders, allowedSenders }: { ignoredSenders: string[]; allowedSenders: string[] }) {
-  const { labels, labelNames, colorOf, pinned, recentLabels, noteLabelUsed, boardChanged, reloadLabels, setInboxCount } = useMail();
+  const { labels, labelNames, colorOf, recentLabels, noteLabelUsed, boardChanged, reloadLabels, setInboxCount } = useMail();
   const { theme } = useTheme();
 
   // ----- the mail -----
@@ -206,24 +209,37 @@ export function InboxView({ ignoredSenders, allowedSenders }: { ignoredSenders: 
 
   // ----- the label tiles -----
   const search = useRef<HTMLInputElement>(null);
+  // The numbered rows: search matches while searching (any part of the full
+  // path), otherwise suggestions for this email, what's picked, then labels used lately.
   const tiles = useMemo(() => {
     const query = q.trim().toLowerCase();
-    if (query)
+    const whyOf = (id: string) => likely.find((x) => x.id === id)?.why ?? "";
+    if (query) {
+      const leaf = (n: string) => (n.split("/").pop() ?? n).toLowerCase();
       return labels
         .filter((l) => l.id.startsWith("Label_") && l.name.toLowerCase().includes(query))
-        .sort((a, b) => Number(!a.name.toLowerCase().startsWith(query)) - Number(!b.name.toLowerCase().startsWith(query)) || a.name.localeCompare(b.name))
+        .sort((a, b) => Number(!leaf(a.name).startsWith(query)) - Number(!leaf(b.name).startsWith(query)) || a.name.localeCompare(b.name))
         .slice(0, TILES)
-        .map((l) => ({ id: l.id, why: likely.find((x) => x.id === l.id)?.why ?? "" }));
+        .map((l) => ({ id: l.id, why: whyOf(l.id) }));
+    }
     const out: { id: string; why: string }[] = [];
     const add = (ids: string[]) => {
-      for (const id of ids) if (labelNames.has(id) && !out.some((t) => t.id === id)) out.push({ id, why: likely.find((x) => x.id === id)?.why ?? "" });
+      for (const id of ids) if (labelNames.has(id) && !out.some((t) => t.id === id)) out.push({ id, why: whyOf(id) });
     };
     add(likely.map((x) => x.id));
     add(chosen);
-    add(pinned);
     add(recentLabels);
-    return out.slice(0, Math.max(TILES, chosen.length));
-  }, [q, labels, labelNames, chosen, likely, pinned, recentLabels]);
+    return out.slice(0, Math.max(SUGGESTED, chosen.length));
+  }, [q, labels, labelNames, chosen, likely, recentLabels]);
+  // Every label, as the sidebar's tree: top level always shown, opened with ›.
+  const tree = useMemo(() => labelTree(labels.filter((l) => l.id.startsWith("Label_"))), [labels]);
+  const [open, setOpen] = useState<Set<string>>(new Set());
+  const toggleOpen = (path: string) => setOpen((o) => {
+    const next = new Set(o);
+    if (next.has(path)) next.delete(path);
+    else next.add(path);
+    return next;
+  });
   const exact = labels.some((l) => l.name.toLowerCase() === q.trim().toLowerCase());
   const [making, setMaking] = useState(false);
   const makeLabel = async () => {
@@ -683,23 +699,55 @@ export function InboxView({ ignoredSenders, allowedSenders }: { ignoredSenders: 
                 </button>
               )}
             </div>
-            <div className="grid min-h-0 flex-1 auto-rows-min grid-cols-2 gap-2 overflow-y-auto p-3">
-              {tiles.map((t, i) => (
-                <LabelTile
-                  key={t.id}
-                  n={i + 1}
-                  name={labelNames.get(t.id) ?? ""}
-                  color={colorOf(t.id)}
-                  why={t.why}
-                  picked={chosen.includes(t.id)}
-                  act={m.act}
-                  onGo={() => go(mode, withLabel(t.id))}
-                  onPick={() => toggleLabel(t.id)}
-                  dragging={dragging}
-                  onDrop={(how, dragged) => dropOn(t.id, dragged, how)}
-                />
-              ))}
-              {tiles.length === 0 && <p className="col-span-full px-1 text-sm text-muted">No labels match.</p>}
+            <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-3">
+              {tiles.length > 0 && (
+                <section className="mt-1">
+                  <h3 className="px-1 pb-1 text-[0.6875rem] font-bold tracking-wide text-muted uppercase">{q.trim() ? "Matching labels" : "Suggested"}</h3>
+                  <ul className="space-y-1">
+                    {tiles.map((t, i) => (
+                      <TargetRow
+                        key={t.id}
+                        n={i + 1}
+                        name={labelNames.get(t.id) ?? ""}
+                        fullPath
+                        color={colorOf(t.id)}
+                        why={t.why}
+                        picked={chosen.includes(t.id)}
+                        act={m.act}
+                        onGo={() => go(mode, withLabel(t.id))}
+                        onPick={() => toggleLabel(t.id)}
+                        dragging={dragging}
+                        onDrop={(how, dragged) => dropOn(t.id, dragged, how)}
+                      />
+                    ))}
+                  </ul>
+                </section>
+              )}
+              {q.trim() && tiles.length === 0 && <p className="px-1 pt-2 text-sm text-muted">No labels match.</p>}
+              {!q.trim() && (
+                <section className="mt-3">
+                  <h3 className="px-1 pb-1 text-[0.6875rem] font-bold tracking-wide text-muted uppercase">All labels</h3>
+                  <ul className="space-y-1">
+                    {treeRows(tree, open).map(({ node, depth }) => (
+                      <TargetRow
+                        key={node.path}
+                        name={node.path}
+                        depth={depth}
+                        color={node.label ? colorOf(node.label.id) : undefined}
+                        picked={!!node.label && chosen.includes(node.label.id)}
+                        act={m.act}
+                        subLabels={node.children.length}
+                        isOpen={open.has(node.path)}
+                        onToggle={() => toggleOpen(node.path)}
+                        onGo={node.label ? () => go(mode, withLabel(node.label!.id)) : () => toggleOpen(node.path)}
+                        onPick={node.label ? () => toggleLabel(node.label!.id) : undefined}
+                        dragging={dragging && !!node.label}
+                        onDrop={(how, dragged) => node.label && dropOn(node.label.id, dragged, how)}
+                      />
+                    ))}
+                  </ul>
+                </section>
+              )}
             </div>
             <div className="space-y-2 border-t border-line p-3">
               {dragging ? (
@@ -949,32 +997,73 @@ function QueueRow({
 // A label as one big target: click it and it's done, in the mode switched on
 // above. While an email is dragged it splits in two, Archive and Track, and
 // where it's let go says which. The corner + adds it without acting, to give several.
-function LabelTile({
+// The labels as a tree, by their names ("Clients/Acme" sits under "Clients").
+// A parent that isn't a label itself still shows, to open.
+type TreeNode = { segment: string; path: string; label?: MailLabel; children: TreeNode[] };
+function labelTree(labels: MailLabel[]): TreeNode[] {
+  const root: TreeNode = { segment: "", path: "", children: [] };
+  for (const l of [...labels].sort((a, b) => a.name.localeCompare(b.name))) {
+    const parts = l.name.split("/");
+    let cur = root;
+    parts.forEach((segment, i) => {
+      const path = parts.slice(0, i + 1).join("/");
+      let child = cur.children.find((c) => c.path === path);
+      if (!child) {
+        child = { segment, path, children: [] };
+        cur.children.push(child);
+      }
+      if (i === parts.length - 1) child.label = l;
+      cur = child;
+    });
+  }
+  return root.children;
+}
+
+// The rows to show: every top-level label, and the children of each opened one.
+function treeRows(nodes: TreeNode[], open: Set<string>, depth = 0): { node: TreeNode; depth: number }[] {
+  return nodes.flatMap((node) => [{ node, depth }, ...(open.has(node.path) ? treeRows(node.children, open, depth + 1) : [])]);
+}
+
+// One label to put the email under: click it to archive or track there (the
+// switch above says which), + to add it as well without acting yet. A
+// suggestion shows its full path; a row of the tree is indented under its parent.
+function TargetRow({
   n,
   name,
+  fullPath,
+  depth = 0,
   color,
   why,
   picked,
   act,
+  subLabels = 0,
+  isOpen,
+  onToggle,
   dragging,
   onGo,
   onPick,
   onDrop,
 }: {
-  n: number;
-  name: string;
+  n?: number;
+  name: string; // the label's whole name, "Clients/JR/Lease"
+  fullPath?: boolean;
+  depth?: number;
   color?: string;
-  why: string;
+  why?: string;
   picked: boolean;
   act: string;
+  subLabels?: number;
+  isOpen?: boolean;
+  onToggle?: () => void;
   dragging: boolean;
   onGo: () => void;
-  onPick: () => void;
+  onPick?: () => void;
   onDrop: (mode: Mode, threadId: string) => void;
 }) {
   const [over, setOver] = useState<Mode | null>(null);
   const parts = name.split("/");
-  const key = n <= 9 ? String(n) : n === 10 ? "0" : "";
+  const leaf = parts[parts.length - 1];
+  const key = n === undefined ? "" : n <= 9 ? String(n) : n === 10 ? "0" : "";
   const half = (mode: Mode) => ({
     onDragOver: (e: React.DragEvent) => {
       if (!e.dataTransfer.types.includes(DRAG)) return;
@@ -992,39 +1081,52 @@ function LabelTile({
     },
   });
   return (
-    <div className={`group/tile card-tactile relative min-h-[4.25rem] overflow-hidden rounded-xl transition ${picked ? "ring-2 ring-terracotta" : ""}`}>
+    <li
+      className={`group/row card-tactile relative flex min-h-[2.75rem] items-stretch overflow-hidden rounded-xl transition ${picked ? "ring-2 ring-terracotta" : ""}`}
+      style={{ marginLeft: `${depth * 1.25}rem` }}
+    >
       <span aria-hidden className="absolute inset-y-0 left-0 w-1.5" style={{ background: color }} />
       <button
         onClick={onGo}
-        className="flex h-full w-full flex-col justify-center py-2.5 pr-7 pl-4 text-left transition hover:text-cream"
+        className="flex min-w-0 flex-1 items-center gap-2 py-2 pr-2 pl-4 text-left transition hover:text-cream"
         onMouseEnter={(e) => (e.currentTarget.style.background = act)}
         onMouseLeave={(e) => (e.currentTarget.style.background = "")}
         title={parts.join(" › ")}
       >
-        <span className="flex items-center gap-1.5">
-          <LabelDot color={color} className="h-2.5 w-2.5 shrink-0" />
-          <span className="truncate text-[0.6875rem] leading-tight opacity-70">{parts.length > 1 ? parts.slice(0, -1).join(" › ") : " "}</span>
-        </span>
-        <span className="mt-0.5 block truncate text-base leading-tight font-bold">{parts[parts.length - 1]}</span>
-        <span className="mt-0.5 flex items-center gap-1.5 text-[0.6875rem] leading-tight opacity-70">
-          {key && <span className="font-mono font-bold">{key}</span>}
+        {key && <span className="w-3 shrink-0 font-mono text-xs font-bold opacity-60">{key}</span>}
+        <LabelDot color={color} className="h-2.5 w-2.5 shrink-0" />
+        <span className="min-w-0 flex-1">
+          <span className="block text-sm leading-snug break-words">
+            {fullPath && parts.length > 1 && <span className="opacity-70">{parts.slice(0, -1).join(" › ")} › </span>}
+            <span className="font-bold">{leaf}</span>
+          </span>
           {why && (
-            <span className="truncate font-semibold" title={`Suggested: ${why}`}>
+            <span className="block truncate text-[0.6875rem] leading-tight font-semibold opacity-70" title={`Suggested: ${why}`}>
               ★ {why}
             </span>
           )}
         </span>
       </button>
-      {!dragging && (
+      {!dragging && onPick && (
         <button
           onClick={onPick}
           aria-pressed={picked}
-          className={`absolute top-1 right-1 flex h-6 w-6 items-center justify-center rounded-full text-sm font-bold transition ${
+          className={`my-auto mr-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-sm font-bold transition ${
             picked ? "bg-terracotta text-cream" : "bg-oat text-muted opacity-70 hover:opacity-100"
           }`}
           title={picked ? "Picked: goes on as well as the label clicked" : "Add this label as well (without acting yet)"}
         >
           {picked ? "✓" : "+"}
+        </button>
+      )}
+      {!dragging && subLabels > 0 && onToggle && (
+        <button
+          onClick={onToggle}
+          aria-expanded={isOpen}
+          className="flex w-9 shrink-0 items-center justify-center border-l border-line text-lg font-bold text-muted transition hover:bg-oat hover:text-ink"
+          title={isOpen ? "Close its labels" : `Open its ${subLabels} label${subLabels === 1 ? "" : "s"}`}
+        >
+          <span className={`transition ${isOpen ? "rotate-90" : ""}`}>›</span>
         </button>
       )}
       {/* Being dragged onto: two halves to let go on, Archive and Track, with
@@ -1036,23 +1138,19 @@ function LabelTile({
               <div
                 key={m}
                 {...half(m)}
-                className="flex items-end justify-center px-1 pb-2 text-center text-sm font-bold transition"
+                className="flex items-center justify-center px-1 text-center text-sm font-bold transition"
                 style={{
                   background: over === m ? MODES[m].act : `color-mix(in srgb, ${MODES[m].act} 18%, var(--color-cream))`,
                   color: over === m ? "var(--color-cream)" : MODES[m].act,
                 }}
               >
-                {MODES[m].name}
+                {MODES[m].name} · {leaf}
               </div>
             ))}
           </div>
-          <span className="pointer-events-none absolute inset-x-0 top-1.5 flex items-center justify-center gap-1.5 px-2">
-            <LabelDot color={color} className="h-2.5 w-2.5 shrink-0" />
-            <span className="truncate rounded-full bg-cream/85 px-2 text-xs font-bold text-ink">{parts[parts.length - 1]}</span>
-          </span>
         </div>
       )}
-    </div>
+    </li>
   );
 }
 
