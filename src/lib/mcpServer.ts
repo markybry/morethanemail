@@ -161,6 +161,13 @@ const needsApproval = (kind: RuleKind, example: string) =>
       `Once they approve one, you can make that kind of change yourself for ${CARRY_HOURS} hours, up to ${BULK_CARDS} cards in ${BULK_MINUTES} minutes; propose anything bigger in one propose_change call.`,
   );
 
+// Tools that change the board but can be put back (moves, labels, links, archive,
+// tasks, notes, the brief). Said outright: MCP treats a tool with no annotations
+// as destructive, so Claude apps asked the user before every one of these, even
+// in auto mode and with the change allowed in Settings. What agents may do is
+// MTE's call (Settings: What agents may do), not the client's.
+const CHANGES = { readOnlyHint: false, destructiveHint: false, openWorldHint: false } as const;
+
 const OWNER_HELP = 'who does it: "me" (the user), a person or organisation by name, or "agent"';
 
 // What's waiting on the user: a reply not yet dealt with (the user moves the
@@ -236,7 +243,7 @@ export function mcpServer(ctx: Ctx) {
 
   const server = new McpServer(
     // Raise the version when the tools change: some clients fetch the list again then.
-    { name: "more-than-email", version: "1.3.0" },
+    { name: "more-than-email", version: "1.4.0" },
     {
       instructions:
         "More Than Email: the user's Gmail as one board. Cards (an email thread, several linked, or a ticket with no email) sit in lists (statuses such as Not started, Active, Waiting, Paused, Done; a list can have sections). New mail not on the board yet waits in the Inbox, to be archived under labels or tracked on the board (triage). Labels are Gmail labels, nested with '/'. Use get_board or get_triage to find card ids (a card's number, such as #42 or 42, works as its id too), get_card for a card's brief, tasks, notes and emails, read_email for an email's full text. Each card has a brief (where it's at, who it's waiting on, decisions, things to watch, files): read it first, and keep it current with update_brief when things change. Cards with new_reply or is_new need the user's attention. Keep the brief saying what's true now rather than piling up notes; mark a note superseded (update_note) when it no longer holds. After any work on a card (drafting or sending an email, changing a document, making a decision, finishing a task), update that card before you reply to the user: its brief (update_brief: where_its_at, waiting_on, decisions, files), its tasks (tick what's done, add what's next) and a short note of what changed. get_card and get_board say brief_stale when the card has moved on since the brief. If add_task has no owner field or update_brief is missing, your copy of the tool list is out of date: ask the user to refresh it before changing anything. Changes show on the card. The brief, tasks and notes need no approval unless a tool says so. Moving, linking, archiving and relabelling may: then use propose_change with a reason. Once the user approves one, you can make that kind of change yourself for a day without asking again, except a bulk change (more than a few cards at once), which you propose in one propose_change call.",
@@ -502,6 +509,7 @@ export function mcpServer(ctx: Ctx) {
       title: "Move a card",
       description: 'Put a card in a list (by name, e.g. "Active" or "Waiting › Needs assessment", or id), at the end. "inbox" (or "triage") takes it off the board, back to the Inbox to sort.',
       inputSchema: { card_id: z.string(), list: z.string() },
+      annotations: CHANGES,
     },
     as(ctx, async ({ card_id, list }: { card_id: string; list: string }) => {
       const b = await board();
@@ -521,7 +529,7 @@ export function mcpServer(ctx: Ctx) {
       title: "Archive a card",
       description: "Take a card off the board (kept in Archive). Mail not on the board is archived in Gmail instead (out of the Inbox).",
       inputSchema: { card_id: z.string() },
-      annotations: { destructiveHint: true },
+      annotations: CHANGES, // kept in Archive: it can be brought back
     },
     as(ctx, async ({ card_id }: { card_id: string }) => {
       const b = await board();
@@ -553,12 +561,13 @@ export function mcpServer(ctx: Ctx) {
       title: "Add a label",
       description: "Give a card a label (in Gmail too: as on the board, this also takes the email out of Gmail's Inbox).",
       inputSchema: { card_id: z.string(), label: z.string().describe('e.g. "pal/client/JR"') },
+      annotations: CHANGES,
     },
     relabel(true),
   );
   server.registerTool(
     "remove_label",
-    { title: "Remove a label", description: "Take a label off a card (off every email on it, in Gmail too).", inputSchema: { card_id: z.string(), label: z.string() } },
+    { title: "Remove a label", description: "Take a label off a card (off every email on it, in Gmail too).", inputSchema: { card_id: z.string(), label: z.string() }, annotations: CHANGES },
     relabel(false),
   );
 
@@ -573,6 +582,7 @@ export function mcpServer(ctx: Ctx) {
         due_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe("YYYY-MM-DD"),
         owner: z.string().optional().describe(OWNER_HELP),
       },
+      annotations: CHANGES,
     },
     as(ctx, async ({ card_id, title, due_date, owner }: { card_id: string; title: string; due_date?: string; owner?: string }) => {
       const b = await board();
@@ -600,6 +610,7 @@ export function mcpServer(ctx: Ctx) {
         due_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
         owner: z.string().optional().describe(OWNER_HELP),
       },
+      annotations: CHANGES,
     },
     as(ctx, async ({ task_id, done, title, due_date, owner }: { task_id: string; done?: boolean; title?: string; due_date?: string | null; owner?: string }) => {
       const user = await requireUser();
@@ -619,7 +630,7 @@ export function mcpServer(ctx: Ctx) {
 
   server.registerTool(
     "add_note",
-    { title: "Add a note", description: "Add a note to a card.", inputSchema: { card_id: z.string(), text: z.string().min(1) } },
+    { title: "Add a note", description: "Add a note to a card.", inputSchema: { card_id: z.string(), text: z.string().min(1) }, annotations: CHANGES },
     as(ctx, async ({ card_id, text }: { card_id: string; text: string }) => {
       const userId = (await requireUser()).id;
       const e = await cardFor(userId, card_id);
@@ -637,6 +648,7 @@ export function mcpServer(ctx: Ctx) {
       title: "Change a note",
       description: "Replace a note's text, or mark it superseded (out of date: kept, but greyed out) when it no longer holds. A note id from get_card.",
       inputSchema: { note_id: z.string(), text: z.string().min(1).optional(), superseded: z.boolean().optional() },
+      annotations: CHANGES,
     },
     as(ctx, async ({ note_id, text, superseded }: { note_id: string; text?: string; superseded?: boolean }) => {
       if (text === undefined && superseded === undefined) return fail("Give text, superseded, or both.");
@@ -676,6 +688,7 @@ export function mcpServer(ctx: Ctx) {
       title: "Update a card",
       description: "Change a card's title, or a ticket's description. (summary sets the brief's where_its_at: prefer update_brief.)",
       inputSchema: { card_id: z.string(), title: z.string().optional(), summary: z.string().optional(), description: z.string().optional() },
+      annotations: CHANGES,
     },
     as(ctx, async ({ card_id, title, summary: sum, description }: { card_id: string; title?: string; summary?: string; description?: string }) => {
       const userId = (await requireUser()).id;
@@ -708,6 +721,7 @@ export function mcpServer(ctx: Ctx) {
         watch: listChange(z.string(), "the items to take off"),
         files: listChange(z.object({ label: z.string(), location: z.string().describe("Drive path, URL or local path") }), "labels or locations to take off"),
       },
+      annotations: CHANGES,
     },
     as(ctx, async (args: {
       card_id: string;
@@ -775,6 +789,7 @@ export function mcpServer(ctx: Ctx) {
           .describe("several changes at once, across cards"),
         reason: z.string().min(1).describe("why: shown to the user beside the change(s)"),
       },
+      annotations: CHANGES,
     },
     as(ctx, async (args: { card_id?: string; change?: Change; batch?: { card_id: string; change: Change; reason?: string }[]; reason: string }) => {
       const b = await board();
@@ -820,6 +835,7 @@ export function mcpServer(ctx: Ctx) {
       title: "Relate two cards",
       description: "Mark two cards as related, without merging them (link_cards merges). Each then lists the other in get_card.",
       inputSchema: { card_a: z.string(), card_b: z.string(), note: z.string().optional().describe("how they relate, in a few words") },
+      annotations: CHANGES,
     },
     as(ctx, async ({ card_a, card_b, note: how }: { card_a: string; card_b: string; note?: string }) => {
       const user = await requireUser();
@@ -833,7 +849,7 @@ export function mcpServer(ctx: Ctx) {
 
   server.registerTool(
     "unrelate_cards",
-    { title: "Unrelate two cards", description: "Undo relate_cards: the two cards no longer list each other.", inputSchema: { card_a: z.string(), card_b: z.string() } },
+    { title: "Unrelate two cards", description: "Undo relate_cards: the two cards no longer list each other.", inputSchema: { card_a: z.string(), card_b: z.string() }, annotations: CHANGES },
     as(ctx, async ({ card_a, card_b }: { card_a: string; card_b: string }) => {
       const user = await requireUser();
       if (await mustPropose(user.id, "relate")) return fail("Agents may not relate cards here (the user turned it off in Settings).");
@@ -851,6 +867,7 @@ export function mcpServer(ctx: Ctx) {
       description:
         "Put an email thread (a threadId from search or get_triage) onto a card, as one of its emails. Only for an email that isn't a card of its own: for two cards, use relate_cards (kept apart) or link_cards (merged).",
       inputSchema: { card_id: z.string(), thread_id: z.string() },
+      annotations: CHANGES,
     },
     as(ctx, async ({ card_id, thread_id }: { card_id: string; thread_id: string }) => {
       const user = await requireUser();
@@ -892,6 +909,7 @@ export function mcpServer(ctx: Ctx) {
         chat_with: z.string().min(1).describe("who the chat is with: a person, or the group's name"),
         text: z.string().min(1),
       },
+      annotations: CHANGES,
     },
     as(ctx, async ({ card_id, chat_with, text }: { card_id: string; chat_with: string; text: string }) => {
       const user = await requireUser();
@@ -913,6 +931,7 @@ export function mcpServer(ctx: Ctx) {
       title: "Withdraw a proposal",
       description: "Take back one of your own proposals that's still waiting (it went stale, or was wrong). A proposal id from propose_change or get_card.",
       inputSchema: { proposal_id: z.string() },
+      annotations: CHANGES,
     },
     as(ctx, async ({ proposal_id }: { proposal_id: string }) => {
       const user = await requireUser();
@@ -932,6 +951,7 @@ export function mcpServer(ctx: Ctx) {
       title: "Create a ticket",
       description: "A new card with no email: in a list, or at the top of the first list if none is given; optionally with a label and a description.",
       inputSchema: { title: z.string().min(1), list: z.string().optional(), label: z.string().optional(), description: z.string().optional() },
+      annotations: CHANGES,
     },
     as(ctx, async ({ title, list, label, description }: { title: string; list?: string; label?: string; description?: string }) => {
       const b = await board();
@@ -952,6 +972,7 @@ export function mcpServer(ctx: Ctx) {
       title: "Link cards",
       description: "Put one card (or email) into another: its emails, tasks and notes join that card, which keeps its own list (or takes this one's if it had none).",
       inputSchema: { card_id: z.string().describe("the card that goes in"), into_card_id: z.string().describe("the card it joins") },
+      annotations: CHANGES,
     },
     as(ctx, async ({ card_id, into_card_id }: { card_id: string; into_card_id: string }) => {
       const userId = (await requireUser()).id;
