@@ -1785,13 +1785,31 @@ export function LabelBoard({
   }, [missingTabs, mergeEmails]);
   const tabs: CardTab[] = tabIds.flatMap((id) => {
     const e = emails[id];
-    return e && !e.partOf && !gone.has(id) ? [{ id, title: e.title, number: e.number, labelIds: cardLabelIds(e) }] : [];
+    return e && !e.partOf && !gone.has(id) ? [{ id, title: e.title, number: e.number, labelIds: cardLabelIds(e), fresh: e.newReply }] : [];
   });
   const closeTab = (id: string) => {
     const i = tabs.findIndex((t) => t.id === id);
     setTabIds((t) => t.filter((x) => x !== id));
     if (selected === id) setSelected(tabs[i + 1]?.id ?? tabs[i - 1]?.id ?? null);
   };
+  const moveTab = (id: string, before: string | null) =>
+    setTabIds((t) => {
+      const rest = t.filter((x) => x !== id);
+      const at = before ? rest.indexOf(before) : -1;
+      return at < 0 ? [...rest, id] : [...rest.slice(0, at), id, ...rest.slice(at)];
+    });
+  // Back on the board, focus returns to the card you had open (for the keyboard
+  // and screen readers, which would otherwise be left at the top of the page).
+  const lastOpen = useRef<string | null>(null);
+  useEffect(() => {
+    if (selected) {
+      lastOpen.current = selected;
+      return;
+    }
+    const was = lastOpen.current;
+    lastOpen.current = null;
+    if (was) document.querySelector<HTMLElement>(`[data-card="${window.CSS.escape(was)}"]`)?.focus({ preventScroll: false });
+  }, [selected]);
   // Stepping through a list swaps the card in its tab rather than opening a tab per card.
   const stepTo = (id: string) => {
     const from = selected;
@@ -1863,6 +1881,7 @@ export function LabelBoard({
         onBoard={() => setSelected(null)}
         onSelect={openAny}
         onClose={closeTab}
+        onMove={moveTab}
       />
     ) : null;
   const activeEmail = activeId ? emails[activeId] : undefined;

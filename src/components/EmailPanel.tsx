@@ -1,6 +1,6 @@
 "use client";
 
-import { useContext, useEffect, useMemo, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { startNavigation } from "./NavProgress";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -104,10 +104,11 @@ export function EmailPanel(p: Props) {
     },
   ];
   return (
-    <CardPage onClose={onClose} top={p.tabs}>
-      <header className="border-b border-line bg-cream px-4 py-4 md:px-8">
+    <CardPage onClose={onClose} top={p.tabs} nav={p.nav} title={email.title}>
+      {/* Stays in view on a wide screen as the card scrolls. */}
+      <header className="border-b border-line bg-cream px-4 py-4 md:sticky md:top-0 md:z-20 md:px-8">
         <div>
-          <div className="flex items-start gap-3">
+          <div className="group/title flex items-start gap-3">
             <InlineEdit
               value={email.title}
               onSave={async (title) => {
@@ -121,6 +122,10 @@ export function EmailPanel(p: Props) {
               }}
               className="min-w-0 flex-1 text-2xl font-semibold text-walnut"
             />
+            {/* A hint that the title can be changed: click it. */}
+            <span aria-hidden className="mt-1.5 shrink-0 text-muted opacity-0 transition-opacity group-hover/title:opacity-100">
+              ✎
+            </span>
             {p.nav && <StepThrough nav={p.nav} />}
           </div>
           <StatusLine email={email} newest={newest} />
@@ -139,7 +144,7 @@ export function EmailPanel(p: Props) {
               <>
                 {newest && (
                   <a href={gmailLink(newest.threadId)} target="_blank" rel="noreferrer" className="btn" title="Reply and work on it in Gmail">
-                    {emailCount > 1 ? "Open newest in Gmail ↗" : "Open in Gmail ↗"}
+                    <span className="max-sm:hidden">{emailCount > 1 ? "Open newest in " : "Open in "}</span>Gmail ↗
                   </a>
                 )}
               </>
@@ -325,24 +330,34 @@ function Slot({ order, children }: { order: number; children: React.ReactNode })
 }
 
 // The card fills the board's place (the whole screen on a phone), with the board
-// kept as it was underneath. Esc goes back to the board; the card stays in its tab.
-function CardPage({ onClose, top, children }: { onClose: () => void; top?: React.ReactNode; children: React.ReactNode }) {
+// kept as it was underneath. Esc goes back to the board (the card stays in its
+// tab); [ and ] step to the card before or after it in its list. Focus moves to
+// the card as it opens, so the keyboard and screen readers start there.
+function CardPage({ onClose, top, nav, title, children }: { onClose: () => void; top?: React.ReactNode; nav?: CardNav; title: string; children: React.ReactNode }) {
+  const page = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    page.current?.focus({ preventScroll: true });
+  }, []);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented) return;
+      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
       const el = e.target as HTMLElement | null;
       // Not while typing (a half-written note would go with the page), nor when Esc is closing a menu.
       if (el?.closest("input, textarea, select, [contenteditable=true]") || document.querySelector('[role="menu"]')) return;
-      onClose();
+      if (e.key === "Escape") onClose();
+      else if (e.key === "[" && nav?.prev) nav.prev();
+      else if (e.key === "]" && nav?.next) nav.next();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  }, [onClose, nav]);
   return (
     <div
+      ref={page}
+      tabIndex={-1}
       role="region"
-      aria-label="Card"
-      className="animate-fade-in z-30 flex flex-col bg-paper max-md:fixed max-md:inset-0 max-md:z-40 md:absolute md:inset-x-0 md:top-10 md:bottom-0"
+      aria-label={`Card: ${title}`}
+      className="animate-fade-in z-30 flex flex-col bg-paper outline-none max-md:fixed max-md:inset-0 max-md:z-40 md:absolute md:inset-x-0 md:top-10 md:bottom-0"
     >
       {top && <div className="md:hidden">{top}</div>}
       <div className="@container min-h-0 flex-1 overflow-y-auto">{children}</div>
@@ -355,10 +370,10 @@ function StepThrough({ nav }: { nav: CardNav }) {
   return (
     <div className="flex shrink-0 items-center gap-1 pt-1">
       <span className="mr-1 text-xs text-muted max-md:hidden">{nav.label}</span>
-      <button onClick={nav.prev} disabled={!nav.prev} className="btn btn-icon disabled:opacity-40" aria-label="Previous card in this list" title="Previous card in this list">
+      <button onClick={nav.prev} disabled={!nav.prev} className="btn btn-icon disabled:opacity-40" aria-label="Previous card in this list" title="Previous card in this list ([)">
         ←
       </button>
-      <button onClick={nav.next} disabled={!nav.next} className="btn btn-icon disabled:opacity-40" aria-label="Next card in this list" title="Next card in this list">
+      <button onClick={nav.next} disabled={!nav.next} className="btn btn-icon disabled:opacity-40" aria-label="Next card in this list" title="Next card in this list (])">
         →
       </button>
     </div>
