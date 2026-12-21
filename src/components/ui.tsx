@@ -32,6 +32,7 @@ export function InlineEdit({ value, onSave, className = "" }: { value: string; o
       onKeyDown={(e) => {
         if (e.key === "Enter") commit();
         if (e.key === "Escape") {
+          e.preventDefault(); // just the rename, not the card
           setDraft(value);
           setEditing(false);
         }
@@ -107,6 +108,7 @@ export function KebabMenu({
   round = false,
   up = false,
   narrow = false,
+  text,
 }: {
   label: string;
   items: MenuItem[];
@@ -114,6 +116,7 @@ export function KebabMenu({
   round?: boolean;
   up?: boolean;
   narrow?: boolean; // fits inside a list's width (a row's menu)
+  text?: React.ReactNode; // shown on the button, with ▾, in place of the icon (a picker: the current choice)
 }) {
   const [open, setOpen] = useState(false);
   const [armed, setArmed] = useState<string | null>(null);
@@ -121,7 +124,12 @@ export function KebabMenu({
   useEffect(() => {
     if (!open) return;
     const away = (e: PointerEvent) => !box.current?.contains(e.target as Node) && setOpen(false);
-    const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    // Handled here: the card page leaves Esc alone when it's been used (or it would close too).
+    const esc = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      setOpen(false);
+    };
     document.addEventListener("pointerdown", away);
     document.addEventListener("keydown", esc);
     return () => {
@@ -136,18 +144,27 @@ export function KebabMenu({
     <div ref={box} className="relative">
       <button
         onClick={() => setOpen((v) => !v)}
-        className={round ? "btn btn-add h-8 w-8 justify-center rounded-full! p-0" : "btn h-6 w-6 shrink-0 justify-center p-0"}
+        className={text ? "btn gap-1.5 text-sm font-semibold" : round ? "btn btn-add h-8 w-8 justify-center rounded-full! p-0" : "btn h-6 w-6 shrink-0 justify-center p-0"}
         aria-haspopup="menu"
         aria-expanded={open}
-        aria-label={label}
+        aria-label={text ? undefined : label}
         title={label}
       >
-        <MenuIcon kind={glyph} />
+        {text ? (
+          <>
+            {text}
+            <span aria-hidden className="text-xs text-muted">
+              ▾
+            </span>
+          </>
+        ) : (
+          <MenuIcon kind={glyph} />
+        )}
       </button>
       {open && (
         <div
           role="menu"
-          className={`absolute z-30 flex ${narrow ? "w-44" : "w-56"} flex-col gap-0.5 rounded-xl border border-line-strong bg-cream p-1 shadow-lg ${up ? "bottom-full mb-1" : "top-full mt-1"} ${round ? "left-0" : "right-0"}`}
+          className={`absolute z-30 flex ${narrow ? "w-44" : "w-56"} flex-col gap-0.5 rounded-xl border border-line-strong bg-cream p-1 shadow-lg ${up ? "bottom-full mb-1" : "top-full mt-1"} ${round || text ? "left-0" : "right-0"}`}
         >
           {items.map((it) => (
             <button

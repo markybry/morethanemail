@@ -19,7 +19,7 @@ import { CardBoardContext } from "./CardFace";
 import { useMail } from "./MailContext";
 import { LabelPicker } from "./LabelPicker";
 import { BriefFiles, CardBrief } from "./CardBrief";
-import { AgentActivity, CardProposals, type Decide } from "./Proposals";
+import { CardHistory, CardProposals, type Decide } from "./Proposals";
 import { RelatedCards } from "./RelatedCards";
 import { ChatImport } from "./ChatImport";
 import { fetchChats } from "@/lib/reads";
@@ -71,6 +71,9 @@ export function EmailPanel(p: Props) {
   const emailCount = threads.length;
   const newest = threads[0];
   const exporter = useExport(email.threadId);
+  const head = useRef<HTMLElement>(null);
+  const rail = useRef<HTMLElement>(null);
+  const railTop = useStickyRail(rail, head);
   const menu: MenuItem[] = [
     ...(emailCount > 0
       ? [
@@ -106,7 +109,7 @@ export function EmailPanel(p: Props) {
   return (
     <CardPage onClose={onClose} top={p.tabs} nav={p.nav} title={email.title}>
       {/* Stays in view on a wide screen as the card scrolls. */}
-      <header className="border-b border-line bg-cream px-4 py-4 md:sticky md:top-0 md:z-20 md:px-8">
+      <header ref={head} className="border-b border-line bg-cream px-4 py-4 md:sticky md:top-0 md:z-20 md:px-8">
         <div>
           <div className="group/title flex items-start gap-3">
             <InlineEdit
@@ -204,7 +207,11 @@ export function EmailPanel(p: Props) {
             </Slot>
           </div>
           {/* What it is and what to do, then what's attached to it. */}
-          <aside className="contents @3xl:flex @3xl:min-w-0 @3xl:flex-col @3xl:gap-4 @min-[88rem]:grid @min-[88rem]:grid-cols-2 @min-[88rem]:items-start @min-[88rem]:gap-6">
+          {/* Stays in view as the conversation scrolls (see useStickyRail). */}
+          <aside
+            ref={rail}
+            style={{ top: railTop }}
+            className="contents @3xl:sticky @3xl:flex @3xl:min-w-0 @3xl:flex-col @3xl:gap-4 @min-[88rem]:grid @min-[88rem]:grid-cols-2 @min-[88rem]:items-start @min-[88rem]:gap-6">
             <div className="contents @min-[88rem]:flex @min-[88rem]:min-w-0 @min-[88rem]:flex-col @min-[88rem]:gap-4">
             <Slot order={1}>
               {email.local && (
@@ -238,7 +245,7 @@ export function EmailPanel(p: Props) {
               <FilesSection email={email} onChange={onChange} />
             </Slot>
             <Slot order={9}>
-              <AgentActivity cardId={email.threadId} />
+              <CardHistory cardId={email.threadId} emails={threads.map((t) => ({ from: t.from, date: t.date, subject: t.subject }))} />
             </Slot>
             </div>
           </aside>
@@ -342,8 +349,9 @@ function CardPage({ onClose, top, nav, title, children }: { onClose: () => void;
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
       const el = e.target as HTMLElement | null;
-      // Not while typing (a half-written note would go with the page), nor when Esc is closing a menu.
-      if (el?.closest("input, textarea, select, [contenteditable=true]") || document.querySelector('[role="menu"]')) return;
+      // Not while typing (a half-written note would go with the page), nor while a menu or a
+      // dialog is open over the card: Esc is theirs (menus also mark it handled).
+      if (el?.closest('input, textarea, select, [contenteditable=true], [role="dialog"]') || document.querySelector('[role="menu"], [role="dialog"]')) return;
       if (e.key === "Escape") onClose();
       else if (e.key === "[" && nav?.prev) nav.prev();
       else if (e.key === "]" && nav?.next) nav.next();
@@ -360,9 +368,33 @@ function CardPage({ onClose, top, nav, title, children }: { onClose: () => void;
       className="animate-fade-in z-30 flex flex-col bg-paper outline-none max-md:fixed max-md:inset-0 max-md:z-40 md:absolute md:inset-x-0 md:top-10 md:bottom-0"
     >
       {top && <div className="md:hidden">{top}</div>}
-      <div className="@container min-h-0 flex-1 overflow-y-auto">{children}</div>
+      <div data-card-scroll className="@container min-h-0 flex-1 overflow-y-auto">{children}</div>
     </div>
   );
+}
+
+// Where the right-hand column sticks as the card scrolls: just under the header
+// when it fits on screen; when it's taller, by its foot, so it scrolls along
+// until its end is in view and nothing in it is ever out of reach.
+function useStickyRail(rail: React.RefObject<HTMLElement | null>, head: React.RefObject<HTMLElement | null>) {
+  const [top, setTop] = useState<number>();
+  useEffect(() => {
+    const el = rail.current;
+    const scroller = el?.closest<HTMLElement>("[data-card-scroll]");
+    if (!el || !scroller) return;
+    const update = () => {
+      const h = head.current && getComputedStyle(head.current).position === "sticky" ? head.current.offsetHeight : 0;
+      const room = scroller.clientHeight - h - 32;
+      setTop(h + 16 + Math.min(0, room - el.offsetHeight));
+    };
+    const watch = new ResizeObserver(update);
+    watch.observe(el);
+    watch.observe(scroller);
+    if (head.current) watch.observe(head.current);
+    update();
+    return () => watch.disconnect();
+  }, [rail, head]);
+  return top;
 }
 
 // ← → through the cards in the same list as this one.
@@ -1094,24 +1126,24 @@ function Messages({ email, onChange }: { email: BoardEmail; onChange: (e: BoardE
 
 // Which list the card is in, changed from here as dragging it would: onto the
 // board from Triage (or from search), or to another list. Each list's sections too.
+// The list it's in, as the app's own menu: pick another to move it there.
 function ListPicker({ threadId }: { threadId: string }) {
   const board = useContext(CardBoardContext);
   if (!board) return null;
   const current = board.statusOf(threadId);
+  const name = board.statuses.find((x) => x.id === current)?.name;
   return (
-    <select
-      value={current ?? ""}
-      onChange={(e) => board.moveTo(threadId, e.target.value || null)}
-      className={`field rounded-lg px-2 py-1 text-sm font-semibold ${current ? "text-bark" : "text-ink"}`}
-      aria-label="List"
-      title={current ? "The list it's in: pick another to move it" : "Not on the board yet: pick a list to put it in"}
-    >
-      <option value="">{current ? "Back to Triage" : "Put in a list…"}</option>
-      {board.statuses.map((s) => (
-        <option key={s.id} value={s.id}>
-          {s.name}
-        </option>
-      ))}
-    </select>
+    <KebabMenu
+      label={current ? "The list it's in: pick another to move it" : "Not on the board yet: pick a list to put it in"}
+      text={name ?? "Put in a list…"}
+      items={[
+        ...board.statuses.map((x) => ({
+          label: x.name,
+          checked: x.id === current,
+          run: () => x.id !== current && board.moveTo(threadId, x.id),
+        })),
+        ...(current ? [{ label: "Back to Triage", tone: "warn" as const, hint: "Off the board, back to be sorted", run: () => board.moveTo(threadId, null) }] : []),
+      ]}
+    />
   );
 }

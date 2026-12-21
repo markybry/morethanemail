@@ -93,7 +93,12 @@ export function DuePicker({
     const down = (e: MouseEvent | TouchEvent) => {
       if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
     };
-    const key = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    // Handled here: the card page leaves Esc alone when it's been used (or it would close too).
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      setOpen(false);
+    };
     document.addEventListener("mousedown", down);
     document.addEventListener("touchstart", down);
     document.addEventListener("keydown", key);

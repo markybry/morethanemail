@@ -80,6 +80,37 @@ export async function note(userId: string, cardId: string, detail: string, kind 
 
 // What agents have done on a card (and the user's decisions on their
 // proposals), newest first: apart from notes and the rest of its history.
+// A card's history: what was done to it and by whom, newest first. You (in
+// the app, or approving an agent's proposal) or an agent (through MCP).
+export async function cardHistory(userId: string, cardId: string, take = 60) {
+  const rows = await db.activity.findMany({
+    where: { userId, email: { threadId: cardId } },
+    orderBy: { createdAt: "desc" },
+    take,
+    select: { kind: true, detail: true, actor: true, createdAt: true },
+  });
+  return rows.map((r) => ({ by: r.kind === "mcp" ? r.actor || "Agent" : "you", did: describeActivity(r.kind, r.detail), at: r.createdAt.toISOString() }));
+}
+
+function describeActivity(kind: string, detail: string): string {
+  switch (kind) {
+    case "ticket":
+      return detail ? `Made the card: ${detail}` : "Made the card";
+    case "thread":
+      return detail ? `Added the email “${detail}”` : "Added an email";
+    case "moved":
+      return detail ? `Moved to ${detail}` : "Taken out of its list";
+    case "note":
+      return detail ? `Added a note: ${detail}` : "Added a note";
+    case "task":
+      return detail ? `Added the task “${detail}”` : "Added a task";
+    case "taskDone":
+      return detail ? `Ticked off “${detail}”` : "Ticked off a task";
+    default:
+      return detail || kind;
+  }
+}
+
 export async function agentActivity(userId: string, cardId: string, take = 10) {
   const rows = await db.activity.findMany({
     where: { userId, kind: { in: ["mcp", "proposal"] }, email: { threadId: cardId } },
