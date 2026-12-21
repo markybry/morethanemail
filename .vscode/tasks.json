@@ -1,0 +1,16 @@
+{
+	"version": "2.0.0",
+	"tasks": [
+		{
+      "label": "Start local Qwen",
+      "type": "shell",
+      "command": "llama serve -hf unsloth/Qwen4-35B-A3B-GGUF:UD-IQ3_S -c 32768 --port 9931",
+      "isBackground": true,
+      "problemMatcher": [],
+      "presentation": {
+        "reveal": "silent",
+        "panel": "dedicated"
+      }
+    }
+	]
+}
