@@ -4,10 +4,9 @@ generator client {
 
 datasource db {
   provider = "postgresql"
-  // Neon, via the Vercel Marketplace (variables carry the NEON_ prefix).
-  // Queries go through the pooled URL; migrations use the direct one.
-  url       = env("NEON_DATABASE_URL")
-  directUrl = env("NEON_DATABASE_URL_UNPOOLED")
+  // Never set by hand: the app and scripts/prisma.mjs build it from the PG*
+  // variables (src/lib/dbUrls.mjs). Run Prisma commands as `npm run prisma -- ...`.
+  url      = env("DATABASE_URL")
 }
 
 model User {

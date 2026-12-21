@@ -21,8 +21,12 @@ jobs:
         options: >-
           --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
     env:
-      NEON_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/morethanemail
-      NEON_DATABASE_URL_UNPOOLED: postgresql://postgres:postgres@localhost:5432/morethanemail
+      PGHOST: localhost
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: postgres
+      PGDATABASE: morethanemail
+      PGSSLMODE: disable
       SESSION_SECRET: ci-only-secret-that-is-at-least-32-chars
     steps:
       - uses: actions/checkout@v4
@@ -34,7 +38,7 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - name: Migrations apply to an empty database
-        run: npx prisma migrate deploy
+        run: npm run prisma -- migrate deploy
       - name: Schema and migrations are in sync
-        run: npx prisma migrate diff --from-schema-datasource prisma/schema.prisma --to-schema-datamodel prisma/schema.prisma --exit-code
+        run: npm run prisma -- migrate diff --from-schema-datasource prisma/schema.prisma --to-schema-datamodel prisma/schema.prisma --exit-code
       - run: npm run build

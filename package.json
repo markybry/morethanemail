@@ -10,7 +10,8 @@
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "db:migrate": "prisma migrate dev",
+    "db:migrate": "node scripts/prisma.mjs migrate dev",
+    "prisma": "node scripts/prisma.mjs",
     "postinstall": "prisma generate"
   },
   "dependencies": {
