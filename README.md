@@ -30,7 +30,7 @@ Stack: Next.js 15 (App Router, server actions) · Prisma + Postgres · Gmail API
      - `https://<your-app>.vercel.app/api/auth/google/callback`
      - `http://localhost:3000/api/auth/google/callback`
 2. **Vercel project.** Import this GitHub repo in Vercel. Pushes to `main` deploy to production; pull requests get preview deployments.
-3. **Database.** In the Vercel project, open **Storage** and add **Prisma Postgres**. This sets `DATABASE_URL`, which the app uses for queries and migrations. Tick the Development environment too if you want `vercel env pull` to work locally.
+3. **Database.** In the Vercel project, open **Storage** and add **Neon** with the environment variable prefix `NEON_`. This sets `NEON_DATABASE_URL` (pooled, used for queries) and `NEON_DATABASE_URL_UNPOOLED` (direct, used for migrations). Tick the Development environment too if you want `vercel env pull` to work locally.
 4. **Environment variables.** Set `SESSION_SECRET`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and `ALLOWED_EMAILS` (see `.env.example`).
 5. **Redeploy.** The `vercel-build` script runs `prisma migrate deploy` before building, so the database schema stays in step with each deploy.
 

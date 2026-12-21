@@ -4,7 +4,10 @@ generator client {
 
 datasource db {
   provider = "postgresql"
-  url      = env("DATABASE_URL")
+  // Neon, via the Vercel Marketplace (variables carry the NEON_ prefix).
+  // Queries go through the pooled URL; migrations use the direct one.
+  url       = env("NEON_DATABASE_URL")
+  directUrl = env("NEON_DATABASE_URL_UNPOOLED")
 }
 
 model User {

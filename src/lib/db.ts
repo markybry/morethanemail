@@ -4,7 +4,7 @@ import { PrismaClient } from "@prisma/client";
 // instances at once (Fluid Compute, a run of deploys) otherwise use up the
 // database's connections, and then even the build's migration can't get one.
 function datasourceUrl(): string | undefined {
-  const raw = process.env.DATABASE_URL;
+  const raw = process.env.NEON_DATABASE_URL;
   if (!raw || process.env.NODE_ENV !== "production") return undefined;
   try {
     const url = new URL(raw);
