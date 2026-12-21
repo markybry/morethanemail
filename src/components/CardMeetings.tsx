@@ -6,7 +6,7 @@ import { findEvents } from "@/lib/reads";
 import type { BoardEmail, CalendarEvent, EventDTO, TaskDTO, ThreadSnapshot } from "@/lib/types";
 import { senderAddress } from "@/lib/cards";
 import { senderName } from "@/lib/format";
-import { FoldSection } from "./ui";
+import { Section } from "./ui";
 import { useMail } from "./MailContext";
 
 // When an event is: "Thu 20 Nov, 14:00–15:00", or just the day for all-day ones.
@@ -79,7 +79,7 @@ export function Meetings({
   }, [email.threadId, hasEvents]);
 
   return (
-    <FoldSection title="Meetings" count={email.events.length}>
+    <Section id="meetings" title="Meetings" count={email.events.length}>
       {email.events.length > 0 && (
         <ul className="mb-2 space-y-1">
           {email.events.map((ev) => (
@@ -141,7 +141,7 @@ export function Meetings({
         />
       )}
       {error === "NOT_CONNECTED" ? <NotConnected /> : error && <p className="mt-1 text-sm text-red-600">{error}</p>}
-    </FoldSection>
+    </Section>
   );
 }
 

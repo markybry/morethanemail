@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { fetchRelated, relateCards, unrelateCards } from "@/app/relations";
 import type { Related } from "@/lib/relations";
-import { Section } from "./ui";
+import { AddButton, Section } from "./ui";
 
 // Cards that bear on this one but stay apart (linking would merge them). Asked
 // for when the section is open; relate another by its number.
@@ -20,6 +20,7 @@ function List({ cardId, onOpen }: { cardId: string; onOpen?: (cardId: string) =>
   const [other, setOther] = useState("");
   const [how, setHow] = useState("");
   const [error, setError] = useState("");
+  const [adding, setAdding] = useState(false);
   useEffect(() => {
     let live = true;
     void fetchRelated(cardId).then((r) => live && setRows(r), () => live && setRows([]));
@@ -62,6 +63,9 @@ function List({ cardId, onOpen }: { cardId: string; onOpen?: (cardId: string) =>
           </ul>
         )
       )}
+      {!adding ? (
+        <AddButton label="Related card" onClick={() => setAdding(true)} title="Relate another card to this one by its number" />
+      ) : (
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -71,17 +75,28 @@ function List({ cardId, onOpen }: { cardId: string; onOpen?: (cardId: string) =>
             if (!res.error) {
               setOther("");
               setHow("");
+              setAdding(false);
             }
           });
         }}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") {
+            e.preventDefault();
+            setAdding(false);
+          }
+        }}
         className="flex flex-wrap gap-1.5"
       >
-        <input value={other} onChange={(e) => setOther(e.target.value)} placeholder="Card #" className="field w-24 rounded-xl px-2.5 py-1 text-sm" aria-label="Number of the card to relate" />
+        <input autoFocus value={other} onChange={(e) => setOther(e.target.value)} placeholder="Card #" className="field w-24 rounded-xl px-2.5 py-1 text-sm" aria-label="Number of the card to relate" />
         <input value={how} onChange={(e) => setHow(e.target.value)} placeholder="How they relate (optional)" className="field min-w-0 flex-1 rounded-xl px-2.5 py-1 text-sm" />
         <button disabled={!other.trim()} className="btn btn-add btn-icon" aria-label="Relate">
           +
         </button>
+        <button type="button" onClick={() => setAdding(false)} className="btn">
+          Cancel
+        </button>
       </form>
+      )}
       {error && <p className="mt-1 text-sm text-bad-ink">{error}</p>}
     </div>
   );

@@ -47,3 +47,16 @@ export const LOCAL_PREFIX = "local:";
 export const isLocalThread = (threadId: string) => threadId.startsWith(LOCAL_PREFIX);
 
 export const gmailLink = (threadId: string) => `https://mail.google.com/mail/u/0/#all/${threadId}`;
+
+// A day rather than a moment (waiting since, a due date): "today",
+// "yesterday", "tomorrow", or the date. shortDate would give a time for today.
+export function shortDay(iso: string) {
+  const day = iso.slice(0, 10);
+  const now = new Date();
+  const off = (n: number) => new Date(now.getFullYear(), now.getMonth(), now.getDate() + n).toLocaleDateString("en-CA");
+  if (day === off(0)) return "today";
+  if (day === off(-1)) return "yesterday";
+  if (day === off(1)) return "tomorrow";
+  const d = new Date(`${day}T12:00:00`);
+  return d.toLocaleDateString([], { day: "numeric", month: "short", ...(d.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }) });
+}

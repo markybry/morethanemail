@@ -1,12 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { updateBrief } from "@/app/actions";
 import type { BriefPatch } from "@/lib/brief";
 import { BRIEF_STALE_DAYS, briefAgeDays } from "@/lib/briefOps";
 import type { BoardEmail } from "@/lib/types";
-import { shortDate } from "@/lib/format";
-import { Section } from "./ui";
+import { shortDate, shortDay } from "@/lib/format";
+import { AddButton, EditableText, Section } from "./ui";
 
 // The card's brief: where it's at, who it's waiting on, what's been decided and
 // what to watch out for. (Its files show in the card's Files section.) Each
@@ -48,29 +48,79 @@ export function CardBrief({ email, onChange }: { email: BoardEmail; onChange: (e
   const age = briefAgeDays(brief.updatedAt);
   // Still being worked on (in a list, not finished) and not touched for a while.
   const stale = age !== null && age > BRIEF_STALE_DAYS && !!email.homeId && !email.done;
+  const [open, setOpen] = useState<Set<Part>>(new Set()); // parts opened to add to
+
+  // What's filled in shows as text; what isn't is a "+" to add it, all on one row.
+  const hasWhere = !!email.summary.trim() || open.has("where");
+  const hasWaiting = !!brief.waitingOn || !!brief.waitingUntil || open.has("waiting");
+  const hasDecided = brief.decisions.length > 0 || open.has("decided");
+  const hasWatch = brief.watch.length > 0 || open.has("watch");
+  const show = (part: Part) => setOpen((prev) => new Set(prev).add(part));
+  const hide = (part: Part) =>
+    setOpen((prev) => {
+      const next = new Set(prev);
+      next.delete(part);
+      return next;
+    });
 
   return (
     <Section title="Brief">
       <div className="space-y-3">
-        <Text label="Where it's at" value={email.summary} placeholder="The situation now, in a line or two…" onSave={(v) => save({ whereItsAt: v })} />
-        <Waiting key={`${brief.waitingOn}|${brief.waitingSince}`} who={brief.waitingOn} since={brief.waitingSince} until={brief.waitingUntil} onSave={save} />
-        <Items
-          label="Decided"
-          hint="Decided already: not to be reopened"
-          items={brief.decisions}
-          placeholder="Add a decision…"
-          onAdd={(v) => save({ decisions: { add: [v] } })}
-          onRemove={(v) => save({ decisions: { remove: [v] } })}
-        />
-        <Items
-          label="Watch"
-          hint="Tone, sensitivities, things not to do"
-          items={brief.watch}
-          placeholder="Add something to watch…"
-          tone="warn"
-          onAdd={(v) => save({ watch: { add: [v] } })}
-          onRemove={(v) => save({ watch: { remove: [v] } })}
-        />
+        {hasWhere && (
+          <div>
+            <Label>Where it&apos;s at</Label>
+            <EditableText
+              label="where it's at"
+              value={email.summary}
+              placeholder="The situation now, in a line or two…"
+              startEditing={open.has("where") && !email.summary.trim()}
+              onDone={() => hide("where")}
+              onSave={(v) => save({ whereItsAt: v })}
+            />
+          </div>
+        )}
+        {hasWaiting && (
+          <Waiting
+            key={`${brief.waitingOn}|${brief.waitingSince}`}
+            who={brief.waitingOn}
+            since={brief.waitingSince}
+            until={brief.waitingUntil}
+            startEditing={open.has("waiting")}
+            onDone={() => hide("waiting")}
+            onSave={save}
+          />
+        )}
+        {hasDecided && (
+          <Items
+            label="Decided"
+            hint="Decided already: not to be reopened"
+            items={brief.decisions}
+            placeholder="Add a decision…"
+            adding={open.has("decided")}
+            onDone={() => hide("decided")}
+            onAdd={(v) => save({ decisions: { add: [v] } })}
+            onRemove={(v) => save({ decisions: { remove: [v] } })}
+          />
+        )}
+        {hasWatch && (
+          <Items
+            label="Watch"
+            hint="Tone, sensitivities, things not to do"
+            items={brief.watch}
+            placeholder="Add something to watch…"
+            tone="warn"
+            adding={open.has("watch")}
+            onDone={() => hide("watch")}
+            onAdd={(v) => save({ watch: { add: [v] } })}
+            onRemove={(v) => save({ watch: { remove: [v] } })}
+          />
+        )}
+        <div className="flex flex-wrap gap-1.5">
+          {!hasWhere && <AddButton label="Where it's at" onClick={() => show("where")} title="The situation now, in a line or two" />}
+          {!hasWaiting && <AddButton label="Waiting on" onClick={() => show("waiting")} title='Who the ball is with: a person, an organisation, or "me"' />}
+          {!open.has("decided") && <AddButton label="Decision" onClick={() => show("decided")} title="Decided already: not to be reopened" />}
+          {!open.has("watch") && <AddButton label="Watch" onClick={() => show("watch")} title="Tone, sensitivities, things not to do" />}
+        </div>
         {error && <p className="text-sm text-bad-ink">{error}</p>}
         {stale ? (
           <p className="rounded-xl bg-warn-bg px-2.5 py-1.5 text-xs font-semibold text-warn-ink">
@@ -89,66 +139,81 @@ export function CardBrief({ email, onChange }: { email: BoardEmail; onChange: (e
   );
 }
 
+type Part = "where" | "waiting" | "decided" | "watch";
+
 const Label = ({ children, hint }: { children: React.ReactNode; hint?: string }) => (
   <div className="mb-1 text-xs font-bold tracking-wide text-muted uppercase" title={hint}>
     {children}
   </div>
 );
 
-// A text that saves when it's changed and left (or with Save).
-function Text({ label, value, placeholder, onSave }: { label: string; value: string; placeholder: string; onSave: (v: string) => Promise<void> }) {
-  const [draft, setDraft] = useState(value);
-  const [saving, setSaving] = useState(false);
-  useEffect(() => setDraft(value), [value]);
-  const dirty = draft !== value;
-  const commit = async () => {
-    if (!dirty || saving) return;
-    setSaving(true);
-    try {
-      await onSave(draft);
-    } catch {
-      // shown by the brief
-    } finally {
-      setSaving(false);
-    }
-  };
-  return (
-    <div>
-      <Label>{label}</Label>
-      <textarea
-        value={draft}
-        onChange={(e) => setDraft(e.target.value)}
-        onBlur={() => void commit()}
-        rows={draft ? 3 : 2}
-        placeholder={placeholder}
-        className="field w-full rounded-xl px-2.5 py-1.5 text-sm"
-      />
-      {dirty && (
-        <button onClick={() => void commit()} disabled={saving} className="btn btn-add mt-1 px-3 py-1 text-sm">
-          {saving ? "Saving…" : "Save"}
-        </button>
-      )}
-    </div>
-  );
-}
-
-// Who it's waiting on, and since when.
-function Waiting({ who, since, until, onSave }: { who: string; since: string | null; until: string | null; onSave: (p: BriefPatch) => Promise<void> }) {
+// Who it's waiting on, since when, and a date it hangs on: one line to read,
+// opened to change.
+function Waiting({
+  who,
+  since,
+  until,
+  startEditing,
+  onDone,
+  onSave,
+}: {
+  who: string;
+  since: string | null;
+  until: string | null;
+  startEditing: boolean;
+  onDone: () => void;
+  onSave: (p: BriefPatch) => Promise<void>;
+}) {
+  const [editing, setEditing] = useState(startEditing);
   const [name, setName] = useState(who);
   const day = since?.slice(0, 10) ?? "";
   const commitName = () => {
     if (name.trim() !== who) void onSave({ waitingOn: name.trim() }).catch(() => {});
   };
+  const close = () => {
+    commitName();
+    setEditing(false);
+    onDone();
+  };
+  if (!editing)
+    return (
+      <div className="group relative">
+        <Label hint='Who the ball is with: a person, an organisation, or "me"'>Waiting on</Label>
+        <p onClick={() => setEditing(true)} className="cursor-text rounded-lg py-0.5 pr-8 text-sm text-ink hover:bg-row">
+          {who ? <span className="font-semibold text-walnut">{who}</span> : <span className="text-muted">No one</span>}
+          {who && since && <span className="text-bark"> since {shortDay(since)}</span>}
+          {until && <span className="text-bark"> · until {shortDay(until)}</span>}
+        </p>
+        <button
+          type="button"
+          onClick={() => setEditing(true)}
+          className="btn btn-icon absolute top-4 right-0 opacity-0 group-hover:opacity-100 focus:opacity-100 max-md:opacity-100"
+          aria-label="Edit who it's waiting on"
+          title="Edit who it's waiting on"
+        >
+          ✎
+        </button>
+      </div>
+    );
   return (
     <div>
       <Label hint='Who the ball is with: a person, an organisation, or "me"'>Waiting on</Label>
       <div className="flex flex-wrap items-center gap-1.5">
         <input
+          autoFocus={!who}
           value={name}
           onChange={(e) => setName(e.target.value)}
           onBlur={commitName}
-          onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
-          placeholder="No one"
+          onKeyDown={(e) => {
+            if (e.key === "Enter") e.currentTarget.blur();
+            if (e.key === "Escape") {
+              e.preventDefault();
+              setName(who);
+              setEditing(false);
+              onDone();
+            }
+          }}
+          placeholder="Who? A person, an organisation, or me"
           className="field min-w-0 flex-1 rounded-xl px-2.5 py-1 text-sm"
         />
         {who && (
@@ -181,18 +246,23 @@ function Waiting({ who, since, until, onSave }: { who: string; since: string | n
             ✕
           </button>
         )}
+        <button type="button" onClick={close} className="btn ml-auto text-sm">
+          Done
+        </button>
       </div>
     </div>
   );
 }
 
-// A short list: each item with ✕ to take it off, and a line to add one.
+// A short list: each item with ✕ to take it off; a line to add one when asked for.
 function Items({
   label,
   hint,
   items,
   placeholder,
   tone,
+  adding,
+  onDone,
   onAdd,
   onRemove,
 }: {
@@ -201,6 +271,8 @@ function Items({
   items: string[];
   placeholder: string;
   tone?: "warn";
+  adding: boolean;
+  onDone: () => void;
   onAdd: (v: string) => Promise<void>;
   onRemove: (v: string) => Promise<void>;
 }) {
@@ -211,29 +283,52 @@ function Items({
       {items.length > 0 && (
         <ul className="mb-1.5 space-y-1">
           {items.map((it) => (
-            <li key={it} className={`flex items-start gap-2 rounded-lg px-2.5 py-1 text-sm ${tone === "warn" ? "bg-warn-bg text-warn-ink" : "bg-row text-ink"}`}>
+            <li key={it} className={`group flex items-start gap-2 rounded-lg px-2.5 py-1 text-sm ${tone === "warn" ? "bg-warn-bg text-warn-ink" : "bg-row text-ink"}`}>
               <span className="min-w-0 flex-1">{tone === "warn" ? "⚠ " : "✓ "}{it}</span>
-              <button onClick={() => void onRemove(it).catch(() => {})} className="btn btn-icon shrink-0" aria-label={`Take off: ${it}`} title="Take it off">
+              <button
+                onClick={() => void onRemove(it).catch(() => {})}
+                className="btn btn-icon shrink-0 opacity-0 group-hover:opacity-100 focus:opacity-100 max-md:opacity-100"
+                aria-label={`Take off: ${it}`}
+                title="Take it off"
+              >
                 ✕
               </button>
             </li>
           ))}
         </ul>
       )}
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          const v = draft.trim();
-          if (!v) return;
-          void onAdd(v).then(() => setDraft(""), () => {});
-        }}
-        className="flex gap-1.5"
-      >
-        <input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder={placeholder} className="field min-w-0 flex-1 rounded-xl px-2.5 py-1 text-sm" />
-        <button disabled={!draft.trim()} className="btn btn-add btn-icon" aria-label={`Add to ${label}`}>
-          +
-        </button>
-      </form>
+      {adding && (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            const v = draft.trim();
+            if (!v) return;
+            void onAdd(v).then(() => setDraft(""), () => {});
+          }}
+          className="flex gap-1.5"
+        >
+          <input
+            autoFocus
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            // Left empty, the line goes again (another can be added with its +).
+            onBlur={() => !draft.trim() && onDone()}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") {
+                e.preventDefault();
+                setDraft("");
+                onDone();
+              }
+            }}
+            placeholder={placeholder}
+            aria-label={placeholder}
+            className="field min-w-0 flex-1 rounded-xl px-2.5 py-1 text-sm"
+          />
+          <button disabled={!draft.trim()} className="btn btn-add btn-icon" aria-label={`Add to ${label}`}>
+            +
+          </button>
+        </form>
+      )}
     </div>
   );
 }

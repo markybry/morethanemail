@@ -243,3 +243,100 @@ export function FoldSection({ title, count, initial = false, children }: { title
     </Section>
   );
 }
+
+// A quiet "+ something" for a part of the card that has nothing in it yet:
+// empty parts show as these, not as empty forms.
+export function AddButton({ label, onClick, title }: { label: string; onClick: () => void; title?: string }) {
+  return (
+    <button type="button" onClick={onClick} className="btn btn-add text-sm" title={title}>
+      + {label}
+    </button>
+  );
+}
+
+// Text kept on the card, shown as text; a click (or the pencil) edits it, and it
+// saves when you leave it. Esc puts it back as it was.
+export function EditableText({
+  value,
+  placeholder,
+  onSave,
+  startEditing = false,
+  onDone,
+  rows = 3,
+  label,
+}: {
+  value: string;
+  placeholder: string;
+  onSave: (v: string) => Promise<unknown>;
+  startEditing?: boolean; // opened from an "+ Add" button
+  onDone?: () => void; // left, whether or not anything changed
+  rows?: number;
+  label: string; // what it is, for screen readers and the pencil's tooltip
+}) {
+  const [editing, setEditing] = useState(startEditing);
+  const [draft, setDraft] = useState(value);
+  const [state, setState] = useState<"idle" | "saving" | "error">("idle");
+  useEffect(() => {
+    if (!editing) setDraft(value);
+  }, [value, editing]);
+  const finish = async () => {
+    if (draft !== value) {
+      setState("saving");
+      try {
+        await onSave(draft);
+        setState("idle");
+      } catch {
+        setState("error");
+        return; // stays open with the text, to try again
+      }
+    }
+    setEditing(false);
+    onDone?.();
+  };
+  if (!editing)
+    return (
+      <div className="group relative">
+        <p
+          onClick={() => setEditing(true)}
+          className="cursor-text rounded-lg py-0.5 pr-8 text-sm break-words whitespace-pre-wrap text-ink hover:bg-row"
+        >
+          {value || <span className="text-muted">{placeholder}</span>}
+        </p>
+        <button
+          type="button"
+          onClick={() => setEditing(true)}
+          className="btn btn-icon absolute top-0 right-0 opacity-0 group-hover:opacity-100 focus:opacity-100 max-md:opacity-100"
+          aria-label={`Edit ${label}`}
+          title={`Edit ${label}`}
+        >
+          ✎
+        </button>
+      </div>
+    );
+  return (
+    <div>
+      <textarea
+        autoFocus
+        aria-label={label}
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={() => void finish()}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") {
+            e.preventDefault(); // not back to the board
+            setDraft(value);
+            setEditing(false);
+            onDone?.();
+          }
+          if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) e.currentTarget.blur();
+        }}
+        rows={rows}
+        placeholder={placeholder}
+        className="field w-full rounded-xl px-2.5 py-1.5 text-sm"
+      />
+      <p className="mt-0.5 text-xs text-muted">
+        {state === "saving" ? "Saving…" : state === "error" ? <span className="text-bad-ink">Couldn&apos;t save. Click away to try again.</span> : "Saves when you click away · Esc to cancel"}
+      </p>
+    </div>
+  );
+}
