@@ -107,7 +107,7 @@ export function EmailPanel(p: Props) {
   return (
     <CardPage onClose={onClose} top={p.tabs}>
       <header className="border-b border-line bg-cream px-4 py-4 md:px-8">
-        <div className="mx-auto max-w-[88rem]">
+        <div>
           <div className="flex items-start gap-3">
             <InlineEdit
               value={email.title}
@@ -152,34 +152,19 @@ export function EmailPanel(p: Props) {
         </div>
       </header>
 
-      {/* Two columns on a wide screen: what you read and do on the left (the brief,
-          tasks, messages, notes), the facts about it on the right (labels, related
-          cards, files, agent activity). On a narrow one, one column in the order
-          below: anything waiting on you, description, labels, brief, tasks,
-          messages, notes, related, files, activity. Every section folds. */}
+      {/* Laid out by the room the card has (not the window's width), using all of it:
+          - narrow: one column, in the order below: anything waiting on you,
+            description, labels, brief, tasks, messages, notes, related, files, activity;
+          - from 48rem: the conversation and notes on the left; on the right what it
+            is and what to do (description, labels, brief, tasks), then what's
+            attached (related cards, files, agent activity);
+          - from 88rem: three columns, the right side splitting in two.
+          Every section folds. */}
       <BoxedSections.Provider value={true}>
-        <div className="mx-auto flex w-full max-w-[88rem] flex-col gap-4 p-3 md:p-6 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(17rem,24rem)] lg:items-start lg:gap-6">
-          <div className="flex min-w-0 flex-col gap-4 max-lg:contents">
+        <div className="flex w-full flex-col gap-4 p-3 md:p-6 @3xl:grid @3xl:grid-cols-[minmax(0,1fr)_minmax(18rem,1fr)] @3xl:items-start @3xl:gap-6 @min-[88rem]:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
+          {/* What grows and is read: the conversation, notes. */}
+          <div className="contents @3xl:flex @3xl:min-w-0 @3xl:flex-col @3xl:gap-4">
             <Slot order={0}>{p.proposals && p.onDecide && <CardProposals proposals={p.proposals} onDecide={p.onDecide} />}</Slot>
-            <Slot order={1}>
-              {email.local && (
-                <TextBlock
-                  title="Description"
-                  value={email.snippet}
-                  placeholder="Details, links, anything to remember…"
-                  onSave={async (snippet) => {
-                    await updateTicket(email.threadId, { snippet });
-                    onChange({ ...email, snippet });
-                  }}
-                />
-              )}
-            </Slot>
-            <Slot order={3}>
-              <CardBrief email={email} onChange={onChange} />
-            </Slot>
-            <Slot order={4}>
-              <TaskList email={email} snapshot={snapshot(email)} onChange={onChange} />
-            </Slot>
             <Slot order={5}>
               <Section id="messages" title="Messages" count={emailCount + email.messages.length + email.tickets.length}>
                 {newest && (
@@ -208,11 +193,34 @@ export function EmailPanel(p: Props) {
               <Notes email={email} onChange={onChange} />
             </Slot>
           </div>
-          <aside className="flex min-w-0 flex-col gap-4 max-lg:contents">
+          {/* What it is and what to do, then what's attached to it. */}
+          <aside className="contents @3xl:flex @3xl:min-w-0 @3xl:flex-col @3xl:gap-4 @min-[88rem]:grid @min-[88rem]:grid-cols-2 @min-[88rem]:items-start @min-[88rem]:gap-6">
+            <div className="contents @min-[88rem]:flex @min-[88rem]:min-w-0 @min-[88rem]:flex-col @min-[88rem]:gap-4">
+            <Slot order={1}>
+              {email.local && (
+                <TextBlock
+                  title="Description"
+                  value={email.snippet}
+                  placeholder="Details, links, anything to remember…"
+                  onSave={async (snippet) => {
+                    await updateTicket(email.threadId, { snippet });
+                    onChange({ ...email, snippet });
+                  }}
+                />
+              )}
+            </Slot>
             {/* A ticket has labels too (kept in the app), with its linked emails' as well. */}
             <Slot order={2}>
               <Labels email={email} here={p.workspaceLabelId} onLabelsChange={p.onLabelsChange} />
             </Slot>
+            <Slot order={3}>
+              <CardBrief email={email} onChange={onChange} />
+            </Slot>
+            <Slot order={4}>
+              <TaskList email={email} snapshot={snapshot(email)} onChange={onChange} />
+            </Slot>
+            </div>
+            <div className="contents @min-[88rem]:flex @min-[88rem]:min-w-0 @min-[88rem]:flex-col @min-[88rem]:gap-4">
             <Slot order={7}>
               <RelatedCards cardId={email.threadId} onOpen={p.onOpenCard} />
             </Slot>
@@ -226,6 +234,7 @@ export function EmailPanel(p: Props) {
             <Slot order={9}>
               <AgentActivity cardId={email.threadId} />
             </Slot>
+            </div>
           </aside>
         </div>
       </BoxedSections.Provider>
@@ -233,9 +242,9 @@ export function EmailPanel(p: Props) {
   );
 }
 
-// Where a section goes in the single column of a narrow screen (Tailwind needs
-// each class written out whole).
-const ORDER = ["max-lg:order-0", "max-lg:order-1", "max-lg:order-2", "max-lg:order-3", "max-lg:order-4", "max-lg:order-5", "max-lg:order-6", "max-lg:order-7", "max-lg:order-8", "max-lg:order-9"];
+// Where a section goes when the columns run together (one column, or messages
+// and notes sharing the left one). Tailwind needs each class written out whole.
+const ORDER = ["order-0", "order-1", "order-2", "order-3", "order-4", "order-5", "order-6", "order-7", "order-8", "order-9"];
 function Slot({ order, children }: { order: number; children: React.ReactNode }) {
   // A section with nothing to show renders nothing: then its slot takes no room.
   return <div className={`min-w-0 empty:hidden ${ORDER[order]}`}>{children}</div>;
@@ -262,7 +271,7 @@ function CardPage({ onClose, top, children }: { onClose: () => void; top?: React
       className="animate-fade-in z-30 flex flex-col bg-paper max-md:fixed max-md:inset-0 max-md:z-40 md:absolute md:inset-x-0 md:top-10 md:bottom-0"
     >
       {top && <div className="md:hidden">{top}</div>}
-      <div className="min-h-0 flex-1 overflow-y-auto">{children}</div>
+      <div className="@container min-h-0 flex-1 overflow-y-auto">{children}</div>
     </div>
   );
 }
