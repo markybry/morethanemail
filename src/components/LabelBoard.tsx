@@ -26,7 +26,8 @@ import { acknowledgeCard, addThreadToCard, rememberSenders, archiveDoneCards, un
 import { fetchChats, refreshEmails } from "@/lib/reads";
 import type { ChatDTO, BoardEmail, LaneCustom, LaneDTO, LaneTemplateDTO, ThreadSnapshot, WorkspaceDTO } from "@/lib/types";
 import { CardFace, CardBoardContext, type CardAge, type DropLine } from "./CardFace";
-import { EmailPanel, UNSORTED, type CardChoice } from "./EmailPanel";
+import { EmailPanel, UNSORTED, type CardChoice, type CardNav } from "./EmailPanel";
+import { CardTabs, type CardTab } from "./CardTabs";
 import { awaitingAction, byCardDate, cardLabelIds, hasOwnLabel, latestThread, openInGmail, senderAddress } from "@/lib/cards";
 import { senderKey } from "@/lib/senders";
 import { useMail } from "./MailContext";
@@ -114,6 +115,7 @@ const REFRESH_MS = 10 * 60_000;
 type Row = { key: string; labelId: string | null; name: string; path: string };
 
 type Columns = { lanes: LaneDTO[]; unsorted: string[] };
+const TABS_KEY = "mte.cardTabs"; // the cards left open as tabs, in this browser
 
 const snapshotOf = (e: BoardEmail): ThreadSnapshot => ({
   threadId: e.threadId,
@@ -1739,7 +1741,130 @@ export function LabelBoard({
       }
     />
   );
+  // ----- open cards, as tabs -----
+  // Cards left open while you work on them, remembered in this browser. Opening a
+  // card adds its tab; the address names the one showing, so Back, a refresh or
+  // a link all land on it.
+  const [tabIds, setTabIds] = useState<string[]>([]);
+  const tabsRestored = useRef(false);
+  useEffect(() => {
+    try {
+      const saved: unknown = JSON.parse(localStorage.getItem(TABS_KEY) ?? "[]");
+      if (Array.isArray(saved)) setTabIds((now) => [...new Set([...saved.filter((x): x is string => typeof x === "string"), ...now])]);
+    } catch {}
+    tabsRestored.current = true;
+  }, []);
+  useEffect(() => {
+    if (!tabsRestored.current) return;
+    try {
+      localStorage.setItem(TABS_KEY, JSON.stringify(tabIds));
+    } catch {}
+  }, [tabIds]);
+  useEffect(() => {
+    if (selected) setTabIds((t) => (t.includes(selected) ? t : [...t, selected]));
+  }, [selected]);
+  // A card merged into another goes; its tab with it.
+  useEffect(() => {
+    setTabIds((t) => {
+      const keep = t.filter((id) => !emails[id]?.partOf);
+      return keep.length === t.length ? t : keep;
+    });
+  }, [emails]);
+  // Tabs opened on another board: fetched once, and dropped if the card no longer exists.
+  const missingTabs = tabIds.filter((id) => !emails[id]).join(",");
+  useEffect(() => {
+    if (!missingTabs) return;
+    const ids = missingTabs.split(",");
+    void refreshEmails(ids).then(
+      (r) => {
+        mergeEmails(r.emails);
+        if (!r.error) setTabIds((t) => t.filter((id) => !ids.includes(id) || r.emails.some((e) => e.threadId === id)));
+      },
+      () => {},
+    );
+  }, [missingTabs, mergeEmails]);
+  const tabs: CardTab[] = tabIds.flatMap((id) => {
+    const e = emails[id];
+    return e && !e.partOf && !gone.has(id) ? [{ id, title: e.title, number: e.number, labelIds: cardLabelIds(e) }] : [];
+  });
+  const closeTab = (id: string) => {
+    const i = tabs.findIndex((t) => t.id === id);
+    setTabIds((t) => t.filter((x) => x !== id));
+    if (selected === id) setSelected(tabs[i + 1]?.id ?? tabs[i - 1]?.id ?? null);
+  };
+  // Stepping through a list swaps the card in its tab rather than opening a tab per card.
+  const stepTo = (id: string) => {
+    const from = selected;
+    setTabIds((t) => (t.includes(id) ? t : t.map((x) => (x === from ? id : x))));
+    setSelected(id);
+  };
+
+  // The address follows the open card: opening one from the board adds a history
+  // entry (so Back returns to the board), switching between cards replaces it.
+  const pushedCard = useRef(false);
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    const inUrl = url.searchParams.get("thread");
+    if (selected === inUrl) return;
+    if (selected) {
+      url.searchParams.set("thread", selected);
+      if (inUrl) window.history.replaceState(null, "", url);
+      else {
+        window.history.pushState(null, "", url);
+        pushedCard.current = true;
+      }
+    } else if (pushedCard.current) {
+      pushedCard.current = false;
+      window.history.back();
+    } else {
+      url.searchParams.delete("thread");
+      window.history.replaceState(null, "", url);
+    }
+  }, [selected]);
+  const openLatest = useRef(openAny);
+  useEffect(() => {
+    openLatest.current = openAny;
+  });
+  useEffect(() => {
+    const onPop = () => {
+      const t = new URL(window.location.href).searchParams.get("thread");
+      pushedCard.current = false;
+      if (t) openLatest.current(t);
+      else setSelected(null);
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
+
+  // The cards either side of the open one in its list, as the board shows them.
+  const cardNav = useMemo((): CardNav | undefined => {
+    if (!selected) return undefined;
+    const lane = lanes.find((l) => l.threadIds.includes(selected));
+    if (!lane) return undefined;
+    const ids = lane.threadIds.filter((t) => emails[t] && !emails[t].partOf && !gone.has(t) && inLens(emails[t]));
+    const i = ids.indexOf(selected);
+    if (i < 0 || ids.length < 2) return undefined;
+    return {
+      label: `${i + 1} of ${ids.length} in ${nameOf(lane)}`,
+      prev: i > 0 ? () => stepTo(ids[i - 1]) : undefined,
+      next: i < ids.length - 1 ? () => stepTo(ids[i + 1]) : undefined,
+    };
+    // stepTo only reads `selected`, already a dependency.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selected, lanes, emails, gone, inLens, nameOf]);
+
   const selectedEmail = selected ? emails[selected] : undefined;
+  const tabStrip =
+    tabs.length > 0 ? (
+      <CardTabs
+        tabs={tabs}
+        active={selectedEmail ? selected : null}
+        boardName={title.split("/").pop() ?? title}
+        onBoard={() => setSelected(null)}
+        onSelect={openAny}
+        onClose={closeTab}
+      />
+    ) : null;
   const activeEmail = activeId ? emails[activeId] : undefined;
 
   return (
@@ -1769,7 +1894,76 @@ export function LabelBoard({
       }}
     >
       <div className="flex h-full min-h-0">
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+        {tabStrip}
+        {selectedEmail && (
+          <EmailPanel
+            key={selectedEmail.threadId}
+            email={selectedEmail}
+            workspaceLabelId={sourceLabelId}
+            onLabelsChange={(byThread) => {
+              const t = selectedEmail.threadId;
+              // Every changed thread, so the board sees the card's labels as they are now
+              // (a label taken off leaves this label's board straight away).
+              setCardLabels(t, new Map(Object.entries(byThread)));
+              boardChanged();
+              const labelIds = byThread[t];
+              if (!labelIds) return;
+              // Labels never move a card out of its status. An unsorted email that
+              // loses this column's label (archived, for the Inbox) leaves the column;
+              // one that gains it joins.
+              if (!labelIds.includes(listLabelId)) setUnsorted((prev) => prev.filter((x) => x !== t));
+              else if (!containerOf(t, { lanes, unsorted })) setUnsorted((prev) => byDate([...prev, t]));
+            }}
+            onChange={(e) => mergeEmails([e])}
+            onSeenThread={(t) => seenThread(selectedEmail.threadId, t)}
+            cardChoices={cardChoices}
+            onAddToCard={async (cardThreadId) => {
+              const err = await addToCard(selectedEmail, cardThreadId);
+              if (!err) stepTo(cardThreadId);
+              return err;
+            }}
+            onAddThread={async (thread) => {
+              const res = await addThreadToCard(selectedEmail.threadId, thread);
+              if (res.error || !res.card) return res.error ?? "Couldn't add that email.";
+              absorb(res.card, thread.threadId);
+              return undefined;
+            }}
+            onRemoveThread={async (threadId) => {
+              const res = await removeThreadFromCard(threadId);
+              if (res.error || !res.card) return res.error ?? "Couldn't take that email off.";
+              mergeEmails([res.card, ...(res.thread ? [res.thread] : [])]);
+              // It stays in the card's status, just below it; or joins the first column.
+              const cardId = selectedEmail.threadId;
+              if (lanes.some((l) => l.threadIds.includes(cardId)))
+                setLanes((prev) => prev.map((l) => ({ ...l, threadIds: l.threadIds.flatMap((x) => (x === cardId ? [x, threadId] : [x])) })));
+              else setUnsorted((prev) => byDate([...prev.filter((x) => x !== threadId), threadId]));
+              return undefined;
+            }}
+            onTrash={() => void trash(selectedEmail.threadId)}
+            onAcknowledge={() => acknowledge(selectedEmail.threadId)}
+            proposals={proposals.filter((x) => x.cardId === selectedEmail.threadId)}
+            onDecide={decide}
+            onOpenCard={openAny}
+            onIgnoreSender={
+              !!me && senderAddress(selectedEmail.from) === me.toLowerCase() ? undefined : () => void ignoreSender(selectedEmail.threadId)
+            }
+            onDelete={async () => {
+              const t = selectedEmail.threadId;
+              const before = { lanes, unsorted };
+              setSelected(null);
+              markGone(t, true);
+              apply({ lanes: lanes.map((l) => ({ ...l, threadIds: l.threadIds.filter((x) => x !== t) })), unsorted: unsorted.filter((x) => x !== t) });
+              await save(() => deleteTicket(t), () => {
+                markGone(t, false);
+                apply(before);
+              });
+            }}
+            onClose={() => setSelected(null)}
+            tabs={tabStrip}
+            nav={cardNav}
+          />
+        )}
         <ColumnTabs
           view={view}
           onView={changeView}
@@ -2129,72 +2323,6 @@ export function LabelBoard({
             setEmails((prev) => ({ ...prev, [cardId]: prev[cardId] ? { ...prev[cardId], messages } : res.card! }));
             return undefined;
           }}
-        />
-      )}
-      {selectedEmail && (
-        <EmailPanel
-          key={selectedEmail.threadId}
-          email={selectedEmail}
-          workspaceLabelId={sourceLabelId}
-          onLabelsChange={(byThread) => {
-            const t = selectedEmail.threadId;
-            // Every changed thread, so the board sees the card's labels as they are now
-            // (a label taken off leaves this label's board straight away).
-            setCardLabels(t, new Map(Object.entries(byThread)));
-            boardChanged();
-            const labelIds = byThread[t];
-            if (!labelIds) return;
-            // Labels never move a card out of its status. An unsorted email that
-            // loses this column's label (archived, for the Inbox) leaves the column;
-            // one that gains it joins.
-            if (!labelIds.includes(listLabelId)) setUnsorted((prev) => prev.filter((x) => x !== t));
-            else if (!containerOf(t, { lanes, unsorted })) setUnsorted((prev) => byDate([...prev, t]));
-          }}
-          onChange={(e) => mergeEmails([e])}
-          onSeenThread={(t) => seenThread(selectedEmail.threadId, t)}
-          cardChoices={cardChoices}
-          onAddToCard={async (cardThreadId) => {
-            const err = await addToCard(selectedEmail, cardThreadId);
-            if (!err) setSelected(cardThreadId);
-            return err;
-          }}
-          onAddThread={async (thread) => {
-            const res = await addThreadToCard(selectedEmail.threadId, thread);
-            if (res.error || !res.card) return res.error ?? "Couldn't add that email.";
-            absorb(res.card, thread.threadId);
-            return undefined;
-          }}
-          onRemoveThread={async (threadId) => {
-            const res = await removeThreadFromCard(threadId);
-            if (res.error || !res.card) return res.error ?? "Couldn't take that email off.";
-            mergeEmails([res.card, ...(res.thread ? [res.thread] : [])]);
-            // It stays in the card's status, just below it; or joins the first column.
-            const cardId = selectedEmail.threadId;
-            if (lanes.some((l) => l.threadIds.includes(cardId)))
-              setLanes((prev) => prev.map((l) => ({ ...l, threadIds: l.threadIds.flatMap((x) => (x === cardId ? [x, threadId] : [x])) })));
-            else setUnsorted((prev) => byDate([...prev.filter((x) => x !== threadId), threadId]));
-            return undefined;
-          }}
-          onTrash={() => void trash(selectedEmail.threadId)}
-          onAcknowledge={() => acknowledge(selectedEmail.threadId)}
-          proposals={proposals.filter((x) => x.cardId === selectedEmail.threadId)}
-          onDecide={decide}
-          onOpenCard={openAny}
-          onIgnoreSender={
-            !!me && senderAddress(selectedEmail.from) === me.toLowerCase() ? undefined : () => void ignoreSender(selectedEmail.threadId)
-          }
-          onDelete={async () => {
-            const t = selectedEmail.threadId;
-            const before = { lanes, unsorted };
-            setSelected(null);
-            markGone(t, true);
-            apply({ lanes: lanes.map((l) => ({ ...l, threadIds: l.threadIds.filter((x) => x !== t) })), unsorted: unsorted.filter((x) => x !== t) });
-            await save(() => deleteTicket(t), () => {
-              markGone(t, false);
-              apply(before);
-            });
-          }}
-          onClose={() => setSelected(null)}
         />
       )}
       {fileAsk && (

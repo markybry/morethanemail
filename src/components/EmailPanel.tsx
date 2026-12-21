@@ -1,6 +1,6 @@
 "use client";
 
-import { useContext, useMemo, useState } from "react";
+import { useContext, useEffect, useMemo, useState } from "react";
 import { startNavigation } from "./NavProgress";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -10,11 +10,10 @@ import type { MailLabel } from "@/lib/mail";
 import type { BoardEmail, ChatDTO, ThreadSnapshot } from "@/lib/types";
 import { gmailLink, isLocalThread, senderName, shortDate } from "@/lib/format";
 import { cardLabelIds, latestThread, senderAddress } from "@/lib/cards";
-import { Drawer, DrawerHeader } from "./Drawer";
 import { ThreadView } from "./ThreadView";
 import { TaskList } from "./CardTasks";
 import { Meetings } from "./CardMeetings";
-import { ConfirmButton, FoldSection, InlineEdit, Section } from "./ui";
+import { BoxedSections, ConfirmButton, FoldSection, InlineEdit, KebabMenu, Section, type MenuItem } from "./ui";
 import { Chevron } from "./PanelToggle";
 import { CardBoardContext } from "./CardFace";
 import { useMail } from "./MailContext";
@@ -48,36 +47,12 @@ type Props = {
   proposals?: ProposalDTO[]; // changes agents proposed on it, waiting for the user
   onOpenCard?: (cardId: string) => void; // open another card (a related one) in its place
   onDecide?: Decide;
-  onClose: () => void;
+  onClose: () => void; // back to the board (its tab stays open)
+  tabs?: React.ReactNode; // the open-cards strip, shown at the top on a phone
+  nav?: CardNav; // stepping to the cards either side of it in its list
 };
 
-// Downloads the card whole: a PDF of everything on it, zipped with every
-// attachment from its emails (the same as an agent's export_card).
-function ExportButton({ cardId }: { cardId: string }) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  return (
-    <>
-      <button
-        className="btn"
-        disabled={busy}
-        title="Download this card as a PDF of everything on it, zipped with all its attachments"
-        onClick={async () => {
-          setBusy(true);
-          setError("");
-          const res = await exportCardLink(cardId).catch(() => ({ error: "Couldn't start the export. Try again.", url: undefined }));
-          if (res.url) window.location.href = res.url; // a download: the page stays
-          else setError(res.error ?? "Couldn't start the export.");
-          // The zip is made as it downloads, which can take a while for big files.
-          setTimeout(() => setBusy(false), 4000);
-        }}
-      >
-        {busy ? "Preparing…" : "Export ↓"}
-      </button>
-      {error && <span className="text-xs text-red-700">{error}</span>}
-    </>
-  );
-}
+export type CardNav = { label: string; prev?: () => void; next?: () => void };
 
 const snapshot = (e: BoardEmail): ThreadSnapshot => ({
   threadId: e.threadId,
@@ -96,121 +71,232 @@ export function EmailPanel(p: Props) {
   const threads = email.threads.filter((t) => !isLocalThread(t.threadId));
   const emailCount = threads.length;
   const newest = threads[0];
+  const exporter = useExport(email.threadId);
+  const menu: MenuItem[] = [
+    ...(emailCount > 0
+      ? [
+          {
+            // One click, as dropping on Delete is: it comes with Undo.
+            label: emailCount > 1 ? `Delete ${emailCount} emails` : "Delete email",
+            tone: "danger" as const,
+            hint: emailCount > 1 ? `Move all ${emailCount} emails to Gmail's Trash (Undo to bring them back)` : "Move to Gmail's Trash (Undo to bring it back)",
+            run: p.onTrash,
+          },
+        ]
+      : []),
+    ...(email.local && emailCount === 0
+      ? [{ label: "Delete ticket", tone: "danger" as const, confirm: "Delete for good?", run: p.onDelete }]
+      : []),
+    ...(emailCount > 0 && p.onIgnoreSender
+      ? [
+          {
+            label: "Ignore sender",
+            tone: "warn" as const,
+            hint: `Keep mail from ${senderAddress(email.from)} out of To do from now on (Undo, or in Settings)`,
+            run: p.onIgnoreSender,
+          },
+        ]
+      : []),
+    {
+      label: exporter.busy ? "Preparing export…" : "Export (PDF + attachments)",
+      hint: "Download this card as a PDF of everything on it, zipped with all its attachments",
+      disabled: exporter.busy,
+      run: exporter.run,
+    },
+  ];
   return (
-    <Drawer onClose={onClose}>
-      <DrawerHeader onClose={onClose}>
-        <InlineEdit
-          value={email.title}
-          onSave={async (title) => {
-            if (email.local) {
-              onChange({ ...email, subject: title, title });
-              await updateTicket(email.threadId, { subject: title });
-            } else {
-              onChange({ ...email, title: title.trim() || email.subject });
-              await updateCard(email.threadId, { title });
-            }
-          }}
-          className="w-full text-xl font-semibold text-walnut"
-        />
-        <div className="mt-1 flex flex-wrap items-center gap-2 text-sm text-muted">
-          {(email.newReply || email.fresh) && p.onAcknowledge && (
-            // Reading it doesn't clear its New or replied mark: this does (or moving it, or answering).
-            <button onClick={p.onAcknowledge} className="btn btn-add" title="Got it: dealt with for now. The next reply marks it again.">
-              ✓ Acknowledge
-            </button>
-          )}
-          {email.number !== null && <CardNumber number={email.number} />}
-          <ListPicker threadId={email.threadId} />
-          {email.local && emailCount === 0 ? (
-            <>
-              <span>Ticket · no email</span>
-              <ConfirmButton label="Delete ticket" confirmLabel="Delete for good?" onConfirm={p.onDelete} small />
-            </>
-          ) : (
-            <>
-              <span>{senderName(latest.from)}</span>
-              {emailCount > 1 && <span>· {emailCount} emails</span>}
-              {newest && (
-                <a href={gmailLink(newest.threadId)} target="_blank" rel="noreferrer" className="btn" title="Reply and work on it in Gmail">
-                  {emailCount > 1 ? "Open newest in Gmail ↗" : "Open in Gmail ↗"}
-                </a>
-              )}
-              {/* One click, as dropping on Delete or Ignore sender is: both come with Undo. */}
-              {emailCount > 0 && (
-                <button
-                  onClick={p.onTrash}
-                  className="btn btn-danger"
-                  title={emailCount > 1 ? `Move all ${emailCount} emails to Gmail's Trash (Undo to bring them back)` : "Move to Gmail's Trash (Undo to bring it back)"}
-                >
-                  Delete
-                </button>
-              )}
-              {emailCount > 0 && p.onIgnoreSender && (
-                <button
-                  onClick={p.onIgnoreSender}
-                  className="btn btn-warn"
-                  title={`Keep mail from ${senderAddress(email.from)} out of To do from now on (Undo, or in Settings)`}
-                >
-                  Ignore sender
-                </button>
-              )}
-            </>
-          )}
-          <ExportButton cardId={email.threadId} />
-        </div>
-      </DrawerHeader>
-
-      {/* Anything an agent is waiting on you to approve; then what it is
-          (description, labels), what's going on (brief), what to do (tasks),
-          then its messages, notes and files. Every section folds. */}
-      {p.proposals && p.onDecide && <CardProposals proposals={p.proposals} onDecide={p.onDecide} />}
-      {email.local && (
-        <TextBlock
-          title="Description"
-          value={email.snippet}
-          placeholder="Details, links, anything to remember…"
-          onSave={async (snippet) => {
-            await updateTicket(email.threadId, { snippet });
-            onChange({ ...email, snippet });
-          }}
-        />
-      )}
-      {/* A ticket has labels too (kept in the app), with its linked emails' as well. */}
-      <Labels email={email} here={p.workspaceLabelId} onLabelsChange={p.onLabelsChange} />
-      <CardBrief email={email} onChange={onChange} />
-      <TaskList email={email} snapshot={snapshot(email)} onChange={onChange} />
-      <Section id="messages" title="Messages" count={emailCount + email.messages.length + email.tickets.length}>
-        {newest && (
-          <Section id="latest-email" title={emailCount > 1 ? "Latest email" : "Email"}>
-            <ThreadView
-              key={newest.threadId}
-              threadId={newest.threadId}
-              onLoaded={() => p.onSeenThread(newest.threadId)}
-              highlight={{ from: newest.from, date: newest.date, text: newest.snippet }}
+    <CardPage onClose={onClose} top={p.tabs}>
+      <header className="border-b border-line bg-cream px-4 py-4 md:px-8">
+        <div className="mx-auto max-w-[88rem]">
+          <div className="flex items-start gap-3">
+            <InlineEdit
+              value={email.title}
+              onSave={async (title) => {
+                if (email.local) {
+                  onChange({ ...email, subject: title, title });
+                  await updateTicket(email.threadId, { subject: title });
+                } else {
+                  onChange({ ...email, title: title.trim() || email.subject });
+                  await updateCard(email.threadId, { title });
+                }
+              }}
+              className="min-w-0 flex-1 text-2xl font-semibold text-walnut"
             />
-          </Section>
-        )}
-        {email.messages.length > 0 && <Messages email={email} onChange={onChange} />}
-        <PasteChat email={email} onChange={onChange} />
-        <Linked
-          email={email}
-          onSeenThread={p.onSeenThread}
-          onAddThread={p.onAddThread}
-          onRemoveThread={p.onRemoveThread}
-          choices={email.local ? [] : p.cardChoices}
-          onAddToCard={p.onAddToCard}
-        />
-      </Section>
-      <Notes email={email} onChange={onChange} />
-      <RelatedCards cardId={email.threadId} onOpen={p.onOpenCard} />
-      <Section id="files" title="Files" count={email.brief.files.length + email.links.length + email.events.length}>
-        <BriefFiles email={email} onChange={onChange} />
-        <Links email={email} onChange={onChange} />
-        <Meetings email={email} snapshot={snapshot(email)} onChange={onChange} />
-      </Section>
-      <AgentActivity cardId={email.threadId} />
-    </Drawer>
+            {p.nav && <StepThrough nav={p.nav} />}
+          </div>
+          <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-muted">
+            {(email.newReply || email.fresh) && p.onAcknowledge && (
+              // Reading it doesn't clear its New or replied mark: this does (or moving it, or answering).
+              <button onClick={p.onAcknowledge} className="btn btn-add" title="Got it: dealt with for now. The next reply marks it again.">
+                ✓ Acknowledge
+              </button>
+            )}
+            {email.number !== null && <CardNumber number={email.number} />}
+            <ListPicker threadId={email.threadId} />
+            {email.local && emailCount === 0 ? (
+              <span>Ticket · no email</span>
+            ) : (
+              <>
+                <span>{senderName(latest.from)}</span>
+                {emailCount > 1 && <span>· {emailCount} emails</span>}
+                {newest && (
+                  <a href={gmailLink(newest.threadId)} target="_blank" rel="noreferrer" className="btn" title="Reply and work on it in Gmail">
+                    {emailCount > 1 ? "Open newest in Gmail ↗" : "Open in Gmail ↗"}
+                  </a>
+                )}
+              </>
+            )}
+            <KebabMenu label="More for this card" items={menu} />
+            {exporter.error && <span className="text-xs text-red-700">{exporter.error}</span>}
+          </div>
+        </div>
+      </header>
+
+      {/* Two columns on a wide screen: what you read and do on the left (the brief,
+          tasks, messages, notes), the facts about it on the right (labels, related
+          cards, files, agent activity). On a narrow one, one column in the order
+          below: anything waiting on you, description, labels, brief, tasks,
+          messages, notes, related, files, activity. Every section folds. */}
+      <BoxedSections.Provider value={true}>
+        <div className="mx-auto flex w-full max-w-[88rem] flex-col gap-4 p-3 md:p-6 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(17rem,24rem)] lg:items-start lg:gap-6">
+          <div className="flex min-w-0 flex-col gap-4 max-lg:contents">
+            <Slot order={0}>{p.proposals && p.onDecide && <CardProposals proposals={p.proposals} onDecide={p.onDecide} />}</Slot>
+            <Slot order={1}>
+              {email.local && (
+                <TextBlock
+                  title="Description"
+                  value={email.snippet}
+                  placeholder="Details, links, anything to remember…"
+                  onSave={async (snippet) => {
+                    await updateTicket(email.threadId, { snippet });
+                    onChange({ ...email, snippet });
+                  }}
+                />
+              )}
+            </Slot>
+            <Slot order={3}>
+              <CardBrief email={email} onChange={onChange} />
+            </Slot>
+            <Slot order={4}>
+              <TaskList email={email} snapshot={snapshot(email)} onChange={onChange} />
+            </Slot>
+            <Slot order={5}>
+              <Section id="messages" title="Messages" count={emailCount + email.messages.length + email.tickets.length}>
+                {newest && (
+                  <Section id="latest-email" title={emailCount > 1 ? "Latest email" : "Email"}>
+                    <ThreadView
+                      key={newest.threadId}
+                      threadId={newest.threadId}
+                      onLoaded={() => p.onSeenThread(newest.threadId)}
+                      highlight={{ from: newest.from, date: newest.date, text: newest.snippet }}
+                    />
+                  </Section>
+                )}
+                {email.messages.length > 0 && <Messages email={email} onChange={onChange} />}
+                <PasteChat email={email} onChange={onChange} />
+                <Linked
+                  email={email}
+                  onSeenThread={p.onSeenThread}
+                  onAddThread={p.onAddThread}
+                  onRemoveThread={p.onRemoveThread}
+                  choices={email.local ? [] : p.cardChoices}
+                  onAddToCard={p.onAddToCard}
+                />
+              </Section>
+            </Slot>
+            <Slot order={6}>
+              <Notes email={email} onChange={onChange} />
+            </Slot>
+          </div>
+          <aside className="flex min-w-0 flex-col gap-4 max-lg:contents">
+            {/* A ticket has labels too (kept in the app), with its linked emails' as well. */}
+            <Slot order={2}>
+              <Labels email={email} here={p.workspaceLabelId} onLabelsChange={p.onLabelsChange} />
+            </Slot>
+            <Slot order={7}>
+              <RelatedCards cardId={email.threadId} onOpen={p.onOpenCard} />
+            </Slot>
+            <Slot order={8}>
+              <Section id="files" title="Files" count={email.brief.files.length + email.links.length + email.events.length}>
+                <BriefFiles email={email} onChange={onChange} />
+                <Links email={email} onChange={onChange} />
+                <Meetings email={email} snapshot={snapshot(email)} onChange={onChange} />
+              </Section>
+            </Slot>
+            <Slot order={9}>
+              <AgentActivity cardId={email.threadId} />
+            </Slot>
+          </aside>
+        </div>
+      </BoxedSections.Provider>
+    </CardPage>
   );
+}
+
+// Where a section goes in the single column of a narrow screen (Tailwind needs
+// each class written out whole).
+const ORDER = ["max-lg:order-0", "max-lg:order-1", "max-lg:order-2", "max-lg:order-3", "max-lg:order-4", "max-lg:order-5", "max-lg:order-6", "max-lg:order-7", "max-lg:order-8", "max-lg:order-9"];
+function Slot({ order, children }: { order: number; children: React.ReactNode }) {
+  // A section with nothing to show renders nothing: then its slot takes no room.
+  return <div className={`min-w-0 empty:hidden ${ORDER[order]}`}>{children}</div>;
+}
+
+// The card fills the board's place (the whole screen on a phone), with the board
+// kept as it was underneath. Esc goes back to the board; the card stays in its tab.
+function CardPage({ onClose, top, children }: { onClose: () => void; top?: React.ReactNode; children: React.ReactNode }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      const el = e.target as HTMLElement | null;
+      // Not while typing (a half-written note would go with the page), nor when Esc is closing a menu.
+      if (el?.closest("input, textarea, select, [contenteditable=true]") || document.querySelector('[role="menu"]')) return;
+      onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  return (
+    <div
+      role="region"
+      aria-label="Card"
+      className="animate-fade-in z-30 flex flex-col bg-paper max-md:fixed max-md:inset-0 max-md:z-40 md:absolute md:inset-x-0 md:top-10 md:bottom-0"
+    >
+      {top && <div className="md:hidden">{top}</div>}
+      <div className="min-h-0 flex-1 overflow-y-auto">{children}</div>
+    </div>
+  );
+}
+
+// ← → through the cards in the same list as this one.
+function StepThrough({ nav }: { nav: CardNav }) {
+  return (
+    <div className="flex shrink-0 items-center gap-1 pt-1">
+      <span className="mr-1 text-xs text-muted max-md:hidden">{nav.label}</span>
+      <button onClick={nav.prev} disabled={!nav.prev} className="btn btn-icon disabled:opacity-40" aria-label="Previous card in this list" title="Previous card in this list">
+        ←
+      </button>
+      <button onClick={nav.next} disabled={!nav.next} className="btn btn-icon disabled:opacity-40" aria-label="Next card in this list" title="Next card in this list">
+        →
+      </button>
+    </div>
+  );
+}
+
+// Downloads the card whole: a PDF of everything on it, zipped with every
+// attachment from its emails (the same as an agent's export_card).
+function useExport(cardId: string) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const run = async () => {
+    setBusy(true);
+    setError("");
+    const res = await exportCardLink(cardId).catch(() => ({ error: "Couldn't start the export. Try again.", url: undefined }));
+    if (res.url) window.location.href = res.url; // a download: the page stays
+    else setError(res.error ?? "Couldn't start the export.");
+    // The zip is made as it downloads, which can take a while for big files.
+    setTimeout(() => setBusy(false), 4000);
+  };
+  return { busy, error, run };
 }
 
 // The card's number, to refer to it by (the title can change). A click copies "#42".

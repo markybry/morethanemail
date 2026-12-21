@@ -184,6 +184,9 @@ export function KebabMenu({
 // folded email isn't fetched (or marked read). A section inside another (the
 // parts of Messages, Files) shows as a lighter sub-section.
 const InSection = createContext(false);
+// On the card page each top-level section is a box of its own; in a dialog
+// they run on as stripes divided by a dashed line.
+export const BoxedSections = createContext(false);
 
 export function Section({
   id,
@@ -201,6 +204,7 @@ export function Section({
   children: React.ReactNode;
 }) {
   const nested = useContext(InSection);
+  const boxed = useContext(BoxedSections);
   const [open, toggle] = useStoredFlag(`mte.card.${id ?? title}`, defaultOpen);
   const header = (
     <div className="flex items-center gap-2">
@@ -218,7 +222,9 @@ export function Section({
       </div>
     );
   return (
-    <section className={`animate-rise border-t border-dashed border-line px-5 ${open ? "py-3.5" : "py-2"}`}>
+    <section
+      className={`animate-rise px-5 ${boxed ? `paper rounded-2xl border border-line ${open ? "py-4" : "py-2.5"}` : `border-t border-dashed border-line ${open ? "py-3.5" : "py-2"}`}`}
+    >
       {header}
       {open && (
         <InSection.Provider value={true}>
