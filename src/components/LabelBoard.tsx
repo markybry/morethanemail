@@ -40,7 +40,10 @@ import { ConfirmButton, InlineEdit, KebabMenu } from "./ui";
 import { ResizeHandle, useStoredWidth, widthVar } from "./Resizable";
 import { ThemeIcon, useTheme } from "./ThemeContext";
 import { CalendarBoard } from "./CalendarBoard";
-import { CardsView } from "./CardsView";
+import { BoardColumns, BoardCuts } from "./BoardColumns";
+import { COL, COL_DONE, COL_DONE_BAR, COL_LABEL, fitWidth, fromId, LANE_THEMES, T } from "./laneLook";
+import { COLUMNS_BY, columnsFrom } from "@/lib/boardColumns";
+import { cardState, type CardState } from "@/lib/cardState";
 import { NewCardForm } from "./NewCard";
 import { ListView } from "./ListView";
 import { burstAtCard, Bursts } from "./Celebrate";
@@ -51,7 +54,7 @@ import { SidePanel } from "./SidePanel";
 import { ChatList, ChatPanel } from "./ChatPanel";
 import { ChatImport } from "./ChatImport";
 import { Chevron } from "./PanelToggle";
-import { useMedia, useStoredFlag } from "@/lib/stored";
+import { useMedia, useStoredFlag, useStoredText } from "@/lib/stored";
 import { FileUnder } from "./FileUnder";
 import { WaitingOnDialog, type WaitingChange } from "./WaitingOn";
 import { asksWho } from "@/lib/waiting";
@@ -71,42 +74,19 @@ import { AllDot } from "./AllDot";
 const CARDS_CHECKED = "cardsChecked";
 
 
-const VIEW_KEY = "mte.boardView"; // the last view picked: "lanes" (the default), "cards", "calendar" or "emails"
-type BoardView = "lanes" | "cards" | "calendar" | "emails";
+const VIEW_KEY = "mte.boardView"; // the last view picked: "lanes" (the default), "calendar" or "emails"
+type BoardView = "lanes" | "calendar" | "emails";
 const VIEWS: { id: BoardView; name: string }[] = [
   { id: "lanes", name: "▥ Lanes" },
-  { id: "cards", name: "▣ Cards" },
   { id: "calendar", name: "▦ Calendar" },
   { id: "emails", name: "▤ Archive" },
 ];
 
-// Each lane gets its own colour (defined per theme in globals.css) and an
-// icon from the theme, cycling through these. Literal class names so Tailwind keeps them.
-const LANE_THEMES = [
-  { box: "bg-[var(--lane-1-bg)] ring-[var(--lane-1-ring)]", bar: "bg-[var(--lane-1-bar)]", text: "text-[var(--lane-1-text)]", count: "bg-[var(--lane-1-bar)]" },
-  { box: "bg-[var(--lane-2-bg)] ring-[var(--lane-2-ring)]", bar: "bg-[var(--lane-2-bar)]", text: "text-[var(--lane-2-text)]", count: "bg-[var(--lane-2-bar)]" },
-  { box: "bg-[var(--lane-3-bg)] ring-[var(--lane-3-ring)]", bar: "bg-[var(--lane-3-bar)]", text: "text-[var(--lane-3-text)]", count: "bg-[var(--lane-3-bar)]" },
-  { box: "bg-[var(--lane-4-bg)] ring-[var(--lane-4-ring)]", bar: "bg-[var(--lane-4-bar)]", text: "text-[var(--lane-4-text)]", count: "bg-[var(--lane-4-bar)]" },
-  { box: "bg-[var(--lane-5-bg)] ring-[var(--lane-5-ring)]", bar: "bg-[var(--lane-5-bar)]", text: "text-[var(--lane-5-text)]", count: "bg-[var(--lane-5-bar)]" },
-  { box: "bg-[var(--lane-6-bg)] ring-[var(--lane-6-ring)]", bar: "bg-[var(--lane-6-bar)]", text: "text-[var(--lane-6-text)]", count: "bg-[var(--lane-6-bar)]" },
-];
-// All the statuses share the board's width while each has room to read (190px).
-// Past that they scroll, with four fitted and a sliver of the next one showing.
-// cqw is the board's width, less its padding.
-const FIT_LANES = 4;
-const fitWidth = (count: number) => {
-  const n = Math.max(count, FIT_LANES);
-  const all = `(100cqw - ${n - 1}rem) / ${n}`;
-  const four = `(100cqw - ${FIT_LANES - 1}rem${n > FIT_LANES ? " - 2.5rem" : ""}) / ${FIT_LANES}`;
-  return { "--w": `max(180px, ${all}, min(190px, ${four}))` } as React.CSSProperties;
-};
-const T = "t:"; // draggable email ids
 const LANE = "lane:"; // droppable column ids; "lane:<id>#<row>" for one row of a column
 const UNDO_MS = 8000; // how long an Undo stays offered
 const VIEW_DROP = "view:lanes"; // the Lanes tab, as somewhere to drag a row from the Inbox view
 const LANES_TAB_HOLD_MS = 350; // held over it this long, the lanes open under the card
 const SEC = "sec:"; // droppable section ids (a status sitting in a column); "sec:<id>#<row>" within a row
-const fromId = (id: string) => id.slice(T.length);
 const FILE = "file:"; // what the pointer is over on the sidebar, while filing by drag
 // Where a dragged card would go: into a card, or beside it.
 const LINK = "link:"; // the pointer is over the middle of a card: hold there a moment to link
@@ -357,7 +337,7 @@ export function LabelBoard({
   useEffect(() => {
     try {
       const v = localStorage.getItem(VIEW_KEY);
-      if (v === "calendar" || v === "lanes" || v === "cards" || v === "emails") setView(v);
+      if (v === "calendar" || v === "lanes" || v === "emails") setView(v);
     } catch {}
   }, []);
 
@@ -601,6 +581,25 @@ export function LabelBoard({
     await Promise.all([placed, target !== UNSORTED && labelForRow(threadId, undefined, placed)]);
   };
 
+  // Into the Done list, from a board whose columns aren't lists. Undo puts it back in its own.
+  const latestPlace = useRef(place);
+  useEffect(() => {
+    latestPlace.current = place;
+  });
+  const finish = async (threadId: string) => {
+    const to = shownLanes.find((l) => l.finished)?.id;
+    const from = containerOf(threadId, { lanes, unsorted });
+    if (!to || !emails[threadId]) return;
+    setUndo({
+      text: `Moved “${emails[threadId].title}” to Done.`,
+      run: () => {
+        setUndo(null);
+        void latestPlace.current(threadId, from ?? UNSORTED);
+      },
+    });
+    await place(threadId, to);
+  };
+
   // ----- drag and drop -----
   const sensors = useSensors(
     useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
@@ -610,6 +609,10 @@ export function LabelBoard({
   );
   const [activeId, setActiveId] = useState<string | null>(null);
   const [overLane, setOverLane] = useState<string | null>(null);
+  // What the columns are: next steps, the lists, labels or people. Mail dragged in
+  // from the Archive view goes in a list, so those show for it.
+  const [storedBy, setBy] = useStoredText("mte.columns", "next");
+  const [only, setOnly] = useState<CardState | null>(null); // just the cards of one next step
   const [fromDock, setFromDock] = useState(false); // dragging a card out of triage
   const [listDrag, setListDrag] = useState(false); // dragging a row out of the Inbox view
   const tabTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -632,6 +635,7 @@ export function LabelBoard({
   const [overHead, setOverHead] = useState(false); // over a label's heading, to add the label
   const [overSide, setOverSide] = useState(false); // dragging it over the sidebar, to file it
   const [grabAt, setGrabAt] = useState({ x: 0, y: 0 }); // where on the card it was picked up
+  const by = listDrag ? "list" : (COLUMNS_BY.find((c) => c.id === storedBy)?.id ?? "next");
   const laneWidth = useStoredWidth("mte.w.lanes", 0, 200, 720); // 0: fitted to the screen, until dragged to a width
   const snapshot = useRef<(Columns & { from?: string }) | null>(null);
 
@@ -750,9 +754,11 @@ export function LabelBoard({
 
   const collision: CollisionDetection = (args) => {
     const at = args.pointerCoordinates;
-    // The cancel spot lies over everything else.
-    const stop = at && document.querySelector("[data-drag-cancel]")?.getBoundingClientRect();
-    if (at && stop && at.x >= stop.left && at.x <= stop.right && at.y >= stop.top && at.y <= stop.bottom) return [{ id: CANCEL }];
+    // The cancel spot (and Done beside it) lies over everything else.
+    for (const [sel, id] of [["[data-drag-cancel]", CANCEL], ["[data-drag-done]", COL_DONE_BAR]]) {
+      const r = at && document.querySelector(sel)?.getBoundingClientRect();
+      if (at && r && at.x >= r.left && at.x <= r.right && at.y >= r.top && at.y <= r.bottom) return [{ id }];
+    }
     // Over the sidebar it's being filed, not put in the nearest status.
     const target = at ? fileTargetAt(at.x, at.y) : null;
     if (target !== null) return [{ id: `${FILE}${target}` }];
@@ -769,6 +775,10 @@ export function LabelBoard({
     // On a label's tab: it gets that label.
     const labelDrop = hits.filter((h) => String(h.id).startsWith(TAB_DROP));
     if (labelDrop.length) return labelDrop;
+    // On a column that isn't a list: only where dropping means something (a label, Done).
+    const col = hits.filter((h) => String(h.id).startsWith(COL));
+    if (col.length) return col;
+    if (by !== "list") return [];
     // Over the dock: never a card scrolled out of sight behind it.
     const dock = hits.filter((h) => h.id === DOCK_ID);
     if (dock.length) return dock;
@@ -954,9 +964,10 @@ export function LabelBoard({
     const onHead = String(over?.id ?? "").startsWith(HEAD);
     setOverHead(onHead);
     const onCancel = over?.id === CANCEL;
-    setOverSide(filing !== null || onTab || onHead || onCancel); // small, so what it's over shows
+    const onCol = String(over?.id ?? "").startsWith(COL);
+    setOverSide(filing !== null || onTab || onHead || onCancel || over?.id === COL_DONE_BAR); // small, so what it's over shows
     const cols = { lanes, unsorted };
-    const target = spot ? columnOf(containerOf(spot.id, cols)) : over && !onTab && !onCancel ? columnOf(targetOf(String(over.id).replace(HEAD, LANE), cols)) : undefined;
+    const target = spot ? columnOf(containerOf(spot.id, cols)) : over && !onTab && !onCancel && !onCol ? columnOf(targetOf(String(over.id).replace(HEAD, LANE), cols)) : undefined;
     setOverLane(target && target !== UNSORTED ? target : null);
   }
 
@@ -993,6 +1004,16 @@ export function LabelBoard({
       setDropLine(null);
       const labelId = String(over!.id).slice(TAB_DROP.length);
       if (emails[id] && !cardLabelIds(emails[id]).includes(labelId)) await labelForRow(id, undefined, Promise.resolve(true), labelId);
+      return;
+    }
+    // On a label's column it gets that label, and stays in its list; on Done it goes in the Done list.
+    if (String(over?.id ?? "").startsWith(COL)) {
+      if (snap) apply(snap);
+      armLink(null);
+      setDropLine(null);
+      if (over!.id === COL_DONE || over!.id === COL_DONE_BAR) return void (await finish(id));
+      const labelId = String(over!.id).slice(COL_LABEL.length);
+      if (emails[id] && lacksLabel(emails[id], labelId)) await labelForRow(id, undefined, Promise.resolve(true), labelId);
       return;
     }
     const spot = spotOf(collisions);
@@ -1844,12 +1865,43 @@ export function LabelBoard({
     ...lane,
     threadIds: [...loose.filter((t) => emails[t] && !emails[t].partOf && !lane.threadIds.includes(t)), ...lane.threadIds],
   });
-  // The Cards view: every open card in a list, and tickets not in one yet.
+  // Every open card in a list, and tickets not in one yet: what the columns are worked out from.
   const openCards = useMemo(() => {
     const seen = new Set<string>();
     return [...onBoard.map((x) => x.card), ...loose.flatMap((t) => emails[t] ?? [])].filter((c) => !c.done && !c.partOf && !seen.has(c.threadId) && !!seen.add(c.threadId));
   }, [onBoard, loose, emails]);
-  const inView = useMemo(() => (view === "cards" ? new Set(openCards.map((c) => c.threadId)) : null), [view, openCards]);
+  const lensPath = lens ? (labelNames.get(lens.labelId) ?? lens.name) : null;
+  const states = useMemo(() => {
+    const clock = { today: dayOf(new Date()), now: new Date(), myName };
+    return openCards.map((c) => cardState(c, clock));
+  }, [openCards, myName]);
+  const stateCounts = useMemo(() => {
+    const out = new Map<CardState, number>();
+    for (const p of states) out.set(p.state, (out.get(p.state) ?? 0) + 1);
+    return out;
+  }, [states]);
+  // The last of a kind dealt with: back to all of them, not an empty board.
+  const showOnly = by !== "next" && only && stateCounts.has(only) ? only : null;
+  const cutColumns = useMemo(
+    () =>
+      by === "list"
+        ? []
+        : columnsFrom(by, showOnly ? states.filter((p) => p.state === showOnly) : states, {
+            under: lensPath,
+            // The user's own labels only (not Inbox, Starred).
+            namesOf: (p) => cardLabelIds(p.card).flatMap((id) => (id.startsWith("Label_") && labelNames.get(id)) || []),
+            myName,
+          }),
+    [by, states, showOnly, lensPath, labelNames, myName],
+  );
+  // Finished cards stay on show by next step, to export or archive.
+  const finishedCards = by === "next" && shownLanes.some((l) => l.finished) ? shownLanes.filter((l) => l.finished).flatMap((l) => l.threadIds.flatMap((t) => (emails[t] && !emails[t].partOf ? [emails[t]] : []))) : null;
+  // The dragged card could go in Done: there's a Done list, and it isn't in it.
+  const canFinish = !!activeId && by !== "list" && view === "lanes" && shownLanes.some((l) => l.finished) && !lanes.some((l) => l.finished && l.threadIds.includes(activeId));
+  // In the lists, just the open cards of the kind picked.
+  const kindOf = useMemo(() => new Map(states.map((p) => [p.card.threadId, p.state])), [states]);
+  const picked = (l: BoardLane): BoardLane => (showOnly ? { ...l, threadIds: l.threadIds.filter((t) => kindOf.get(t) === showOnly) } : l);
+  const inView = useMemo(() => (view === "lanes" && by === "next" ? new Set(openCards.map((c) => c.threadId)) : null), [view, by, openCards]);
   const sidePanel = (
     <SidePanel
       inView={inView}
@@ -2186,10 +2238,13 @@ export function LabelBoard({
           columns={[
             { id: "side", name: "Today", count: null },
             ...(view !== "lanes"
-              ? [{ id: view, name: view === "emails" ? "Archive" : view === "cards" ? "Cards" : "Calendar", count: null }]
-              : [...shownLanes.map((l, i) => ({ id: l.id, name: l.name, count: (i === 0 ? withNew(l) : l).threadIds.length })), { id: "add", name: "+ Status", count: null }]),
+              ? [{ id: view, name: view === "emails" ? "Archive" : "Calendar", count: null }]
+              : by !== "list"
+                ? [...cutColumns.map((c) => ({ id: c.key, name: c.title, count: c.cards.length })), ...(finishedCards ? [{ id: "done", name: "Done", count: finishedCards.length }] : [])]
+              : [...shownLanes.map((l, i) => ({ id: l.id, name: l.name, count: picked(i === 0 ? withNew(l) : l).threadIds.length })), { id: "add", name: "+ Status", count: null }]),
           ]}
         />
+        {!wide && view === "lanes" && <BoardCuts by={by} onBy={setBy} only={showOnly} onOnly={setOnly} counts={stateCounts} />}
         {/* On phones this row scrolls sideways, one view per screen; on desktop it dissolves. */}
         <div className="flex min-h-0 flex-1 snap-x snap-mandatory overflow-x-auto [scrollbar-width:none] md:contents">
 
@@ -2213,6 +2268,7 @@ export function LabelBoard({
             <ProposalsButton proposals={proposals} onDecide={decide} onDecideAll={decideAll} onOpen={openAny} />
           </div>
         </div>
+        {wide && view === "lanes" && <BoardCuts by={by} onBy={setBy} only={showOnly} onOnly={setOnly} counts={stateCounts} />}
         {/* Kept (out of sight) while a row dragged from it is carried over to the lanes. */}
         {(view === "emails" || listDrag) && (
           <section
@@ -2242,14 +2298,7 @@ export function LabelBoard({
             />
           </section>
         )}
-        {view === "emails" ? null : view === "cards" ? (
-          <section
-            id="col-cards"
-            className="animate-fade-in board-bg flex min-h-0 min-w-0 flex-1 p-4 md:bg-transparent! md:bg-none! md:shadow-none! max-md:w-[calc(100vw-1.5rem)] max-md:flex-none max-md:shrink-0 max-md:snap-start max-md:overflow-y-auto max-md:p-3"
-          >
-            <CardsView cards={openCards} lensName={lens ? (labelNames.get(lens.labelId) ?? lens.name) : null} onOpen={openAny} onChase={(card, log) => void chase(card, log)} />
-          </section>
-        ) : view === "calendar" ? (
+        {view === "emails" ? null : view === "calendar" ? (
           <section
             id="col-calendar"
             className="animate-fade-in board-bg flex min-h-0 min-w-0 flex-1 p-4 md:bg-transparent! md:bg-none! md:shadow-none! max-md:w-[calc(100vw-1.5rem)] max-md:flex-none max-md:shrink-0 max-md:snap-start max-md:overflow-y-auto max-md:p-3"
@@ -2269,8 +2318,27 @@ export function LabelBoard({
           </section>
         ) : (
         <section className="animate-fade-in board-bg flex min-h-0 min-w-0 flex-1 gap-4 overflow-x-auto p-4 md:[container-type:inline-size] md:bg-transparent! md:bg-none! md:shadow-none! max-md:flex-none max-md:gap-3 max-md:overflow-visible max-md:p-3">
+          {by !== "list" ? (
+            <BoardColumns
+              by={by}
+              columns={cutColumns}
+              done={finishedCards}
+              width={laneWidth}
+              takesLabel={(labelId) => !!activeId && !!emails[activeId] && lacksLabel(emails[activeId], labelId)}
+              takesDone={canFinish}
+              onOpen={openAny}
+              onChase={(card, log) => void chase(card, log)}
+              onNew={async (t) => void (await newCard(t, { laneId: shownLanes.find((l) => !l.finished)?.id }))}
+              onFromWhatsApp={() => setChatCardLane(shownLanes.find((l) => !l.finished)?.id ?? null)}
+              onArchive={(ids) => {
+                const lane = shownLanes.find((l) => l.finished);
+                if (lane) void archiveDone(lane.id, ids);
+              }}
+            />
+          ) : (
+          <>
           {shownLanes.map((own, i) => {
-            const lane = i === 0 ? withNew(own) : own;
+            const lane = picked(i === 0 ? withNew(own) : own);
             return (
             <Lane
               key={lane.id}
@@ -2306,7 +2374,10 @@ export function LabelBoard({
               onArchive={(ids) => archiveDone(lane.id, ids ?? lane.threadIds)}
               onRestoreArchived={() => void restoreArchived(lane.id)}
               cardCount={own.threadIds.length}
-              onNew={async (t) => void (await newCard(t, { laneId: lane.id }))}
+              onNew={async (t) => {
+                setOnly(null); // or it could be out of sight
+                await newCard(t, { laneId: lane.id });
+              }}
               onFromWhatsApp={() => setChatCardLane(lane.id)}
               // Rows only group cards by label: dropped among them a card just goes in the list, so the list
               // lights up, not a row. A row's heading gives it that label: those that would are marked while
@@ -2415,6 +2486,8 @@ export function LabelBoard({
               }}
             />}
           </div>
+          </>
+          )}
         </section>
         )}
         </div>
@@ -2443,7 +2516,7 @@ export function LabelBoard({
       )}
       </div>
 
-      {activeId && <CancelDrop />}
+      {activeId && <DropBar done={canFinish} />}
       {undo && !activeId && (
         <div
           role="status"
@@ -2897,17 +2970,23 @@ function BoardTitle({ path, color, customised }: { path: string | null; color?: 
   );
 }
 
-// Where a dragged card can be let go with nothing changed. (Esc does the same.)
-function CancelDrop() {
-  const { setNodeRef, isOver } = useDroppable({ id: CANCEL });
+// Along the bottom while a card is dragged: let go with nothing changed (Esc does
+// the same), and Done where the columns aren't lists.
+function DropBar({ done }: { done: boolean }) {
+  const cancel = useDroppable({ id: CANCEL });
+  const finish = useDroppable({ id: COL_DONE_BAR, disabled: !done });
+  const box = "card-tactile flex h-14 min-w-0 items-center justify-center gap-2 rounded-2xl px-3 text-sm font-bold";
   return (
-    <div
-      ref={setNodeRef}
-      data-drag-cancel
-      className={`card-tactile fixed inset-x-4 bottom-4 z-50 mx-auto flex h-14 max-w-xs items-center justify-center gap-2 rounded-2xl text-sm font-bold text-bark ${isOver ? "outline-3 outline-bark" : "outline-2 outline-bark/50 outline-dashed"}`}
-    >
-      <span className="glyph">✕</span> Drop here to cancel
-      <kbd className="hidden rounded bg-bark/10 px-1.5 text-xs md:inline">Esc</kbd>
+    <div className="pointer-events-none fixed inset-x-4 bottom-4 z-50 mx-auto flex max-w-md justify-center gap-2">
+      <div ref={cancel.setNodeRef} data-drag-cancel className={`${box} flex-1 text-bark ${cancel.isOver ? "outline-3 outline-bark" : "outline-2 outline-bark/50 outline-dashed"}`}>
+        <span className="glyph">✕</span> Drop here to cancel
+        <kbd className="hidden rounded bg-bark/10 px-1.5 text-xs md:inline">Esc</kbd>
+      </div>
+      {done && (
+        <div ref={finish.setNodeRef} data-drag-done className={`${box} w-28 shrink-0 text-ok-ink ${finish.isOver ? "outline-3 outline-moss" : "outline-2 outline-moss/60 outline-dashed"}`}>
+          <span className="glyph">✓</span> Done
+        </div>
+      )}
     </div>
   );
 }

@@ -4,8 +4,8 @@ import { plusDays } from "./day";
 import { AGENT, isMine, normaliseOwner } from "./owners";
 
 // Whose move a card is, worked out from what's on it (new replies, tasks, who
-// it's waiting on), never from its list. The Cards view sorts by this, so there's
-// nothing to drag. No server code: it runs in the browser and in tests.
+// it's waiting on), never from its list. The board's Next step columns come from
+// this, so nothing has to be dragged between them. No server code: it runs in the browser and in tests.
 
 export type CardState = "reply" | "chase" | "mine" | "none" | "theirs" | "later";
 export const STATES: { id: CardState; name: string; hint: string }[] = [
@@ -66,10 +66,3 @@ export function cardState(card: BoardEmail, c: ChaseClock): Placed {
 const RANK = new Map(STATES.map((s, i) => [s.id, i]));
 // Most pressing first: by state, then by date.
 export const byPressing = (a: Placed, b: Placed) => RANK.get(a.state)! - RANK.get(b.state)! || a.day.localeCompare(b.day) || b.card.date.localeCompare(a.card.date);
-
-// The label a card is grouped under: its most specific one (under the open
-// label, when there is one). "" for none.
-export function groupLabel(names: string[], under: string | null): string {
-  const inside = under ? names.filter((n) => n.startsWith(`${under}/`)) : names;
-  return [...inside].sort((a, b) => b.split("/").length - a.split("/").length || a.localeCompare(b))[0] ?? "";
-}

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { byPressing, cardState, groupLabel } from "@/lib/cardState";
+import { columnsFrom, labelColumns } from "@/lib/boardColumns";
+import { byPressing, cardState } from "@/lib/cardState";
 import type { BoardEmail, Brief, TaskDTO } from "@/lib/types";
 
 const clock = { today: "2026-12-22", now: new Date("2026-12-22T10:00:00Z"), myName: "Test User" };
@@ -37,11 +38,22 @@ describe("whose move a card is", () => {
   });
 });
 
-describe("the label a card is grouped under", () => {
-  it("is its most specific, inside the open label", () => {
-    expect(groupLabel(["pal", "pal/client/JR", "other"], null)).toBe("pal/client/JR");
-    expect(groupLabel(["pal", "pal/client/JR", "work/a/b/c"], "pal")).toBe("pal/client/JR");
-    expect(groupLabel(["pal"], "pal")).toBe("");
-    expect(groupLabel([], null)).toBe("");
+describe("the board's columns", () => {
+  const cut = (by: "next" | "label" | "person", cards: BoardEmail[], names: string[][] = [], under: string | null = null) =>
+    columnsFrom(by, cards.map((c) => cardState(c, clock)), { under, namesOf: (p) => names[cards.indexOf(p.card)] ?? [], myName: "Test User" }).map((c) => `${c.title} ${c.cards.length}`);
+
+  it("by next step keep their shape, with New and Chase only when there are some", () => {
+    expect(cut("next", [])).toEqual(["My move 0", "No next step 0", "Their move 0", "Later 0"]);
+    expect(cut("next", [card({ ...maven, waitingUntil: at("2026-12-01") }), card({}, [task("me")])])).toEqual(["Chase 1", "My move 1", "No next step 0", "Their move 0", "Later 0"]);
+  });
+  it("by label are the ones a level down, a card in each it has", () => {
+    expect(labelColumns(["pal", "pal/client/JR", "other"], null)).toEqual(["other", "pal"]);
+    expect(labelColumns(["pal", "pal/client/JR", "work/a"], "pal")).toEqual(["pal/client"]);
+    expect(labelColumns(["pal"], "pal")).toEqual([""]);
+    expect(cut("label", [card({}), card({})], [["pal/client/JR", "other"], []])).toEqual(["other 1", "pal 1", "No label 1"]);
+    expect(cut("label", [card({}), card({})], [["pal/client/JR"], ["pal"]], "pal")).toEqual(["client 1", "Just pal 1"]);
+  });
+  it("by person put the user first", () => {
+    expect(cut("person", [card(maven), card({}, [task("me")]), card({})])).toEqual(["Me 1", "Nobody yet 1", "Maven 1"]);
   });
 });

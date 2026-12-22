@@ -50,7 +50,7 @@ export function SidePanel({
   inLensIds: (labelIds: string[]) => boolean; // under the open label (always true for All)
   toggleTask: (cardId: string, taskId: string, done: boolean) => void;
   onChase: (card: BoardEmail, log: ChaseLog) => void;
-  inView: Set<string> | null; // cards the Cards view already sorts by whose move it is: not listed twice
+  inView: Set<string> | null; // cards the Next step columns already sort by whose move it is: not listed twice
   onOpen: (threadId: string, focus?: CardFocus) => void;
   labelName: string | null; // null on All
   summaryHref: string | null; // the open label's summary page (on phones; the board's header has it otherwise)
