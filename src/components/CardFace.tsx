@@ -102,6 +102,7 @@ function latestHappenings(email: BoardEmail, me: string, lists?: string[]): Happ
       replied: a.detail ? `Heard back from ${a.detail}` : "Heard back",
       thread: `Email added: ${a.detail}`,
       mcp: `${a.actor || "Agent"}: ${a.detail}`, // a change an agent made through MCP
+      split: a.detail.charAt(0).toUpperCase() + a.detail.slice(1), // things moved to or from another card
       proposal: a.detail, // an agent's proposed change, approved or rejected
     }[a.kind];
     if (text) out.push({ key: `a:${i}`, at: a.at, icon: a.kind === "taskDone" ? "✓" : a.kind === "moved" ? "→" : "•", text });

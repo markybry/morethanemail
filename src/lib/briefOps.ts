@@ -34,6 +34,8 @@ const fitsItems = <T,>(list: T[]): T[] => {
 };
 
 const norm = (s: string) => s.trim().replace(/\s+/g, " ").toLowerCase();
+// The same words, whatever their case and spacing.
+export const sameText = (a: string, b: string) => !!norm(a) && norm(a) === norm(b);
 const clip = (s: string) => fits("That item", s.trim().replace(/\s+/g, " "), BRIEF_MAX.item);
 
 export function changeTextList(current: string[], change: ListChange<string> | undefined): string[] {

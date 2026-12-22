@@ -31,6 +31,7 @@ import {
   agentActivity,
   relabelCard,
   snapshot,
+  splitOff,
   type Board,
   type Change,
 } from "./cardOps";
@@ -279,7 +280,7 @@ export function mcpServer(ctx: Ctx) {
 
   const server = new McpServer(
     // Raise the version when the tools change: some clients fetch the list again then.
-    { name: "more-than-email", version: "1.6.0" },
+    { name: "more-than-email", version: "1.7.0" },
     {
       instructions:
         "More Than Email: the user's Gmail as one board. Cards (an email thread, several linked, or a ticket with no email) sit in lists (statuses such as Not started, Active, Waiting, Done; a list can have sections). New mail not on the board yet waits in the Inbox, to be archived under labels or tracked on the board (triage). Labels are Gmail labels, nested with '/'. For a daily summary, or what needs doing or chasing, start with get_today; when the user says they chased someone or heard back, use log_chase. Use get_board or get_triage to find card ids (a card's number, such as #42 or 42, works as its id too), get_card for a card's brief, tasks, notes and emails, read_email for an email's full text. Each card has a brief (where it's at, who it's waiting on, decisions, things to watch, files): read it first, and keep it current with update_brief when things change. Cards with new_reply or is_new need the user's attention. Keep the brief saying what's true now rather than piling up notes; mark a note superseded (update_note) when it no longer holds. After any work on a card (drafting or sending an email, changing a document, making a decision, finishing a task), update that card before you reply to the user: its brief (update_brief: where_its_at, waiting_on, decisions, files), its tasks (tick what's done, add what's next) and a short note of what changed. get_card and get_board say brief_stale when the card has moved on since the brief. If add_task has no owner field or update_brief is missing, your copy of the tool list is out of date: ask the user to refresh it before changing anything. Changes show on the card. The brief, tasks and notes need no approval unless a tool says so. Moving, linking, archiving and relabelling may: then use propose_change with a reason. Once the user approves one, you can make that kind of change yourself for a day without asking again, except a bulk change (more than a few cards at once), which you propose in one propose_change call.",
@@ -479,7 +480,7 @@ export function mcpServer(ctx: Ctx) {
               };
             }),
         ),
-        chat: e.messages.length ? e.messages.map((m) => ({ from: m.sender, at: m.sentAt, text: m.text })) : undefined,
+        chat: e.messages.length ? e.messages.map((m) => ({ id: m.id, from: m.sender, at: m.sentAt, text: m.text })) : undefined,
         proposals: await pendingFor(b.user.id, e.threadId),
         agent_activity: await agentActivity(b.user.id, e.threadId),
         history: e.activity
@@ -878,11 +879,23 @@ export function mcpServer(ctx: Ctx) {
     }),
   );
 
+  const splitShape = {
+    into_card_id: z.string().optional().describe("a card already there to move them to; leave out to make a new one"),
+    title: z.string().min(1).max(200).optional().describe("the new card's title, when there's no into_card_id"),
+    tasks: z.array(z.string()).optional().describe("task ids"),
+    notes: z.array(z.string()).optional().describe("note ids"),
+    emails: z.array(z.string()).optional().describe("threadIds (not the card's own first email, whose threadId is the card's id)"),
+    chat: z.array(z.string()).optional().describe("chat message ids"),
+    decisions: z.array(z.string()).optional().describe("the brief's decisions, word for word"),
+    watch: z.array(z.string()).optional().describe("the brief's things to watch, word for word"),
+    files: z.array(z.string()).optional().describe("the brief's files, by label or location"),
+  };
   // A change an agent can propose, as the matching tool would take it.
   const changeSchema = z.discriminatedUnion("action", [
       z.object({ action: z.literal("move"), list: z.string().describe('a list name, or "inbox" to take it off the board') }),
       z.object({ action: z.literal("archive") }),
       z.object({ action: z.literal("link"), into_card_id: z.string().describe("the card it would join (merged in)") }),
+      z.object({ action: z.literal("split"), ...splitShape }),
       z.object({ action: z.literal("add_label"), label: z.string() }),
       z.object({ action: z.literal("remove_label"), label: z.string() }),
       z.object({ action: z.literal("add_task"), title: z.string().min(1), due_date: z.string().optional(), owner: z.string().max(80).optional() }),
@@ -935,7 +948,7 @@ export function mcpServer(ctx: Ctx) {
         const cardId = (await cardIdByNumber(b.user.id, it.card_id)) ?? it.card_id;
         const e = await cardFor(b.user.id, cardId);
         if (typeof e === "string") return fail(where + e);
-        const c = it.change.action === "link" ? { ...it.change, into_card_id: (await cardIdByNumber(b.user.id, it.change.into_card_id)) ?? it.change.into_card_id } : it.change;
+        const c = (it.change.action === "link" || it.change.action === "split") && it.change.into_card_id ? { ...it.change, into_card_id: (await cardIdByNumber(b.user.id, it.change.into_card_id)) ?? it.change.into_card_id } : it.change;
         const problem = await checkChange(b, e, c);
         if (problem) return fail(where + problem);
         const task = c.action === "update_task" ? e.tasks.find((t) => t.id === c.task_id) : undefined;
@@ -1141,6 +1154,28 @@ export function mcpServer(ctx: Ctx) {
       if ("error" in res) return fail(res.error);
       await log(userId, String(res.ok.into), `linked in: ${e.title}`);
       return ok({ ...res.ok, ...BRIEF_HINT });
+    }),
+  );
+
+  server.registerTool(
+    "split_card",
+    {
+      title: "Split a card",
+      description:
+        "Move chosen tasks, notes, emails, chat messages and brief items off a card, to a new card (give title) or another one (into_card_id). They're moved, not copied, and the two cards are related. A new card gets this one's labels and sits beside it in its list. All of it moves or none does. Then update both briefs.",
+      inputSchema: { card_id: z.string(), ...splitShape },
+      annotations: CHANGES,
+    },
+    as(ctx, async ({ card_id, ...what }: { card_id: string } & Omit<Extract<Change, { action: "split" }>, "action">) => {
+      const b = await board();
+      const e = await cardFor(b.user.id, card_id);
+      if (typeof e === "string") return fail(e);
+      const c = { action: "split" as const, ...what };
+      const problem = await checkChange(b, e, c);
+      if (problem) return fail(problem);
+      if (await mustPropose(b.user.id, "merge")) return needsApproval(b.user.id, "merge", JSON.stringify(c));
+      const res = await splitOff(b, e, c, ctx.agent ?? "Agent");
+      return "error" in res ? fail(res.error) : ok({ ...res.ok, ...BRIEF_HINT });
     }),
   );
 

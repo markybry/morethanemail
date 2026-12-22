@@ -20,6 +20,7 @@ import {
 } from "@dnd-kit/core";
 import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable } from "@dnd-kit/sortable";
 import { CSS, getEventCoordinates } from "@dnd-kit/utilities";
+import { splitOff, undoSplitOff } from "@/app/split";
 import { decideProposal, fetchProposals, type ProposalDTO } from "@/app/proposals";
 import { ProposalsButton } from "./Proposals";
 import { acknowledgeCard, addThreadToCard, chaseCard, undoChase, updateBrief, rememberSenders, archiveDoneCards, unarchiveCards, restoreLastArchive, applyLaneTemplate, arrangeEmails, createLane, createWorkspace, deleteLaneTemplate, deleteTicket, deleteLane, ignoreSenders, unignoreSender, markOpened, linkCards, messagesToCard, chatToCard, addMessagesToCard, removeThreadFromCard, renameLane, setHidden, setHiddenMany, createTicket, trashCard, unlinkCards, untrashCard, reorderLanes, saveLaneCustom, saveLaneTemplate, setEmailLabels, setLaneFinished, updateTask } from "@/app/actions";
@@ -1376,7 +1377,7 @@ export function LabelBoard({
           loadProposals();
           return;
         }
-        if (res.status === "approved" && ["move", "archive", "link"].includes(p.action)) window.location.reload();
+        if (res.status === "approved" && ["move", "archive", "link", "split"].includes(p.action)) window.location.reload();
         else if (res.status === "approved") void refreshEmails([p.cardId]).then((r) => mergeEmails(r.emails));
       },
       () => {
@@ -1400,7 +1401,7 @@ export function LabelBoard({
         setSaveError(`Couldn't make ${failed.length === 1 ? "one change" : `${failed.length} changes`}: ${failed.join("; ")}`);
         loadProposals();
       }
-      if (approve && ps.some((p) => ["move", "archive", "link"].includes(p.action))) window.location.reload();
+      if (approve && ps.some((p) => ["move", "archive", "link", "split"].includes(p.action))) window.location.reload();
       else if (approve) void refreshEmails([...new Set(ps.map((p) => p.cardId))]).then((r) => mergeEmails(r.emails));
     })();
   };
@@ -2098,6 +2099,33 @@ export function LabelBoard({
               if (lanes.some((l) => l.threadIds.includes(cardId)))
                 setLanes((prev) => prev.map((l) => ({ ...l, threadIds: l.threadIds.flatMap((x) => (x === cardId ? [x, threadId] : [x])) })));
               else setUnsorted((prev) => byDate([...prev.filter((x) => x !== threadId), threadId]));
+              return undefined;
+            }}
+            onSplit={async (pick, to) => {
+              const cardId = selectedEmail.threadId;
+              const res = await tracked(splitOff(cardId, pick, to));
+              if ("error" in res) return res.error;
+              const newId = res.to.threadId;
+              const without = (ids: string[]) => ids.filter((x) => x !== newId);
+              mergeEmails([res.card, res.to]);
+              // A new card goes just below this one, as the server put it.
+              if (res.made && res.laneId) setLanes((prev) => prev.map((l) => (l.id === res.laneId ? { ...l, threadIds: without(l.threadIds).flatMap((x) => (x === cardId ? [x, newId] : [x])) } : l)));
+              else if (res.made) setUnsorted((prev) => [newId, ...without(prev)]);
+              boardChanged();
+              setUndo({
+                text: `Moved to “${res.to.title}”.`,
+                run: async () => {
+                  setUndo(null);
+                  const back = await tracked(undoSplitOff(res.undo)).catch(() => ({ error: "Couldn't undo that. Check your connection and try again." }));
+                  if (back.error !== undefined) return setSaveError(back.error);
+                  mergeEmails([back.card, ...(back.to ? [back.to] : [])]);
+                  if (res.made && !back.to) {
+                    setLanes((prev) => prev.map((l) => ({ ...l, threadIds: without(l.threadIds) })));
+                    setUnsorted(without);
+                  }
+                  boardChanged();
+                },
+              });
               return undefined;
             }}
             onTrash={() => void trash(selectedEmail.threadId)}

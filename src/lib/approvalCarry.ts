@@ -14,7 +14,7 @@ export const BULK_MINUTES = 10;
 // The kinds that change where a card is or what it's filed under.
 const STATE_KINDS: RuleKind[] = ["move", "merge", "archive", "relabel"];
 // How the agent's own log (activity kind "mcp") words those changes.
-const STATE_DID = ["moved to ", "archived", "label added: ", "label removed: ", "linked in: "];
+const STATE_DID = ["moved to ", "archived", "label added: ", "label removed: ", "linked in: ", "split off: "];
 
 // Whether the user approved a proposal of this kind from this agent recently.
 async function approvedLately(userId: string, agent: string, kind: RuleKind, now: Date): Promise<boolean> {

@@ -32,7 +32,7 @@ describe("MCP: tool list", () => {
         "read_email",
         "relate_cards",
         "remove_label",
-        "search",
+        "search", "split_card",
         "unrelate_cards",
         "withdraw_proposal",
         "update_brief",

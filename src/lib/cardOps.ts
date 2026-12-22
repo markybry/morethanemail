@@ -13,6 +13,7 @@ import { saveBrief, type BriefPatch } from "./brief";
 import { checkBrief, type BriefFile, type ListChange } from "./briefOps";
 import { db } from "./db";
 import { listLabels, type MailLabel } from "./mail";
+import { splitCard, splitWords, type SplitPick } from "./splitCard";
 import { requireUser } from "./session";
 import type { BoardEmail, LaneDTO, ThreadSnapshot } from "./types";
 import type { ChangeAction } from "./agentRules";
@@ -189,11 +190,19 @@ export async function linkInto(userId: string, e: BoardEmail, intoCardId: string
   return { ok: { linked: e.threadId, into: into.threadId }, did: `linked into: ${into.title}` };
 }
 
+// It notes itself on both cards, so there's nothing more to say in `did`.
+export async function splitOff(b: Board, e: BoardEmail, c: Extract<Change, { action: "split" }>, by: string): Promise<Done> {
+  const res = await splitCard(b.user.id, b.ws.id, e.threadId, c, c.into_card_id ? { cardId: c.into_card_id } : { title: c.title ?? "" }, by);
+  if ("error" in res) return { error: res.error };
+  return { ok: { card: e.threadId, moved: splitWords(c), to: { id: res.to.threadId, number: res.to.number !== null ? `#${res.to.number}` : undefined, title: res.to.title, ...(res.made ? { new: true } : {}) } }, did: "" };
+}
+
 // A change an agent can propose (and approving it makes it).
 export type Change =
   | { action: "move"; list: string }
   | { action: "archive" }
   | { action: "link"; into_card_id: string }
+  | ({ action: "split"; into_card_id?: string; title?: string } & SplitPick)
   | { action: "add_label"; label: string }
   | { action: "remove_label"; label: string }
   | { action: "add_task"; title: string; due_date?: string; owner?: string }
@@ -232,6 +241,8 @@ export function describeChange(b: Board, c: Change, taskTitle?: string): string 
       return "Archive it";
     case "link":
       return `Link it into ${b.emails[c.into_card_id]?.title ?? "another card"}`;
+    case "split":
+      return `Split off ${splitWords(c)} to ${c.into_card_id ? (b.emails[c.into_card_id]?.title ?? "another card") : `a new card, “${c.title}”`}`;
     case "add_label":
       return `Add the label ${c.label}`;
     case "remove_label":
@@ -280,6 +291,13 @@ export async function checkChange(b: Board, e: BoardEmail, c: Change): Promise<s
       if (typeof into === "string") return into;
       return into.threadId === e.threadId ? "A card can't be linked into itself." : null;
     }
+    case "split": {
+      if (!splitWords(c)) return "Say what to split off: tasks, notes, emails, chat, decisions, watch or files.";
+      if (!c.into_card_id) return c.title?.trim() ? null : "Give into_card_id, or a title for the new card.";
+      const into = await cardFor(b.user.id, c.into_card_id);
+      if (typeof into === "string") return into;
+      return into.threadId === e.threadId ? "Split into a different card." : null;
+    }
     case "update_task": {
       const t = await db.task.findFirst({ where: { id: c.task_id, userId: b.user.id, email: { threadId: e.threadId } }, select: { id: true } });
       return t ? null : `No task ${c.task_id} on this card.`;
@@ -302,6 +320,8 @@ export async function applyChange(b: Board, e: BoardEmail, c: Change, by: string
       return archiveCard(b, e);
     case "link":
       return linkInto(b.user.id, e, c.into_card_id);
+    case "split":
+      return splitOff(b, e, c, by);
     case "add_label":
       return relabelCard(b, e, c.label, true);
     case "remove_label":

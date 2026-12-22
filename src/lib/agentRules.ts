@@ -19,7 +19,7 @@ export const DEFAULT_RULES: AgentRules = {
 
 export const RULE_NAMES: Record<RuleKind, string> = {
   move: "Move cards between lists",
-  merge: "Link (merge) cards",
+  merge: "Link (merge) or split cards",
   archive: "Archive cards",
   relabel: "Add or remove labels",
   tasks: "Add or change tasks",
@@ -43,6 +43,7 @@ export function readRules(stored: unknown): AgentRules {
 export const CHANGE_KIND = {
   move: "move",
   link: "merge",
+  split: "merge",
   archive: "archive",
   add_label: "relabel",
   remove_label: "relabel",

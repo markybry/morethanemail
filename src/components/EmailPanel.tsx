@@ -23,6 +23,8 @@ import { LabelPicker } from "./LabelPicker";
 import { LabelDot } from "./LabelDot";
 import { BriefFiles, CardBrief } from "./CardBrief";
 import { CardHistory, CardProposals, type Decide } from "./Proposals";
+import type { SplitPick, SplitTo } from "@/lib/splitCard";
+import { SplitCardDialog } from "./SplitCard";
 import { RelatedCards } from "./RelatedCards";
 import { ChatImport } from "./ChatImport";
 import { fetchChats } from "@/lib/reads";
@@ -45,6 +47,7 @@ type Props = {
   onAddToCard: (cardThreadId: string) => Promise<string | undefined>; // returns an error, if any
   onAddThread: (thread: ThreadSnapshot) => Promise<string | undefined>;
   onRemoveThread: (threadId: string) => Promise<string | undefined>;
+  onSplit: (pick: SplitPick, to: SplitTo) => Promise<string | undefined>;
   onDelete: () => Promise<void>; // only for tickets with no email
   onTrash: () => void; // a card with email: move its emails to Gmail's Trash
   onIgnoreSender?: () => void; // its sender's mail stays out of To do from now on (not for your own)
@@ -79,6 +82,8 @@ export function EmailPanel(p: Props) {
   const { rightSender, me, sendFrom } = useMail();
   const right = rightSender(cardLabelIds(email));
   const wrong = threads.map((t) => wrongSender(t, right, myAddresses(me, sendFrom))).find(Boolean);
+  const [splitting, setSplitting] = useState(false);
+  const [splits, setSplits] = useState(0); // the related cards are asked for again after one
   const exporter = useExport(email.threadId);
   const head = useRef<HTMLElement>(null);
   const rail = useRef<HTMLElement>(null);
@@ -109,6 +114,7 @@ export function EmailPanel(p: Props) {
           },
         ]
       : []),
+    { label: "Split card…", hint: "Move chosen tasks, notes, emails and more to a new card or another one", run: () => setSplitting(true) },
     {
       label: exporter.busy ? "Preparing export…" : "Export (PDF + attachments)",
       hint: "Download this card as a PDF of everything on it, zipped with all its attachments",
@@ -119,6 +125,18 @@ export function EmailPanel(p: Props) {
   return (
     <CardPage onClose={onClose} top={p.tabs} nav={p.nav} title={email.title}>
       {/* Stays in view on a wide screen as the card scrolls. */}
+      {splitting && (
+        <SplitCardDialog
+          email={email}
+          choices={p.cardChoices}
+          onClose={() => setSplitting(false)}
+          onSplit={async (pick, to) => {
+            const err = await p.onSplit(pick, to);
+            if (!err) setSplits((n) => n + 1);
+            return err;
+          }}
+        />
+      )}
       <header ref={head} className="border-b border-line bg-cream px-4 py-4 md:sticky md:top-0 md:z-20 md:px-8">
         <div>
           <div className="group/title flex items-start gap-3">
@@ -258,7 +276,7 @@ export function EmailPanel(p: Props) {
               <TaskList email={email} snapshot={snapshot(email)} onChange={onChange} />
             </Slot>
             <Slot order={7}>
-              <RelatedCards cardId={email.threadId} onOpen={p.onOpenCard} />
+              <RelatedCards key={splits} cardId={email.threadId} onOpen={p.onOpenCard} />
             </Slot>
             <Slot order={8}>
               <FilesSection email={email} onChange={onChange} />
