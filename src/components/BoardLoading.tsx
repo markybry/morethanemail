@@ -21,7 +21,7 @@ export function BoardLoading() {
     <div className="flex h-full min-h-0">
       <div className="flex min-w-0 flex-1 flex-col">
         {keptTabs.shown.length > 0 && (
-          <CardTabs tabs={keptTabs.shown} active={labelId === "INBOX" ? null : labelTab(labelId)} onBoard={still} onSelect={still} onClose={still} onMove={still} />
+          <CardTabs tabs={keptTabs.shown} active={labelTab(labelId)} onSelect={still} onClose={still} onMove={still} />
         )}
         <div className="flex min-h-0 flex-1 items-start justify-center">
           <Loading big text="Loading the board" />

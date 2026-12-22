@@ -27,7 +27,7 @@ import { fetchChats, refreshEmails } from "@/lib/reads";
 import type { ChatDTO, BoardEmail, LaneCustom, LaneDTO, LaneTemplateDTO, ThreadSnapshot, WorkspaceDTO } from "@/lib/types";
 import { CardFace, CardBoardContext, type CardAge, type DropLine } from "./CardFace";
 import { EmailPanel, UNSORTED, type CardChoice, type CardNav } from "./EmailPanel";
-import { CardTabs, keptTabs, labelTab, tabLabelId, type CardTab } from "./CardTabs";
+import { ALL, CardTabs, keptTabs, labelTab, tabLabelId, type CardTab } from "./CardTabs";
 import { awaitingAction, byCardDate, cardLabelIds, hasOwnLabel, latestThread, openInGmail, senderAddress } from "@/lib/cards";
 import { senderKey } from "@/lib/senders";
 import { useMail } from "./MailContext";
@@ -1749,7 +1749,7 @@ export function LabelBoard({
   // browser. Opening one adds its tab; the address names the one showing, so
   // Back, a refresh or a link all land on it.
   const [tabIds, setTabIds] = useState<string[]>(() => keptTabs.ids);
-  const boardTab = lens ? labelTab(lens.labelId) : null; // All has its own fixed tab
+  const boardTab = labelTab(lens?.labelId ?? ALL);
   const tabsRestored = useRef(false);
   useEffect(() => {
     try {
@@ -1758,9 +1758,10 @@ export function LabelBoard({
     } catch {}
     tabsRestored.current = true;
   }, []);
+  // A board on show has its tab, also on coming back to it from a card.
   useEffect(() => {
-    if (boardTab) setTabIds((t) => (t.includes(boardTab) ? t : [...t, boardTab]));
-  }, [boardTab]);
+    if (!selected) setTabIds((t) => (t.includes(boardTab) ? t : [...t, boardTab]));
+  }, [selected, boardTab]);
   useEffect(() => {
     if (!tabsRestored.current) return;
     keptTabs.ids = tabIds;
@@ -1795,10 +1796,10 @@ export function LabelBoard({
     const kept = keptTabs.shown.find((t) => t.id === id);
     const labelId = tabLabelId(id);
     if (labelId) {
-      const path = labelNames.get(labelId) ?? (id === boardTab ? title : undefined);
+      const path = labelId === ALL ? "All" : (labelNames.get(labelId) ?? (id === boardTab ? title : undefined));
       // No name: the labels aren't here yet, or this one's been deleted.
       if (!path) return kept && !labelNames.size ? [kept] : [];
-      return [{ id, title: path.split("/").pop()!, number: null, labelIds: [], fresh: false, label: { path: path.split("/").join(" › "), color: colorOf(labelId) } }];
+      return [{ id, title: path.split("/").pop()!, number: null, labelIds: [], fresh: false, label: { path: path.split("/").join(" › "), color: labelId === ALL ? undefined : colorOf(labelId) } }];
     }
     const e = emails[id];
     // Not on this board yet: as it was until it's fetched.
@@ -1808,10 +1809,10 @@ export function LabelBoard({
   useEffect(() => {
     if (tabsRestored.current) keptTabs.shown = tabs;
   });
-  const goToBoard = (labelId: string | null) => {
+  const goToBoard = (labelId: string) => {
     startNavigation();
     const card = selected ? `?thread=${encodeURIComponent(selected)}` : "";
-    router.push(`/l/${encodeURIComponent(labelId ?? "INBOX")}${card}`);
+    router.push(`/l/${encodeURIComponent(labelId)}${card}`);
   };
   const selectTab = (id: string) => {
     const labelId = tabLabelId(id);
@@ -1823,13 +1824,16 @@ export function LabelBoard({
   const closeTab = (id: string) => {
     const i = tabs.findIndex((t) => t.id === id);
     setTabIds((t) => t.filter((x) => x !== id));
+    const beside = [...tabs.slice(0, i).reverse(), ...tabs.slice(i + 1)];
+    const card = [tabs[i + 1], tabs[i - 1]].find((t) => t && !t.label)?.id;
     if (id === boardTab) {
-      // The board showing: on to the label tab beside it, or All.
-      const beside = [...tabs.slice(0, i).reverse(), ...tabs.slice(i + 1)].find((t) => t.label);
-      goToBoard(beside ? tabLabelId(beside.id) : null);
-    } else if (selected === id) {
-      setSelected([tabs[i + 1], tabs[i - 1]].find((t) => t && !t.label)?.id ?? null);
-    }
+      // The board showing: on to the label tab beside it, else All. On All
+      // itself there's only a card to go to.
+      const other = beside.find((t) => t.label);
+      if (other) goToBoard(tabLabelId(other.id)!);
+      else if (boardTab !== labelTab(ALL)) goToBoard(ALL);
+      else if (!selected && card) setSelected(card);
+    } else if (selected === id) setSelected(card ?? null);
   };
   const moveTab = (id: string, before: string | null) =>
     setTabIds((t) => {
@@ -1912,11 +1916,11 @@ export function LabelBoard({
 
   const selectedEmail = selected ? emails[selected] : undefined;
   const tabStrip =
-    tabs.length > 0 ? (
+    // All on its own is just the board: nothing to switch between.
+    tabs.some((t) => t.id !== labelTab(ALL)) || selected ? (
       <CardTabs
         tabs={tabs}
-        active={selectedEmail ? selected : boardTab}
-        onBoard={() => (lens ? (startNavigation(), router.push("/l/INBOX")) : setSelected(null))}
+        active={selectedEmail ? selected! : boardTab}
         onSelect={selectTab}
         onClose={closeTab}
         onMove={moveTab}
