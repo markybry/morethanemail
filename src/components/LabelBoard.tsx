@@ -129,6 +129,7 @@ type Row = { key: string; labelId: string | null; name: string; path: string };
 
 type Columns = { lanes: LaneDTO[]; unsorted: string[] };
 const HEAD = "rowhead:"; // a row's heading bar (then lane#row): dropped there, a card gets its label
+const CANCEL = "drag-cancel"; // let go here, a dragged card stays as it was
 const TABS_KEY = "mte.cardTabs"; // the labels and cards left open as tabs, in this browser
 
 const snapshotOf = (e: BoardEmail): ThreadSnapshot => ({
@@ -748,8 +749,11 @@ export function LabelBoard({
   };
 
   const collision: CollisionDetection = (args) => {
-    // Over the sidebar it's being filed, not put in the nearest status.
     const at = args.pointerCoordinates;
+    // The cancel spot lies over everything else.
+    const stop = at && document.querySelector("[data-drag-cancel]")?.getBoundingClientRect();
+    if (at && stop && at.x >= stop.left && at.x <= stop.right && at.y >= stop.top && at.y <= stop.bottom) return [{ id: CANCEL }];
+    // Over the sidebar it's being filed, not put in the nearest status.
     const target = at ? fileTargetAt(at.x, at.y) : null;
     if (target !== null) return [{ id: `${FILE}${target}` }];
     // Over the side panel: onto triage, at its top, or else nowhere (the lanes
@@ -797,6 +801,8 @@ export function LabelBoard({
     const spot = secHit ?? rowHit ?? hits[0] ?? closestCorners({ ...args, droppableContainers: laneIds })[0];
     const box = spot && args.droppableRects.get(spot.id);
     if (!spot || !box) return spot ? [spot] : [];
+    // Well above the lists (the tabs, the search): nowhere, rather than the nearest list.
+    if (!hits.length && p.y < box.top - 60) return [];
     const boxed = !!(secHit || rowHit);
     const dest = sectionOf(targetOf(String(spot.id), { lanes, unsorted }));
     const inside = args.droppableContainers
@@ -947,9 +953,10 @@ export function LabelBoard({
     const onTab = String(over?.id ?? "").startsWith(TAB_DROP);
     const onHead = String(over?.id ?? "").startsWith(HEAD);
     setOverHead(onHead);
-    setOverSide(filing !== null || onTab || onHead); // small, so what it's over shows
+    const onCancel = over?.id === CANCEL;
+    setOverSide(filing !== null || onTab || onHead || onCancel); // small, so what it's over shows
     const cols = { lanes, unsorted };
-    const target = spot ? columnOf(containerOf(spot.id, cols)) : over && !onTab ? columnOf(targetOf(String(over.id).replace(HEAD, LANE), cols)) : undefined;
+    const target = spot ? columnOf(containerOf(spot.id, cols)) : over && !onTab && !onCancel ? columnOf(targetOf(String(over.id).replace(HEAD, LANE), cols)) : undefined;
     setOverLane(target && target !== UNSORTED ? target : null);
   }
 
@@ -963,6 +970,12 @@ export function LabelBoard({
     holdTab(false);
     setFileDrop({ dragging: false, over: null });
     setOverSide(false);
+    if (over?.id === CANCEL) {
+      if (snap) apply(snap);
+      armLink(null);
+      setDropLine(null);
+      return;
+    }
     const id = fromId(String(active.id));
     // Let go on the Lanes tab itself: into the first status, and the lanes open.
     if (listDrag && String(over?.id ?? "").startsWith(VIEW_DROP)) {
@@ -2430,7 +2443,8 @@ export function LabelBoard({
       )}
       </div>
 
-      {undo && (
+      {activeId && <CancelDrop />}
+      {undo && !activeId && (
         <div
           role="status"
           className="card-tactile fixed inset-x-4 bottom-4 z-40 mx-auto flex max-w-md items-center gap-3 rounded-2xl px-3 py-2 text-sm text-bark"
@@ -2880,6 +2894,21 @@ function BoardTitle({ path, color, customised }: { path: string | null; color?: 
         </a>
       )}
     </h1>
+  );
+}
+
+// Where a dragged card can be let go with nothing changed. (Esc does the same.)
+function CancelDrop() {
+  const { setNodeRef, isOver } = useDroppable({ id: CANCEL });
+  return (
+    <div
+      ref={setNodeRef}
+      data-drag-cancel
+      className={`card-tactile fixed inset-x-4 bottom-4 z-50 mx-auto flex h-14 max-w-xs items-center justify-center gap-2 rounded-2xl text-sm font-bold text-bark ${isOver ? "outline-3 outline-bark" : "outline-2 outline-bark/50 outline-dashed"}`}
+    >
+      <span className="glyph">✕</span> Drop here to cancel
+      <kbd className="hidden rounded bg-bark/10 px-1.5 text-xs md:inline">Esc</kbd>
+    </div>
   );
 }
 
