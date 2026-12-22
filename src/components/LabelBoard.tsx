@@ -22,7 +22,7 @@ import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable } 
 import { CSS, getEventCoordinates } from "@dnd-kit/utilities";
 import { decideProposal, fetchProposals, type ProposalDTO } from "@/app/proposals";
 import { ProposalsButton } from "./Proposals";
-import { acknowledgeCard, addThreadToCard, chaseCard, undoChase, rememberSenders, archiveDoneCards, unarchiveCards, restoreLastArchive, applyLaneTemplate, arrangeEmails, createLane, createWorkspace, deleteLaneTemplate, deleteTicket, deleteLane, ignoreSenders, unignoreSender, markOpened, linkCards, messagesToCard, chatToCard, addMessagesToCard, removeThreadFromCard, renameLane, setHidden, setHiddenMany, createTicket, trashCard, unlinkCards, untrashCard, reorderLanes, saveLaneCustom, saveLaneTemplate, setEmailLabels, setLaneFinished, updateTask } from "@/app/actions";
+import { acknowledgeCard, addThreadToCard, chaseCard, undoChase, updateBrief, rememberSenders, archiveDoneCards, unarchiveCards, restoreLastArchive, applyLaneTemplate, arrangeEmails, createLane, createWorkspace, deleteLaneTemplate, deleteTicket, deleteLane, ignoreSenders, unignoreSender, markOpened, linkCards, messagesToCard, chatToCard, addMessagesToCard, removeThreadFromCard, renameLane, setHidden, setHiddenMany, createTicket, trashCard, unlinkCards, untrashCard, reorderLanes, saveLaneCustom, saveLaneTemplate, setEmailLabels, setLaneFinished, updateTask } from "@/app/actions";
 import { fetchChats, refreshEmails } from "@/lib/reads";
 import type { ChatDTO, BoardEmail, LaneCustom, LaneDTO, LaneTemplateDTO, ThreadSnapshot, WorkspaceDTO } from "@/lib/types";
 import { CardFace, CardBoardContext, type CardAge, type DropLine } from "./CardFace";
@@ -51,6 +51,8 @@ import { ChatImport } from "./ChatImport";
 import { Chevron } from "./PanelToggle";
 import { useMedia, useStoredFlag } from "@/lib/stored";
 import { FileUnder } from "./FileUnder";
+import { WaitingOnDialog, type WaitingChange } from "./WaitingOn";
+import { asksWho } from "@/lib/waiting";
 import type { Due } from "./DuePicker";
 import { CHASE_DAYS } from "@/lib/chase";
 import type { ChaseLog, ChaseState } from "@/lib/chaseSave";
@@ -155,7 +157,7 @@ export function LabelBoard({
   knownSenders: string[];
   forgottenSenders: string[];
 }) {
-  const { reloadLabels, labelNames, labels, noteLabelUsed, boardChanged, reloadPins, me, colorOf } = useMail();
+  const { reloadLabels, labelNames, labels, noteLabelUsed, boardChanged, reloadPins, me, myName, colorOf } = useMail();
   // The newest message on a card is the user's own: they replied last.
   const fromMe = useCallback((e: BoardEmail | undefined) => !!e && !!me && senderAddress(latestThread(e).from) === me.toLowerCase(), [me]);
   const { theme: look } = useTheme();
@@ -464,6 +466,8 @@ export function LabelBoard({
 
   // Save a move from one column to another (or a reorder within a lane).
   // `before` is the board as it was, restored if the save fails.
+  const [waitAsk, setWaitAsk] = useState<{ id: string; moved: boolean } | null>(null); // moved: asked by a move, so it can be skipped
+  const closeWaitAsk = useCallback(() => setWaitAsk(null), []);
   const persist = async (threadId: string, from: string | undefined, to: string, cols: Columns, before: Columns) => {
     if (from === to && to === UNSORTED) return false;
     acted.current = Date.now();
@@ -487,6 +491,8 @@ export function LabelBoard({
     );
     if (!ok) return false;
     if (to === UNSORTED && from !== UNSORTED) void backToInbox(threadId);
+    // Into a waiting list with nobody named: ask who, so it isn't forgotten.
+    if (asksWho(lanes, from, to, emailsRef.current[threadId] ?? emails[threadId], myName)) setWaitAsk({ id: threadId, moved: true });
     // A filed card put in a status isn't filed any more.
     if (to !== UNSORTED && emails[threadId]?.hidden)
       setEmails((prev) => (prev[threadId] ? { ...prev, [threadId]: { ...prev[threadId], hidden: false } } : prev));
@@ -1278,6 +1284,22 @@ export function LabelBoard({
     });
   };
 
+  // Who a card is waiting on, from the dialog.
+  const saveWaiting = async (id: string, c: WaitingChange): Promise<boolean> => {
+    try {
+      const b = await tracked(updateBrief(id, c));
+      setEmails((prev) =>
+        prev[id]
+          ? { ...prev, [id]: { ...prev[id], brief: { ...prev[id].brief, waitingOn: b.waitingOn, waitingSince: b.waitingSince, waitingUntil: b.waitingUntil, chasedAt: b.chasedAt, chaseAt: b.chaseAt, updatedAt: b.updatedAt, updatedBy: b.updatedBy } } }
+          : prev,
+      );
+      return true;
+    } catch (e) {
+      console.error("Saving who it's waiting on failed", e);
+      return false;
+    }
+  };
+
   // A new card with no email, from the "+" in each view: in a list (Lanes; from
   // the Calendar, the first list on the left) or filed as information (File).
   const newCard = async (
@@ -1394,6 +1416,7 @@ export function LabelBoard({
   const cardBoard = {
     toggleTask,
     ageOf,
+    askWaiting: (id: string) => setWaitAsk({ id, moved: false }),
     linkOver,
     dropLine,
     justLinked,
@@ -1701,7 +1724,7 @@ export function LabelBoard({
     const onKey = (ev: KeyboardEvent) => {
       if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
       if ((ev.target as HTMLElement | null)?.closest?.("input, textarea, select, [contenteditable='true']")) return;
-      if (labelAsk || fileAsk) return;
+      if (labelAsk || fileAsk || waitAsk) return;
       // The card the keys act on: the open one, or else the one under the pointer (as in Trello).
       const hovered = document.querySelector<HTMLElement>("[data-card]:hover")?.dataset.card ?? null;
       const target = selected ?? (hovered && emails[hovered] ? hovered : null);
@@ -2473,6 +2496,10 @@ export function LabelBoard({
             setAskArchive(false);
           }}
         />
+      )}
+      {/* After the label picker, when a drop asks for both. */}
+      {waitAsk && !labelAsk && !fileAsk && emails[waitAsk.id] && (
+        <WaitingOnDialog key={waitAsk.id} email={emails[waitAsk.id]} moved={waitAsk.moved} onSave={(c) => saveWaiting(waitAsk.id, c)} onClose={closeWaitAsk} />
       )}
       {labelAsk && (
         <FileUnder

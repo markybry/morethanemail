@@ -24,6 +24,7 @@ export const READ_NAMES = [
   "fetchPins",
   "fetchWaiting",
   "fetchRecentlyOpened",
+  "fetchWaitingNames",
   "suggestLabels",
   "fetchRecentlyArchived",
 ] as const;

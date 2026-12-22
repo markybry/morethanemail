@@ -16,6 +16,7 @@ import { Meetings } from "./CardMeetings";
 import { AddButton, BoxedSections, ConfirmButton, EditableText, InlineEdit, KebabMenu, Section, type MenuItem } from "./ui";
 import { Chevron } from "./PanelToggle";
 import { CardBoardContext } from "./CardFace";
+import { WaitingOnButton } from "./WaitingOn";
 import { useMail } from "./MailContext";
 import { LabelPicker } from "./LabelPicker";
 import { LabelDot } from "./LabelDot";
@@ -70,6 +71,7 @@ const snapshot = (e: BoardEmail): ThreadSnapshot => ({
 // every email thread on it.
 export function EmailPanel(p: Props) {
   const { email, onChange, onClose } = p;
+  const cardBoard = useContext(CardBoardContext);
   const threads = email.threads.filter((t) => !isLocalThread(t.threadId));
   const emailCount = threads.length;
   const newest = threads[0];
@@ -136,8 +138,10 @@ export function EmailPanel(p: Props) {
             {p.nav && <StepThrough nav={p.nav} />}
           </div>
           {/* A ticket has labels too (kept in the app), with its linked emails' as well. */}
-          <Labels email={email} here={p.workspaceLabelId} onLabelsChange={p.onLabelsChange} onClose={onClose} />
-          <StatusLine email={email} newest={newest} />
+          <Labels email={email} here={p.workspaceLabelId} onLabelsChange={p.onLabelsChange} onClose={onClose}>
+            {cardBoard && !email.done && <WaitingOnButton brief={email.brief} onClick={() => cardBoard.askWaiting(email.threadId)} />}
+          </Labels>
+          <StatusLine email={email} newest={newest} waiting={!cardBoard} />
           <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-muted">
             {(email.newReply || email.fresh) && p.onAcknowledge && (
               // Reading it doesn't clear its New or replied mark: this does (or moving it, or answering).
@@ -285,7 +289,7 @@ function FilesSection({ email, onChange }: { email: BoardEmail; onChange: (e: Bo
 
 // Where the card stands, in a line: what you'd otherwise read three sections
 // for when switching to it. Nothing to say, no line.
-function StatusLine({ email, newest }: { email: BoardEmail; newest?: { from: string; date: string } }) {
+function StatusLine({ email, newest, waiting }: { email: BoardEmail; newest?: { from: string; date: string }; waiting: boolean }) {
   const { brief } = email;
   const open = email.tasks.filter((t) => !t.done);
   const today = new Date().toLocaleDateString("en-CA"); // YYYY-MM-DD, local
@@ -293,7 +297,8 @@ function StatusLine({ email, newest }: { email: BoardEmail; newest?: { from: str
   const overdue = !!next?.dueDate && (next.dueTime ? new Date(next.dueDate) < new Date() : next.dueDate.slice(0, 10) < today);
   const parts: React.ReactNode[] = [];
   if (email.newReply) parts.push(<span className="font-semibold text-accent-ink">New reply</span>);
-  if (brief.waitingOn)
+  // Said by the button beside the labels, where there is one.
+  if (brief.waitingOn && waiting)
     parts.push(
       <span>
         Waiting on <span className="font-semibold text-walnut">{brief.waitingOn}</span>
@@ -718,11 +723,13 @@ function Labels({
   here,
   onLabelsChange,
   onClose,
+  children,
 }: {
   email: BoardEmail;
   here: string;
   onLabelsChange: (byThread: Record<string, string[]>) => void;
   onClose: () => void;
+  children?: React.ReactNode; // beside the labels, at the end of their row
 }) {
   const { labelNames, colorOf, reloadLabels, noteLabelUsed } = useMail();
   const [adding, setAdding] = useState(false);
@@ -826,6 +833,7 @@ function Labels({
         <button onClick={() => (adding ? close() : setAdding(true))} className="btn btn-add" aria-expanded={adding}>
           {adding ? "Done" : "+ Label"}
         </button>
+        {children}
       </div>
       {adding && (
         <div

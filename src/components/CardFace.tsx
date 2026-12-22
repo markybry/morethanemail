@@ -34,6 +34,7 @@ function agedLook(sinceMoved: string, lastChange: string) {
 export const CardBoardContext = createContext<{
   toggleTask: (cardId: string, taskId: string, done: boolean) => void;
   ageOf: (threadId: string) => CardAge | null;
+  askWaiting: (threadId: string) => void; // open "Who are you waiting on?" for the card
   subStatus: (threadId: string) => string | null; // the sub-label's own status it's in, when shown in the wider one
   linkOver: string | null; // the card a dragged one would be linked into, if let go now
   dropLine: DropLine; // where it would be placed, if let go now

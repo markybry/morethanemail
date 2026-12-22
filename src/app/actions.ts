@@ -41,7 +41,7 @@ import { isLocalThread, LOCAL_PREFIX, senderName } from "@/lib/format";
 import { senderAddress } from "@/lib/cards";
 import { saveBrief, type BriefPatch, type SavedBrief } from "@/lib/brief";
 import { logChase, restoreChase, type ChaseLog, type ChaseState } from "@/lib/chaseSave";
-import { normaliseOwner } from "@/lib/owners";
+import { AGENT, isMine, normaliseOwner } from "@/lib/owners";
 import { createHash, randomUUID } from "crypto";
 import { boardEmailsFor, customisedBoards, emailInclude, ensureMainWorkflow, ensureTemplates, type CustomisedBoard, eventDTO, laneDTO, numberCards, cardIdByNumber, parseLaneCustom, snapshotData, toBoardEmail, upsertEmail } from "@/lib/board";
 import { calendarErrorMessage, createEvent, getEvent, listEvents, listEventsBetween } from "@/lib/calendar";
@@ -1850,6 +1850,24 @@ export async function fetchTaskOwners(): Promise<string[]> {
   const user = await requireUser();
   const rows = await db.task.groupBy({ by: ["owner"], where: { userId: user.id, owner: { not: "" } }, _count: { owner: true } });
   return rows.sort((a, b) => b._count.owner - a._count.owner).map((r) => r.owner).slice(0, 100);
+}
+
+// Who cards have waited on and tasks have been given to, most used first:
+// offered when saying who a card is waiting on. Long ones are sentences, not names.
+export async function fetchWaitingNames(): Promise<string[]> {
+  const user = await requireUser();
+  const [cards, tasks] = await Promise.all([
+    db.email.groupBy({ by: ["waitingOn"], where: { userId: user.id, waitingOn: { not: "" } }, _count: { waitingOn: true } }),
+    db.task.groupBy({ by: ["owner"], where: { userId: user.id, owner: { not: "" } }, _count: { owner: true } }),
+  ]);
+  const uses = new Map<string, { name: string; n: number }>();
+  for (const { name, n } of [...cards.map((r) => ({ name: r.waitingOn, n: r._count.waitingOn })), ...tasks.map((r) => ({ name: r.owner, n: r._count.owner }))]) {
+    const clean = name.trim();
+    if (clean.length > 40 || isMine(clean, user.name) || normaliseOwner(clean) === AGENT) continue;
+    const had = uses.get(clean.toLowerCase());
+    uses.set(clean.toLowerCase(), { name: had?.name ?? clean, n: (had?.n ?? 0) + n });
+  }
+  return [...uses.values()].sort((a, b) => b.n - a.n).map((x) => x.name).slice(0, 100);
 }
 
 // A card's tasks in their new order.
