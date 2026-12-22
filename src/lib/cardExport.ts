@@ -352,9 +352,13 @@ class Writer {
   }
 }
 
+// For other PDFs made the same way (a label's summary).
+export const cardPdfWriter = () => Writer.create();
+export const happenedOn = when;
+
 // One line of the card's history, as it reads on the card.
 function happened(kind: string, detail: string): string {
-  const what: Record<string, string> = { moved: "moved to", ticket: "created", thread: "email added:", note: "note added:", task: "task added:", taskDone: "task done:", proposal: "" };
+  const what: Record<string, string> = { moved: "moved to", ticket: "created", thread: "email added:", note: "note added:", task: "task added:", taskDone: "task done:", chased: "chased", later: "chasing put off:", replied: "heard back from", proposal: "" };
   const head = what[kind] ?? (kind === "mcp" ? "" : kind);
   return [head, detail].filter(Boolean).join(" ") || kind;
 }

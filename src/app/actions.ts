@@ -40,6 +40,7 @@ import { isEmptyCustom, withDescendants } from "@/lib/lanes";
 import { isLocalThread, LOCAL_PREFIX, senderName } from "@/lib/format";
 import { senderAddress } from "@/lib/cards";
 import { saveBrief, type BriefPatch, type SavedBrief } from "@/lib/brief";
+import { logChase, restoreChase, type ChaseLog, type ChaseState } from "@/lib/chaseSave";
 import { normaliseOwner } from "@/lib/owners";
 import { createHash, randomUUID } from "crypto";
 import { boardEmailsFor, customisedBoards, emailInclude, ensureMainWorkflow, ensureTemplates, type CustomisedBoard, eventDTO, laneDTO, numberCards, cardIdByNumber, parseLaneCustom, snapshotData, toBoardEmail, upsertEmail } from "@/lib/board";
@@ -1057,6 +1058,21 @@ export async function updateBrief(threadId: string, patch: BriefPatch): Promise<
   const saved = await saveBrief(user.id, threadId, patch, user.name ?? "Me");
   revalidateBoards();
   return saved;
+}
+
+// Chased whoever a card waits on (ask again on a day), or heard back from them.
+export async function chaseCard(threadId: string, log: ChaseLog): Promise<ChaseState> {
+  const user = await requireUser();
+  if (!["chased", "replied", "later"].includes(log.outcome)) throw new Error("Unknown outcome");
+  const saved = await logChase(user.id, threadId, log);
+  revalidateBoards();
+  return saved;
+}
+
+export async function undoChase(threadId: string, before: ChaseState): Promise<void> {
+  const user = await requireUser();
+  await restoreChase(user.id, threadId, before);
+  revalidateBoards();
 }
 
 // ---------- lane templates ----------

@@ -156,6 +156,8 @@ model Email {
   waitingOn      String    @default("") // who the ball is with: a person, an organisation, or "me"
   waitingSince   DateTime? // since when
   waitingUntil   DateTime? // till when: a date it hangs on (an appointment, a deadline), with or without anyone named
+  chasedAt       DateTime? // the day the user last chased them
+  chaseAt        DateTime? // the day to ask again; until then the card stays off Chase
   decisions      String[]  @default([]) // decided already: not to be reopened
   watch          String[]  @default([]) // tone, sensitivities, things not to do
   files          Json      @default("[]") // [{ label, location }]: a Drive path, URL or local path

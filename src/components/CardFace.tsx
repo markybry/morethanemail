@@ -3,7 +3,8 @@
 import { createContext, useContext, type CSSProperties } from "react";
 import { LabelEdge } from "./LabelEdge";
 import type { BoardEmail } from "@/lib/types";
-import { dueLabel, isOverdue, senderName, shortDate, timeAgo } from "@/lib/format";
+import { dueLabel, isOverdue, senderName, shortDate, shortDay, timeAgo } from "@/lib/format";
+import { ME } from "@/lib/owners";
 import { useMail } from "./MailContext";
 import { useTheme } from "./ThemeContext";
 import { cardLabelIds, gmailLinkOf, latestThread, nextAction, senderAddress } from "@/lib/cards";
@@ -95,6 +96,9 @@ function latestHappenings(email: BoardEmail, me: string, lists?: string[]): Happ
       ticket: "Ticket created",
       task: `Next action added: ${a.detail}`,
       taskDone: `Done: ${a.detail}`,
+      chased: `Chased ${a.detail}`,
+      later: `Put off chasing: ${a.detail}`,
+      replied: a.detail ? `Heard back from ${a.detail}` : "Heard back",
       thread: `Email added: ${a.detail}`,
       mcp: `${a.actor || "Agent"}: ${a.detail}`, // a change an agent made through MCP
       proposal: a.detail, // an agent's proposed change, approved or rejected
@@ -243,6 +247,7 @@ export function CardFace({
           ⏳ Waiting{email.brief.waitingOn ? ` on ${email.brief.waitingOn}` : ""}
           {email.brief.waitingUntil && <> until {new Date(email.brief.waitingUntil).toLocaleDateString([], { day: "numeric", month: "short" })}</>}
           {email.brief.waitingOn && email.brief.waitingSince && <span className="font-normal text-muted"> · {timeAgo(email.brief.waitingSince)}</span>}
+          {email.brief.waitingOn !== ME && email.brief.chasedAt && <span className="font-normal text-muted"> · chased {shortDay(email.brief.chasedAt)}</span>}
         </div>
       )}
       {compact ? null : happenings.length > 0 ? (

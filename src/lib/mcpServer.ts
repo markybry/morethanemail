@@ -2,7 +2,7 @@ import "server-only";
 import { randomUUID } from "crypto";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { addChatToCard, addNote, addThreadToCard, createTicket, deleteNote, fetchInboxTriage, searchEverything, updateCard, updateNote, updateTask, updateTicket } from "@/app/actions";
+import { addChatToCard, addNote, addThreadToCard, createTicket, deleteNote, fetchInboxTriage, fetchOffBoardTaskCards, fetchTodayEvents, searchEverything, updateCard, updateNote, updateTask, updateTicket } from "@/app/actions";
 import { cardIdByNumber } from "./board";
 import { saveBrief } from "./brief";
 import { db } from "./db";
@@ -37,6 +37,9 @@ import {
 import { isLocalThread } from "./format";
 import type { BriefFile, ListChange } from "./briefOps";
 import { ownerMatches } from "./owners";
+import { chaseList, taskIsMine, taskLate } from "./chase";
+import { logChase } from "./chaseSave";
+import { dayOf, HOME_ZONE, homeMidnight, plusDays } from "./day";
 import { relate, relatedTo, unrelate } from "./relations";
 import { parseChat } from "./chatPaste";
 import { stripQuoted } from "./quoted";
@@ -83,6 +86,9 @@ const as =
   };
 
 
+// When they were last chased, and the day to ask again.
+const chaseDates = (e: BoardEmail) => ({ last_chased: e.brief.chasedAt?.slice(0, 10) ?? undefined, ask_again: e.brief.chaseAt?.slice(0, 10) ?? undefined });
+
 const summary = (b: Board, e: BoardEmail) => {
   const lane = listOf(b, e.threadId);
   const next = e.tasks.find((t) => !t.done);
@@ -102,6 +108,7 @@ const summary = (b: Board, e: BoardEmail) => {
     waiting_on: e.brief.waitingOn || undefined,
     waiting_since: e.brief.waitingOn ? e.brief.waitingSince?.slice(0, 10) : undefined,
     waiting_until: e.brief.waitingUntil?.slice(0, 10) ?? undefined,
+    ...chaseDates(e),
     nextTask: next ? { id: next.id, title: next.title, due: next.dueDate, owner: next.owner || undefined } : undefined,
     ...briefAge(e),
   };
@@ -191,7 +198,7 @@ function briefAge(e: BoardEmail, now = Date.now()) {
   const at = e.brief.updatedAt ? new Date(e.brief.updatedAt).getTime() : null;
   const times = [
     ...e.threads.filter((t) => !isLocalThread(t.threadId)).map((t) => new Date(t.date).getTime()),
-    ...e.activity.filter((a) => a.kind === "task" || a.kind === "taskDone").map((a) => new Date(a.at).getTime()),
+    ...e.activity.filter((a) => a.kind === "task" || a.kind === "taskDone" || a.kind === "replied").map((a) => new Date(a.at).getTime()),
   ].filter(Number.isFinite);
   const latest = times.length ? Math.max(...times) : null;
   const stale = latest !== null && (at === null || latest > at);
@@ -243,10 +250,10 @@ export function mcpServer(ctx: Ctx) {
 
   const server = new McpServer(
     // Raise the version when the tools change: some clients fetch the list again then.
-    { name: "more-than-email", version: "1.4.1" },
+    { name: "more-than-email", version: "1.5.0" },
     {
       instructions:
-        "More Than Email: the user's Gmail as one board. Cards (an email thread, several linked, or a ticket with no email) sit in lists (statuses such as Not started, Active, Waiting, Paused, Done; a list can have sections). New mail not on the board yet waits in the Inbox, to be archived under labels or tracked on the board (triage). Labels are Gmail labels, nested with '/'. Use get_board or get_triage to find card ids (a card's number, such as #42 or 42, works as its id too), get_card for a card's brief, tasks, notes and emails, read_email for an email's full text. Each card has a brief (where it's at, who it's waiting on, decisions, things to watch, files): read it first, and keep it current with update_brief when things change. Cards with new_reply or is_new need the user's attention. Keep the brief saying what's true now rather than piling up notes; mark a note superseded (update_note) when it no longer holds. After any work on a card (drafting or sending an email, changing a document, making a decision, finishing a task), update that card before you reply to the user: its brief (update_brief: where_its_at, waiting_on, decisions, files), its tasks (tick what's done, add what's next) and a short note of what changed. get_card and get_board say brief_stale when the card has moved on since the brief. If add_task has no owner field or update_brief is missing, your copy of the tool list is out of date: ask the user to refresh it before changing anything. Changes show on the card. The brief, tasks and notes need no approval unless a tool says so. Moving, linking, archiving and relabelling may: then use propose_change with a reason. Once the user approves one, you can make that kind of change yourself for a day without asking again, except a bulk change (more than a few cards at once), which you propose in one propose_change call.",
+        "More Than Email: the user's Gmail as one board. Cards (an email thread, several linked, or a ticket with no email) sit in lists (statuses such as Not started, Active, Waiting, Paused, Done; a list can have sections). New mail not on the board yet waits in the Inbox, to be archived under labels or tracked on the board (triage). Labels are Gmail labels, nested with '/'. For a daily summary, or what needs doing or chasing, start with get_today; when the user says they chased someone or heard back, use log_chase. Use get_board or get_triage to find card ids (a card's number, such as #42 or 42, works as its id too), get_card for a card's brief, tasks, notes and emails, read_email for an email's full text. Each card has a brief (where it's at, who it's waiting on, decisions, things to watch, files): read it first, and keep it current with update_brief when things change. Cards with new_reply or is_new need the user's attention. Keep the brief saying what's true now rather than piling up notes; mark a note superseded (update_note) when it no longer holds. After any work on a card (drafting or sending an email, changing a document, making a decision, finishing a task), update that card before you reply to the user: its brief (update_brief: where_its_at, waiting_on, decisions, files), its tasks (tick what's done, add what's next) and a short note of what changed. get_card and get_board say brief_stale when the card has moved on since the brief. If add_task has no owner field or update_brief is missing, your copy of the tool list is out of date: ask the user to refresh it before changing anything. Changes show on the card. The brief, tasks and notes need no approval unless a tool says so. Moving, linking, archiving and relabelling may: then use propose_change with a reason. Once the user approves one, you can make that kind of change yourself for a day without asking again, except a bulk change (more than a few cards at once), which you propose in one propose_change call.",
     },
   );
 
@@ -284,6 +291,88 @@ export function mcpServer(ctx: Ctx) {
             sections: b.lanes.filter((s) => s.parentId === l.id).map((s) => ({ id: s.id, name: s.name, label: s.labelId ? labelNames(b, [s.labelId])[0] : undefined, cards: cards(s) })),
           })),
       );
+    }),
+  );
+
+  server.registerTool(
+    "get_today",
+    {
+      title: "Get today",
+      description:
+        "What needs the user today, as the Today panel shows it. chase: other people to follow up (the date it was waiting until or the day to ask again has come, a week has passed with no date, or their task is overdue), longest overdue first. tasks: the user's own, overdue and due today. replies: board cards with a reply not dealt with. new_cards: tracked but not looked at yet. calendar: today's events. Start here for a daily summary; new mail still to sort is in get_triage.",
+      inputSchema: {},
+      annotations: { readOnlyHint: true },
+    },
+    as(ctx, async () => {
+      const now = new Date();
+      const today = dayOf(now, HOME_ZONE);
+      const [b, off, cal] = await Promise.all([
+        board(),
+        fetchOffBoardTaskCards(),
+        fetchTodayEvents(homeMidnight(today).toISOString(), homeMidnight(plusDays(today, 1)).toISOString()),
+      ]);
+      const clock = { today, now, myName: b.user.name };
+      const onBoard = b.lanes.filter((l) => !l.finished).flatMap((l) => l.threadIds.flatMap((t) => b.emails[t] ?? []));
+      const placed = new Set(b.lanes.flatMap((l) => l.threadIds));
+      // On the board, then cards off it that still have open tasks (as the Today panel counts them).
+      const cards = [...onBoard, ...off.filter((e) => !placed.has(e.threadId) && !e.done && !e.partOf)];
+      const brief = (e: BoardEmail) => {
+        const lane = listOf(b, e.threadId);
+        return { id: e.threadId, number: e.number !== null ? `#${e.number}` : undefined, title: e.title, list: lane ? listName(b.lanes, lane) : null, labels: labelNames(b, cardLabelIds(e)) };
+      };
+      const mine = cards
+        .flatMap((e) => e.tasks.filter((t) => !t.done && !!t.dueDate && taskIsMine(t, b.user.name)).map((t) => ({ e, t, late: taskLate(t, clock) })))
+        .filter(({ t, late }) => late || dayOf(new Date(t.dueDate!), HOME_ZONE) === today)
+        .sort((x, y) => x.t.dueDate!.localeCompare(y.t.dueDate!));
+      return ok({
+        today,
+        chase: chaseList(cards, clock).map((x) => ({
+          ...brief(x.card),
+          who: x.who || undefined,
+          why: x.reason,
+          waiting_since: x.since ?? undefined,
+          last_chased: x.chased ?? undefined,
+          their_overdue_tasks: x.tasks.length ? x.tasks.map((t) => ({ id: t.id, title: t.title, due: t.dueDate?.slice(0, 10), owner: t.owner })) : undefined,
+          where_its_at: x.card.summary || undefined,
+        })),
+        tasks: mine.map(({ e, t, late }) => ({ id: t.id, title: t.title, due: t.dueDate, overdue: late || undefined, card: brief(e) })),
+        replies: onBoard.filter((e) => e.newReply).map((e) => ({ ...brief(e), from: e.threads[0]?.from ?? e.from, date: e.threads[0]?.date ?? e.date })),
+        new_cards: onBoard.filter((e) => e.fresh).map(brief),
+        calendar: cal.events.map((e) => ({ title: e.title, start: e.start, end: e.end, all_day: e.allDay || undefined, about: e.about, card_id: e.cardId ?? undefined })),
+        ...(cal.error ? { calendar_error: cal.error } : {}),
+      });
+    }),
+  );
+
+  server.registerTool(
+    "log_chase",
+    {
+      title: "Log a chase",
+      description:
+        "Record that the user chased whoever a card is waiting on, or heard back. chased: it leaves the chase list until ask_again. replied: the wait ends and the card is waiting on \"me\"; then update the brief with what they said. Only when the user says it happened (or you did it for them): this doesn't contact anyone.",
+      inputSchema: {
+        card_id: z.string(),
+        outcome: z.enum(["chased", "replied", "later"]).optional().describe("default chased; later: not chased, but leave it until ask_again"),
+        ask_again: z.string().optional().describe("YYYY-MM-DD to ask again if there's no answer; a week from today when left out"),
+        who: z.string().optional().describe("who was chased, if not who the card is waiting on"),
+        how: z.string().optional().describe('a few words for the history, such as "rang, left a message"'),
+      },
+      annotations: CHANGES,
+    },
+    as(ctx, async (args: { card_id: string; outcome?: "chased" | "replied" | "later"; ask_again?: string; who?: string; how?: string }) => {
+      const userId = (await requireUser()).id;
+      const e = await cardFor(userId, args.card_id);
+      if (typeof e === "string") return fail(e);
+      const outcome = args.outcome ?? "chased";
+      if (await mustPropose(userId, "brief"))
+        return needsApproval("brief", outcome === "replied" ? '{ "action": "update_brief", "waiting_on": "me", "waiting_until": "" }' : '{ "action": "update_brief", "waiting_until": "YYYY-MM-DD" }');
+      const saved = await logChase(userId, e.threadId, { outcome, askAgain: args.ask_again, who: args.who, how: args.how }, ctx.agent ?? "Agent");
+      return ok({
+        card: e.threadId,
+        outcome,
+        waiting_on: saved.waitingOn || null,
+        ...(outcome !== "replied" ? { ask_again: saved.chaseAt?.slice(0, 10) } : BRIEF_HINT),
+      });
     }),
   );
 
@@ -330,7 +419,7 @@ export function mcpServer(ctx: Ctx) {
         state: stateOf(e, !!lane),
         ...needsAction(e),
         // What's going on: read this first.
-        brief: briefOut({ ...e.brief, whereItsAt: e.summary }),
+        brief: { ...briefOut({ ...e.brief, whereItsAt: e.summary }), ...chaseDates(e) },
         ...briefAge(e),
         description: e.local ? e.snippet : undefined,
         tasks: e.tasks.map((t) => ({ id: t.id, title: t.title, done: t.done, due: t.dueDate, owner: t.owner || undefined, notes: t.notes || undefined })),

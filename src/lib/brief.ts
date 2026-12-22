@@ -21,6 +21,8 @@ export type SavedBrief = {
   waitingOn: string;
   waitingSince: string | null;
   waitingUntil: string | null;
+  chasedAt: string | null;
+  chaseAt: string | null;
   decisions: string[];
   watch: string[];
   files: BriefFile[];
@@ -57,6 +59,8 @@ export async function saveBrief(userId: string, threadId: string, patch: BriefPa
   else if (patch.waitingOn !== undefined && waitingOn && waitingOn !== card.waitingOn) waitingSince = startOfToday();
   if (!waitingOn) waitingSince = null;
   const waitingUntil = patch.waitingUntil !== undefined ? (patch.waitingUntil ? readDate(patch.waitingUntil) : null) : card.waitingUntil;
+  // A new wait (someone else, or another date) starts afresh: the last chase was about the old one.
+  const newWait = waitingOn !== card.waitingOn || waitingUntil?.getTime() !== card.waitingUntil?.getTime();
 
   const saved = await db.email.update({
     where: { id },
@@ -65,6 +69,7 @@ export async function saveBrief(userId: string, threadId: string, patch: BriefPa
       waitingOn,
       waitingSince,
       waitingUntil,
+      ...(newWait ? { chasedAt: null, chaseAt: null } : {}),
       decisions: changeTextList(card.decisions, patch.decisions),
       watch: changeTextList(card.watch, patch.watch),
       files: changeFileList(readFiles(card.files), patch.files),
@@ -77,6 +82,8 @@ export async function saveBrief(userId: string, threadId: string, patch: BriefPa
     waitingOn: saved.waitingOn,
     waitingSince: saved.waitingSince?.toISOString() ?? null,
     waitingUntil: saved.waitingUntil?.toISOString() ?? null,
+    chasedAt: saved.chasedAt?.toISOString() ?? null,
+    chaseAt: saved.chaseAt?.toISOString() ?? null,
     decisions: saved.decisions,
     watch: saved.watch,
     files: readFiles(saved.files),

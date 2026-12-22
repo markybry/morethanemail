@@ -89,10 +89,10 @@ export async function cardHistory(userId: string, cardId: string, take = 60) {
     take,
     select: { kind: true, detail: true, actor: true, createdAt: true },
   });
-  return rows.map((r) => ({ by: r.kind === "mcp" ? r.actor || "Agent" : "you", did: describeActivity(r.kind, r.detail), at: r.createdAt.toISOString() }));
+  return rows.map((r) => ({ by: r.actor || (r.kind === "mcp" ? "Agent" : "you"), did: describeActivity(r.kind, r.detail), at: r.createdAt.toISOString() }));
 }
 
-function describeActivity(kind: string, detail: string): string {
+export function describeActivity(kind: string, detail: string): string {
   switch (kind) {
     case "ticket":
       return detail ? `Made the card: ${detail}` : "Made the card";
@@ -106,6 +106,12 @@ function describeActivity(kind: string, detail: string): string {
       return detail ? `Added the task “${detail}”` : "Added a task";
     case "taskDone":
       return detail ? `Ticked off “${detail}”` : "Ticked off a task";
+    case "chased":
+      return `Chased ${detail}`;
+    case "later":
+      return `Put off chasing: ${detail}`;
+    case "replied":
+      return detail ? `Heard back from ${detail}` : "Heard back";
     default:
       return detail || kind;
   }

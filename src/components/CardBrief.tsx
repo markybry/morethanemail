@@ -21,7 +21,7 @@ function useSaveBrief(email: BoardEmail, onChange: (e: BoardEmail) => void) {
       onChange({
         ...email,
         summary: b.whereItsAt,
-        brief: { waitingOn: b.waitingOn, waitingSince: b.waitingSince, waitingUntil: b.waitingUntil, decisions: b.decisions, watch: b.watch, files: b.files, updatedAt: b.updatedAt, updatedBy: b.updatedBy },
+        brief: { waitingOn: b.waitingOn, waitingSince: b.waitingSince, waitingUntil: b.waitingUntil, chasedAt: b.chasedAt, chaseAt: b.chaseAt, decisions: b.decisions, watch: b.watch, files: b.files, updatedAt: b.updatedAt, updatedBy: b.updatedBy },
       });
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't save. Try again.");

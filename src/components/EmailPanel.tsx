@@ -299,6 +299,7 @@ function StatusLine({ email, newest }: { email: BoardEmail; newest?: { from: str
         Waiting on <span className="font-semibold text-walnut">{brief.waitingOn}</span>
         {brief.waitingSince && ` since ${shortDay(brief.waitingSince)}`}
         {brief.waitingUntil && ` until ${shortDay(brief.waitingUntil)}`}
+        {brief.waitingOn !== "me" && brief.chasedAt && `, last chased ${shortDay(brief.chasedAt)}`}
       </span>,
     );
   if (open.length)

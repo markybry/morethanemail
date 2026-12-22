@@ -8,6 +8,7 @@ import type { BoardEmail, TaskDTO } from "@/lib/types";
 import { cardLabelIds } from "@/lib/cards";
 import type { CardFocus } from "@/lib/cardFocus";
 import { isOverdue } from "@/lib/format";
+import { ME, ownerLabel } from "@/lib/owners";
 import { cached, remember } from "@/lib/clientCache";
 import { DuePicker, DueText, type Due } from "./DuePicker";
 
@@ -82,7 +83,7 @@ export function useTaskRows(
       ].sort(byDue),
     [onBoard, off.cards],
   );
-  return { rows, finish: off.finish, loading: off.loading };
+  return { rows, offBoard: off.cards, finish: off.finish, loading: off.loading };
 }
 
 export const isLate = (r: TaskRow) => !!r.task.dueDate && isOverdue(r.task.dueDate, r.task.dueTime);
@@ -180,7 +181,7 @@ export function TaskRows({ rows, onDone, onOpen }: { rows: TaskRow[]; onDone: (c
 // A task under the title of the card it belongs to (unless the card is just that task).
 function TaskLine({ row, i, onDone, onOpen }: { row: TaskRow; i: number; onDone: () => void; onOpen: (threadId: string, focus?: CardFocus) => void }) {
   const { task, card, status } = row;
-  const where = status ?? (card.hidden ? "Off board" : "");
+  const where = [task.owner && task.owner !== ME ? ownerLabel(task.owner) : "", status ?? (card.hidden ? "Off board" : "")].filter(Boolean).join(" · ");
   return (
     <li className="list-row animate-rise relative flex items-center gap-2.5 overflow-hidden py-2 pr-3 pl-4" style={{ animationDelay: `${Math.min(i, 12) * 30}ms` }}>
       <LabelEdge labelIds={cardLabelIds(card)} />

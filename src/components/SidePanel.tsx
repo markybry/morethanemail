@@ -13,6 +13,12 @@ import { cached, remember } from "@/lib/clientCache";
 import type { Due } from "./DuePicker";
 import { isLate, SIDE_DELAY_MS, TaskList, TaskRows, useTaskRows, type OnBoard } from "./TaskList";
 import { WaitingForReplies } from "./WaitingForReplies";
+import Link from "next/link";
+import { ChaseList } from "./ChaseList";
+import { chaseList, taskIsMine } from "@/lib/chase";
+import type { ChaseLog } from "@/lib/chaseSave";
+import { dayOf } from "@/lib/day";
+import { useMail } from "./MailContext";
 
 const OPENED_KEY = "recentlyOpened";
 const EVENTS_KEY = "todayEvents";
@@ -20,7 +26,7 @@ import { FoldHeader } from "./PanelToggle";
 import { Loading, Spinner } from "./Loading";
 
 // Beside every view (a column of its own on phones), seen through the open
-// label: sent mail waiting for a reply, overdue tasks, today's calendar, tasks,
+// label: people to chase, sent mail waiting for a reply, overdue tasks, today's calendar, tasks,
 // new replies, then opened today and WhatsApp chats. Each part folds, and stays
 // folded; one with nothing in it doesn't show.
 export function SidePanel({
@@ -29,8 +35,10 @@ export function SidePanel({
   gone,
   inLensIds,
   toggleTask,
+  onChase,
   onOpen,
   labelName,
+  summaryHref,
   onCreateTask,
   chats,
   openId,
@@ -40,15 +48,25 @@ export function SidePanel({
   gone: Set<string>; // deleted just now
   inLensIds: (labelIds: string[]) => boolean; // under the open label (always true for All)
   toggleTask: (cardId: string, taskId: string, done: boolean) => void;
+  onChase: (card: BoardEmail, log: ChaseLog) => void;
   onOpen: (threadId: string, focus?: CardFocus) => void;
   labelName: string | null; // null on All
+  summaryHref: string | null; // the open label's summary page (on phones; the board's header has it otherwise)
   onCreateTask: (title: string, due: Due) => Promise<unknown>;
   chats?: React.ReactNode; // instant-message chats (WhatsApp) with messages to sort
   openId: string | null; // the card open now: "Opened today" catches up when it closes
 }) {
   const tasks = useTaskRows(onBoard, live, gone, inLensIds);
-  const overdue = tasks.rows.filter(isLate);
-  const notLate = tasks.rows.filter((r) => !isLate(r));
+  const { myName } = useMail();
+  // People to chase: cards in a list, and those off the board with tasks still open.
+  const chase = chaseList([...onBoard.map((x) => x.card), ...tasks.offBoard], { today: dayOf(new Date()), now: new Date(), myName });
+  const chasing = new Set(chase.map((x) => x.card.threadId));
+  const chasedTasks = new Set(chase.flatMap((x) => x.tasks.map((t) => t.id)));
+  // Your own tasks, apart from the ones other people (or an agent) are doing.
+  const mine = tasks.rows.filter((r) => taskIsMine(r.task, myName));
+  const theirs = tasks.rows.filter((r) => !taskIsMine(r.task, myName) && !chasedTasks.has(r.task.id));
+  const overdue = mine.filter(isLate);
+  const notLate = mine.filter((r) => !isLate(r));
   const doneTask = (cardId: string, taskId: string) => (live[cardId] ? toggleTask(cardId, taskId, true) : tasks.finish(cardId, taskId));
   const [waiting, setWaiting] = useState<number | null>(null);
   const { events, error: eventsError } = useTodayEvents();
@@ -94,10 +112,18 @@ export function SidePanel({
       <div className="flex items-center gap-2 px-3 pt-3 pb-2">
         <h2 className="font-display text-xl leading-tight font-bold text-ink">Today</h2>
         {loading && <Spinner label="Catching up" />}
+        {summaryHref && (
+          <Link href={summaryHref} className="btn ml-auto md:hidden">
+            Summary
+          </Link>
+        )}
       </div>
       {loading && opened === null && <Loading text="Loading today" />}
+      <Section id="chase" title="Chase" count={chase.length} urgent hint="People to follow up: a date has come, a week has gone by, or their task is overdue">
+        <ChaseList items={chase} onChase={onChase} onDone={doneTask} onOpen={onOpen} />
+      </Section>
       <Section id="waiting" title="Waiting for a reply" count={waiting} hint="Emails you sent that nobody has answered yet">
-        <WaitingForReplies compact className="" keep={(w) => inLensIds(w.labelIds)} onOpen={(id) => onOpen(id, "section:messages")} onCount={setWaiting} />
+        <WaitingForReplies compact className="" keep={(w) => inLensIds(w.labelIds) && !chasing.has(w.cardId ?? w.threadId)} onOpen={(id) => onOpen(id, "section:messages")} onCount={setWaiting} />
       </Section>
       <Section id="overdue" title="Overdue" count={overdue.length} urgent>
         <TaskRows rows={overdue} onDone={doneTask} onOpen={onOpen} />
@@ -127,6 +153,9 @@ export function SidePanel({
       </Section>
       <Section id="tasks" keep title="Tasks" count={notLate.length}>
         <TaskList rows={notLate} labelName={labelName} onCreate={onCreateTask} onDone={doneTask} onOpen={onOpen} />
+      </Section>
+      <Section id="theirs" title="With others" count={theirs.length} hint="Tasks other people are doing. They move to Chase when overdue">
+        <TaskRows rows={theirs} onDone={doneTask} onOpen={onOpen} />
       </Section>
       <Section id="replies" keep title="New replies" count={replies.length} hint="Cards in a list under this label with a reply you haven't opened yet">
         <CardRows rows={replies.map(({ card, status }) => ({ card, right: status }))} onOpen={(id) => onOpen(id, "section:messages")} empty="No new replies on these cards." />

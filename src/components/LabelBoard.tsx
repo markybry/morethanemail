@@ -22,7 +22,7 @@ import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable } 
 import { CSS, getEventCoordinates } from "@dnd-kit/utilities";
 import { decideProposal, fetchProposals, type ProposalDTO } from "@/app/proposals";
 import { ProposalsButton } from "./Proposals";
-import { acknowledgeCard, addThreadToCard, rememberSenders, archiveDoneCards, unarchiveCards, restoreLastArchive, applyLaneTemplate, arrangeEmails, createLane, createWorkspace, deleteLaneTemplate, deleteTicket, deleteLane, ignoreSenders, unignoreSender, markOpened, linkCards, messagesToCard, chatToCard, addMessagesToCard, removeThreadFromCard, renameLane, setHidden, setHiddenMany, createTicket, trashCard, unlinkCards, untrashCard, reorderLanes, saveLaneCustom, saveLaneTemplate, setEmailLabels, setLaneFinished, updateTask } from "@/app/actions";
+import { acknowledgeCard, addThreadToCard, chaseCard, undoChase, rememberSenders, archiveDoneCards, unarchiveCards, restoreLastArchive, applyLaneTemplate, arrangeEmails, createLane, createWorkspace, deleteLaneTemplate, deleteTicket, deleteLane, ignoreSenders, unignoreSender, markOpened, linkCards, messagesToCard, chatToCard, addMessagesToCard, removeThreadFromCard, renameLane, setHidden, setHiddenMany, createTicket, trashCard, unlinkCards, untrashCard, reorderLanes, saveLaneCustom, saveLaneTemplate, setEmailLabels, setLaneFinished, updateTask } from "@/app/actions";
 import { fetchChats, refreshEmails } from "@/lib/reads";
 import type { ChatDTO, BoardEmail, LaneCustom, LaneDTO, LaneTemplateDTO, ThreadSnapshot, WorkspaceDTO } from "@/lib/types";
 import { CardFace, CardBoardContext, type CardAge, type DropLine } from "./CardFace";
@@ -52,6 +52,10 @@ import { Chevron } from "./PanelToggle";
 import { useMedia, useStoredFlag } from "@/lib/stored";
 import { FileUnder } from "./FileUnder";
 import type { Due } from "./DuePicker";
+import { CHASE_DAYS } from "@/lib/chase";
+import type { ChaseLog, ChaseState } from "@/lib/chaseSave";
+import { dayOf, plusDays } from "@/lib/day";
+import { ME } from "@/lib/owners";
 import { isFresh, remember } from "@/lib/clientCache";
 import { columnMap, EMPTY_CUSTOM, isEmptyCustom, resolveLanes, sectionMap, withDescendants, type BoardLane } from "@/lib/lanes";
 import { ARCHIVE_DROP, DELETE_DROP, IGNORE_DROP, fileTargetAt, setFileDrop } from "@/lib/fileDrop";
@@ -1249,6 +1253,31 @@ export function LabelBoard({
     [save],
   );
 
+  // From Today's Chase: they've been chased, put off to a day, or have replied.
+  const chase = async (card: BoardEmail, log: ChaseLog) => {
+    const id = card.threadId;
+    const { waitingOn, waitingSince, waitingUntil, chasedAt, chaseAt } = card.brief;
+    const before: ChaseState = { waitingOn, waitingSince, waitingUntil, chasedAt: chasedAt ?? null, chaseAt: chaseAt ?? null };
+    const set = (s: ChaseState) => setEmails((prev) => ({ ...prev, [id]: { ...(prev[id] ?? card), brief: { ...(prev[id] ?? card).brief, ...s } } }));
+    const today = dayOf(new Date());
+    const again = log.askAgain ?? plusDays(today, CHASE_DAYS);
+    const after: ChaseState =
+      log.outcome === "replied"
+        ? { waitingOn: ME, waitingSince: today, waitingUntil: null, chasedAt: today, chaseAt: again }
+        : { ...before, chaseAt: again, ...(log.outcome === "chased" ? { chasedAt: today } : {}) };
+    set(after);
+    if (!(await save(() => chaseCard(id, { ...log, askAgain: again }), () => set(before)))) return;
+    const day = new Date(`${again}T12:00:00`).toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" });
+    setUndo({
+      text: log.outcome === "replied" ? "The card is waiting on you now." : `${log.outcome === "chased" ? "Chased. " : ""}Ask again ${day}.`,
+      run: () => {
+        setUndo(null);
+        set(before);
+        void save(() => undoChase(id, before), () => set(after));
+      },
+    });
+  };
+
   // A new card with no email, from the "+" in each view: in a list (Lanes; from
   // the Calendar, the first list on the left) or filed as information (File).
   const newCard = async (
@@ -1768,8 +1797,10 @@ export function LabelBoard({
       gone={gone}
       inLensIds={inLensIds}
       toggleTask={toggleTask}
+      onChase={(card, log) => void chase(card, log)}
       onOpen={openAny}
       labelName={lens?.name ?? null}
+      summaryHref={lens ? `/summary/${encodeURIComponent(lens.labelId)}` : null}
       onCreateTask={(t, due) => newCard(t, { filed: true, task: true, ...due })}
       openId={selected}
       chats={
@@ -2085,7 +2116,12 @@ export function LabelBoard({
             color={lens ? colorOf(lens.labelId) : undefined}
             customised={customisedHere}
           />
-          <div className="flex justify-end">
+          <div className="flex items-center justify-end gap-2">
+            {lens && (
+              <Link href={`/summary/${encodeURIComponent(lens.labelId)}`} className="btn" title="Everything under this label on one page, with a PDF">
+                Summary
+              </Link>
+            )}
             <ProposalsButton proposals={proposals} onDecide={decide} onDecideAll={decideAll} onOpen={openAny} />
           </div>
         </div>
