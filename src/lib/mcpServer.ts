@@ -4,13 +4,13 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { addChatToCard, addNote, addThreadToCard, createTicket, deleteNote, fetchInboxTriage, fetchOffBoardTaskCards, fetchTodayEvents, searchEverything, updateCard, updateNote, updateTask, updateTicket } from "@/app/actions";
 import { cardIdByNumber } from "./board";
-import { saveBrief } from "./brief";
+import { saveBrief, type SavedBrief } from "./brief";
 import { db } from "./db";
 import { requireUser, runAs } from "./session";
 import type { BoardEmail, LaneDTO } from "./types";
 import { listLabels } from "./mail";
 import { readRules, RULE_NAMES, CHANGE_KIND, type RuleKind } from "./agentRules";
-import { BULK_CARDS, BULK_MINUTES, CARRY_HOURS, carriesOver } from "./approvalCarry";
+import { BULK_CARDS, BULK_MINUTES, CARRY_HOURS, carriesOver, whyNot } from "./approvalCarry";
 import {
   applyChange,
   archiveCard,
@@ -42,7 +42,8 @@ import { logChase } from "./chaseSave";
 import { dayOf, HOME_ZONE, homeMidnight, plusDays } from "./day";
 import { relate, relatedTo, unrelate } from "./relations";
 import { parseChat } from "./chatPaste";
-import { stripQuoted } from "./quoted";
+import { hasInlineReplies, stripQuoted } from "./quoted";
+import { expireProposals } from "./staleProposals";
 import { getAttachmentBytes, getThread, mailErrorMessage, threadAttachments } from "./mail";
 import { attachmentText } from "./attachmentText";
 import { exportName, exportToken, exportUrl } from "./cardExport";
@@ -129,6 +130,7 @@ async function relatedOut(userId: string, cardId: string) {
 
 // Changes proposed on a card and waiting for the user.
 async function pendingFor(userId: string, cardId: string) {
+  await expireProposals(userId, { cardId });
   const rows = await db.changeProposal.findMany({
     where: { userId, status: "pending", email: { threadId: cardId } },
     orderBy: { createdAt: "asc" },
@@ -162,9 +164,9 @@ async function ruleSaysPropose(userId: string, kind: RuleKind): Promise<boolean>
   const u = await db.user.findUnique({ where: { id: userId }, select: { agentRules: true } });
   return readRules(u?.agentRules)[kind] === "propose";
 }
-const needsApproval = (kind: RuleKind, example: string) =>
+const approvalNeeded = async (userId: string, agent: string, kind: RuleKind, example: string) =>
   fail(
-    `${RULE_NAMES[kind]} needs the user's approval here: use propose_change with change ${example} and a reason. It's made when they approve it. ` +
+    `${RULE_NAMES[kind]} needs the user's approval here (${await whyNot(userId, agent, kind)}): use propose_change with change ${example} and a reason. It's made when they approve it. ` +
       `Once they approve one, you can make that kind of change yourself for ${CARRY_HOURS} hours, up to ${BULK_CARDS} cards in ${BULK_MINUTES} minutes; propose anything bigger in one propose_change call.`,
   );
 
@@ -192,13 +194,17 @@ function stateOf(e: BoardEmail, inList: boolean): string {
 
 // How old the brief is, and whether the card moved on since: an email, or a
 // task added or ticked, newer than the brief's last change.
+const SAME_WORK_MS = 10 * 60_000;
 const BRIEF_STALE = "Brief is older than the latest activity — update it.";
 const NO_BRIEF = "No brief yet — write one with update_brief.";
 function briefAge(e: BoardEmail, now = Date.now()) {
   const at = e.brief.updatedAt ? new Date(e.brief.updatedAt).getTime() : null;
   const times = [
     ...e.threads.filter((t) => !isLocalThread(t.threadId)).map((t) => new Date(t.date).getTime()),
-    ...e.activity.filter((a) => a.kind === "task" || a.kind === "taskDone" || a.kind === "replied").map((a) => new Date(a.at).getTime()),
+    // Tasks changed along with the brief (within ten minutes) are the same piece of work.
+    ...e.activity
+      .filter((a) => a.kind === "replied" || ((a.kind === "task" || a.kind === "taskDone") && (at === null || new Date(a.at).getTime() > at + SAME_WORK_MS)))
+      .map((a) => new Date(a.at).getTime()),
   ].filter(Number.isFinite);
   const latest = times.length ? Math.max(...times) : null;
   const stale = latest !== null && (at === null || latest > at);
@@ -225,6 +231,19 @@ const briefOut = (b: { whereItsAt: string; waitingOn: string; waitingSince: stri
   updated_by: b.updatedBy || null,
 });
 
+// What update_brief answers: the parts it was given, as saved, and the wait's
+// dates whenever the wait was touched (a new wait clears the day to ask again).
+function briefChanged(saved: SavedBrief, args: Record<string, unknown>) {
+  const all = briefOut(saved);
+  const wait = ["waiting_on", "waiting_since", "waiting_until"].some((k) => args[k] !== undefined);
+  const keep = (k: string) => k.startsWith("updated_") || args[k] !== undefined || (wait && k.startsWith("waiting_"));
+  return {
+    ...Object.fromEntries(Object.entries(all).filter(([k]) => keep(k))),
+    ask_again: saved.chaseAt?.slice(0, 10) ?? null,
+    last_chased: saved.chasedAt?.slice(0, 10) ?? null,
+  };
+}
+
 // set/add/remove for one of the brief's lists.
 const listChange = <T extends z.ZodTypeAny>(item: T, what: string) =>
   z
@@ -250,12 +269,14 @@ export function mcpServer(ctx: Ctx) {
 
   const server = new McpServer(
     // Raise the version when the tools change: some clients fetch the list again then.
-    { name: "more-than-email", version: "1.5.0" },
+    { name: "more-than-email", version: "1.6.0" },
     {
       instructions:
         "More Than Email: the user's Gmail as one board. Cards (an email thread, several linked, or a ticket with no email) sit in lists (statuses such as Not started, Active, Waiting, Done; a list can have sections). New mail not on the board yet waits in the Inbox, to be archived under labels or tracked on the board (triage). Labels are Gmail labels, nested with '/'. For a daily summary, or what needs doing or chasing, start with get_today; when the user says they chased someone or heard back, use log_chase. Use get_board or get_triage to find card ids (a card's number, such as #42 or 42, works as its id too), get_card for a card's brief, tasks, notes and emails, read_email for an email's full text. Each card has a brief (where it's at, who it's waiting on, decisions, things to watch, files): read it first, and keep it current with update_brief when things change. Cards with new_reply or is_new need the user's attention. Keep the brief saying what's true now rather than piling up notes; mark a note superseded (update_note) when it no longer holds. After any work on a card (drafting or sending an email, changing a document, making a decision, finishing a task), update that card before you reply to the user: its brief (update_brief: where_its_at, waiting_on, decisions, files), its tasks (tick what's done, add what's next) and a short note of what changed. get_card and get_board say brief_stale when the card has moved on since the brief. If add_task has no owner field or update_brief is missing, your copy of the tool list is out of date: ask the user to refresh it before changing anything. Changes show on the card. The brief, tasks and notes need no approval unless a tool says so. Moving, linking, archiving and relabelling may: then use propose_change with a reason. Once the user approves one, you can make that kind of change yourself for a day without asking again, except a bulk change (more than a few cards at once), which you propose in one propose_change call.",
     },
   );
+
+  const needsApproval = (userId: string, kind: RuleKind, example: string) => approvalNeeded(userId, ctx.agent ?? "Agent", kind, example);
 
   server.registerTool(
     "get_board",
@@ -265,7 +286,7 @@ export function mcpServer(ctx: Ctx) {
         "Every list in order, with its sections and cards (id, number, title, labels, where it's at, who it's waiting on, first open task). Optionally only cards with a label (or one under it), or with an open task owned by someone.",
       inputSchema: {
         label: z.string().optional().describe('A label name such as "pal/client/JR", to show only its cards'),
-        owner: z.string().optional().describe('"me" for the user\'s tasks, "others" for tasks someone else is doing, or a name'),
+        owner: z.string().max(80).optional().describe('"me" for the user\'s tasks, "others" for tasks someone else is doing, or a name'),
       },
       annotations: { readOnlyHint: true },
     },
@@ -299,11 +320,11 @@ export function mcpServer(ctx: Ctx) {
     {
       title: "Get today",
       description:
-        "What needs the user today, as the Today panel shows it. chase: other people to follow up (the date it was waiting until or the day to ask again has come, a week has passed with no date, or their task is overdue), longest overdue first. tasks: the user's own, overdue and due today. replies: board cards with a reply not dealt with. new_cards: tracked but not looked at yet. calendar: today's events. Start here for a daily summary; new mail still to sort is in get_triage.",
-      inputSchema: {},
+        "What needs the user today, as the Today panel shows it. chase: other people to follow up (the date it was waiting until or the day to ask again has come, a week has passed with no date, or their task is overdue), longest overdue first. tasks: the user's own, overdue and due today. replies: board cards with a reply not dealt with. new_cards: tracked but not looked at yet. calendar: today's events. Give a label for only that part of the work (events not linked to a card always show). Start here for a daily summary; new mail still to sort is in get_triage.",
+      inputSchema: { label: z.string().optional().describe('only cards with this label or one under it, such as "pal"') },
       annotations: { readOnlyHint: true },
     },
-    as(ctx, async () => {
+    as(ctx, async ({ label }: { label?: string }) => {
       const now = new Date();
       const today = dayOf(now, HOME_ZONE);
       const [b, off, cal] = await Promise.all([
@@ -311,11 +332,14 @@ export function mcpServer(ctx: Ctx) {
         fetchOffBoardTaskCards(),
         fetchTodayEvents(homeMidnight(today).toISOString(), homeMidnight(plusDays(today, 1)).toISOString()),
       ]);
+      const only = label ? findLabel(b, label) : null;
+      if (typeof only === "string") return fail(only);
+      const under = (ids: string[]) => !only || labelNames(b, ids).some((n) => n === only.name || n.startsWith(`${only.name}/`));
       const clock = { today, now, myName: b.user.name };
-      const onBoard = b.lanes.filter((l) => !l.finished).flatMap((l) => l.threadIds.flatMap((t) => b.emails[t] ?? []));
+      const onBoard = b.lanes.filter((l) => !l.finished).flatMap((l) => l.threadIds.flatMap((t) => b.emails[t] ?? [])).filter((e) => under(cardLabelIds(e)));
       const placed = new Set(b.lanes.flatMap((l) => l.threadIds));
       // On the board, then cards off it that still have open tasks (as the Today panel counts them).
-      const cards = [...onBoard, ...off.filter((e) => !placed.has(e.threadId) && !e.done && !e.partOf)];
+      const cards = [...onBoard, ...off.filter((e) => !placed.has(e.threadId) && !e.done && !e.partOf && under(cardLabelIds(e)))];
       const brief = (e: BoardEmail) => {
         const lane = listOf(b, e.threadId);
         return { id: e.threadId, number: e.number !== null ? `#${e.number}` : undefined, title: e.title, list: lane ? listName(b.lanes, lane) : null, labels: labelNames(b, cardLabelIds(e)) };
@@ -338,7 +362,7 @@ export function mcpServer(ctx: Ctx) {
         tasks: mine.map(({ e, t, late }) => ({ id: t.id, title: t.title, due: t.dueDate, overdue: late || undefined, card: brief(e) })),
         replies: onBoard.filter((e) => e.newReply).map((e) => ({ ...brief(e), from: e.threads[0]?.from ?? e.from, date: e.threads[0]?.date ?? e.date })),
         new_cards: onBoard.filter((e) => e.fresh).map(brief),
-        calendar: cal.events.map((e) => ({ title: e.title, start: e.start, end: e.end, all_day: e.allDay || undefined, about: e.about, card_id: e.cardId ?? undefined })),
+        calendar: cal.events.filter((e) => !e.cardId || under(e.labelIds)).map((e) => ({ title: e.title, start: e.start, end: e.end, all_day: e.allDay || undefined, about: e.about, card_id: e.cardId ?? undefined })),
         ...(cal.error ? { calendar_error: cal.error } : {}),
       });
     }),
@@ -354,8 +378,8 @@ export function mcpServer(ctx: Ctx) {
         card_id: z.string(),
         outcome: z.enum(["chased", "replied", "later"]).optional().describe("default chased; later: not chased, but leave it until ask_again"),
         ask_again: z.string().optional().describe("YYYY-MM-DD to ask again if there's no answer; a week from today when left out"),
-        who: z.string().optional().describe("who was chased, if not who the card is waiting on"),
-        how: z.string().optional().describe('a few words for the history, such as "rang, left a message"'),
+        who: z.string().max(200).optional().describe("who was chased, if not who the card is waiting on"),
+        how: z.string().max(150).optional().describe('a few words for the history, such as "rang, left a message"'),
       },
       annotations: CHANGES,
     },
@@ -365,7 +389,7 @@ export function mcpServer(ctx: Ctx) {
       if (typeof e === "string") return fail(e);
       const outcome = args.outcome ?? "chased";
       if (await mustPropose(userId, "brief"))
-        return needsApproval("brief", outcome === "replied" ? '{ "action": "update_brief", "waiting_on": "me", "waiting_until": "" }' : '{ "action": "update_brief", "waiting_until": "YYYY-MM-DD" }');
+        return needsApproval(userId, "brief", outcome === "replied" ? '{ "action": "update_brief", "waiting_on": "me", "waiting_until": "" }' : '{ "action": "update_brief", "waiting_until": "YYYY-MM-DD" }');
       const saved = await logChase(userId, e.threadId, { outcome, askAgain: args.ask_again, who: args.who, how: args.how }, ctx.agent ?? "Agent");
       return ok({
         card: e.threadId,
@@ -457,7 +481,7 @@ export function mcpServer(ctx: Ctx) {
     {
       title: "Read an email thread",
       description:
-        "The messages in one email thread (a threadId from get_card or search): sender, recipients, date and text, newest last. Quoted earlier messages are cut from each reply unless full is true; last gives only the newest few. Reading doesn't mark anything seen or opened.",
+        "The messages in one email thread (a threadId from get_card or search): sender, recipients, date and text, newest last. Quoted earlier messages are cut from each reply unless full is true, or the sender answered inside the quote (has_inline_replies: the whole message is given); last gives only the newest few. Reading doesn't mark anything seen or opened.",
       inputSchema: {
         thread_id: z.string(),
         last: z.number().int().min(1).max(100).optional().describe("only the newest this many messages"),
@@ -473,12 +497,15 @@ export function mcpServer(ctx: Ctx) {
       });
       if (!thread) return fail(`No email ${thread_id}.`);
       let msgs = thread.messages.map((m) => {
-        const text = full ? textOf(m) : stripQuoted(textOf(m));
+        const whole = textOf(m);
+        const inline = hasInlineReplies(whole);
+        const text = full ? whole : stripQuoted(whole);
         return {
           from: m.from,
           to: m.to,
           date: m.date,
           text: text.length > 20_000 ? `${text.slice(0, 20_000)}… [cut: ${text.length} characters]` : text,
+          ...(inline ? { has_inline_replies: true } : {}),
           attachments: m.attachments.length ? m.attachments.map((a) => a.filename) : undefined,
         };
       });
@@ -604,7 +631,7 @@ export function mcpServer(ctx: Ctx) {
       const b = await board();
       const e = await cardFor(b.user.id, card_id);
       if (typeof e === "string") return fail(e);
-      if (await mustPropose(b.user.id, "move")) return needsApproval("move", `{ "action": "move", "list": ${JSON.stringify(list)} }`);
+      if (await mustPropose(b.user.id, "move")) return needsApproval(b.user.id, "move", `{ "action": "move", "list": ${JSON.stringify(list)} }`);
       const res = await moveCard(b, e, list);
       if ("error" in res) return fail(res.error);
       if (res.did) await log(b.user.id, e.threadId, res.did);
@@ -624,7 +651,7 @@ export function mcpServer(ctx: Ctx) {
       const b = await board();
       const e = await cardFor(b.user.id, card_id);
       if (typeof e === "string") return fail(e);
-      if (await mustPropose(b.user.id, "archive")) return needsApproval("archive", '{ "action": "archive" }');
+      if (await mustPropose(b.user.id, "archive")) return needsApproval(b.user.id, "archive", '{ "action": "archive" }');
       const res = await archiveCard(b, e);
       if ("error" in res) return fail(res.error);
       await log(b.user.id, e.threadId, res.did);
@@ -638,7 +665,7 @@ export function mcpServer(ctx: Ctx) {
       const e = await cardFor(b.user.id, card_id);
       if (typeof e === "string") return fail(e);
       if (await mustPropose(b.user.id, "relabel"))
-        return needsApproval("relabel", `{ "action": "${add ? "add_label" : "remove_label"}", "label": ${JSON.stringify(label)} }`);
+        return needsApproval(b.user.id, "relabel", `{ "action": "${add ? "add_label" : "remove_label"}", "label": ${JSON.stringify(label)} }`);
       const res = await relabelCard(b, e, label, add);
       if ("error" in res) return fail(res.error);
       if (res.did) await log(b.user.id, e.threadId, res.did);
@@ -669,7 +696,7 @@ export function mcpServer(ctx: Ctx) {
         card_id: z.string(),
         title: z.string().min(1),
         due_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe("YYYY-MM-DD"),
-        owner: z.string().optional().describe(OWNER_HELP),
+        owner: z.string().max(80).optional().describe(OWNER_HELP),
       },
       annotations: CHANGES,
     },
@@ -677,7 +704,7 @@ export function mcpServer(ctx: Ctx) {
       const b = await board();
       const e = await cardFor(b.user.id, card_id);
       if (typeof e === "string") return fail(e);
-      if (await mustPropose(b.user.id, "tasks")) return needsApproval("tasks", `{ "action": "add_task", "title": ${JSON.stringify(title)} }`);
+      if (await mustPropose(b.user.id, "tasks")) return needsApproval(b.user.id, "tasks", `{ "action": "add_task", "title": ${JSON.stringify(title)} }`);
       const res = await applyChange(b, e, { action: "add_task", title, due_date, owner }, ctx.agent ?? "Agent");
       if ("error" in res) return fail(res.error);
       const task = res.ok.task as { owner?: string };
@@ -695,9 +722,9 @@ export function mcpServer(ctx: Ctx) {
       inputSchema: {
         task_id: z.string(),
         done: z.boolean().optional(),
-        title: z.string().min(1).optional(),
+        title: z.string().min(1).max(300).optional(),
         due_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
-        owner: z.string().optional().describe(OWNER_HELP),
+        owner: z.string().max(80).optional().describe(OWNER_HELP),
       },
       annotations: CHANGES,
     },
@@ -705,7 +732,7 @@ export function mcpServer(ctx: Ctx) {
       const user = await requireUser();
       const task = await db.task.findFirst({ where: { id: task_id, userId: user.id }, select: { id: true, title: true, email: { select: { threadId: true } } } });
       if (!task) return fail(`No task ${task_id}.`);
-      if (await mustPropose(user.id, "tasks")) return needsApproval("tasks", `{ "action": "update_task", "task_id": "${task_id}", ... }`);
+      if (await mustPropose(user.id, "tasks")) return needsApproval(user.id, "tasks", `{ "action": "update_task", "task_id": "${task_id}", ... }`);
       await updateTask(task_id, {
         ...(done !== undefined ? { done } : {}),
         ...(title ? { title } : {}),
@@ -776,7 +803,7 @@ export function mcpServer(ctx: Ctx) {
     {
       title: "Update a card",
       description: "Change a card's title, or a ticket's description. (summary sets the brief's where_its_at: prefer update_brief.)",
-      inputSchema: { card_id: z.string(), title: z.string().optional(), summary: z.string().optional(), description: z.string().optional() },
+      inputSchema: { card_id: z.string(), title: z.string().max(200).optional(), summary: z.string().optional(), description: z.string().optional() },
       annotations: CHANGES,
     },
     as(ctx, async ({ card_id, title, summary: sum, description }: { card_id: string; title?: string; summary?: string; description?: string }) => {
@@ -786,7 +813,7 @@ export function mcpServer(ctx: Ctx) {
       if (e.local && (title || description !== undefined)) await updateTicket(card_id, { ...(title ? { subject: title } : {}), ...(description !== undefined ? { snippet: description } : {}) });
       if (!e.local && title !== undefined) await updateCard(card_id, { title });
       if (sum !== undefined) {
-        if (await mustPropose(userId, "brief")) return needsApproval("brief", `{ "action": "update_brief", "where_its_at": ${JSON.stringify(sum)} }`);
+        if (await mustPropose(userId, "brief")) return needsApproval(userId, "brief", `{ "action": "update_brief", "where_its_at": ${JSON.stringify(sum)} }`);
         await saveBrief(userId, e.threadId, { whereItsAt: sum }, ctx.agent ?? "Agent");
       }
       await log(userId, card_id, "card details changed");
@@ -799,7 +826,7 @@ export function mcpServer(ctx: Ctx) {
     {
       title: "Update a card's brief",
       description:
-        "Change part of a card's brief; what's left out stays. Lists (decisions, watch, files) take set (replace), add, or remove (by text; a file by its label or location). Setting waiting_on starts waiting_since today unless given; \"\" clears it.",
+        "Change part of a card's brief; what's left out stays, and only what changed comes back. Text over a limit is refused, never cut (waiting_on 200 characters, each list item 1000, where_its_at 5000). Lists (decisions, watch, files) take set (replace), add, or remove (by text; a file by its label or location). Setting waiting_on starts waiting_since today unless given; \"\" clears it.",
       inputSchema: {
         card_id: z.string(),
         where_its_at: z.string().optional().describe("the situation now, in a line or two"),
@@ -825,12 +852,12 @@ export function mcpServer(ctx: Ctx) {
       const userId = (await requireUser()).id;
       const e = await cardFor(userId, args.card_id);
       if (typeof e === "string") return fail(e);
-      if (await mustPropose(userId, "brief")) return needsApproval("brief", '{ "action": "update_brief", ... }');
+      if (await mustPropose(userId, "brief")) return needsApproval(userId, "brief", '{ "action": "update_brief", ... }');
       const { card_id: _card, ...change } = args;
       void _card;
       const saved = await saveBrief(userId, e.threadId, briefPatchOf({ action: "update_brief", ...change }), ctx.agent ?? "Agent");
       await log(userId, e.threadId, "brief updated");
-      return ok({ card: e.threadId, brief: briefOut(saved) });
+      return ok({ card: e.threadId, brief: briefChanged(saved, change) });
     }),
   );
 
@@ -841,14 +868,14 @@ export function mcpServer(ctx: Ctx) {
       z.object({ action: z.literal("link"), into_card_id: z.string().describe("the card it would join (merged in)") }),
       z.object({ action: z.literal("add_label"), label: z.string() }),
       z.object({ action: z.literal("remove_label"), label: z.string() }),
-      z.object({ action: z.literal("add_task"), title: z.string().min(1), due_date: z.string().optional(), owner: z.string().optional() }),
+      z.object({ action: z.literal("add_task"), title: z.string().min(1), due_date: z.string().optional(), owner: z.string().max(80).optional() }),
       z.object({
         action: z.literal("update_task"),
         task_id: z.string(),
         done: z.boolean().optional(),
         title: z.string().optional(),
         due_date: z.string().nullable().optional(),
-        owner: z.string().optional(),
+        owner: z.string().max(80).optional(),
       }),
       z.object({
         action: z.literal("update_brief"),
@@ -876,7 +903,7 @@ export function mcpServer(ctx: Ctx) {
           .max(50)
           .optional()
           .describe("several changes at once, across cards"),
-        reason: z.string().min(1).describe("why: shown to the user beside the change(s)"),
+        reason: z.string().min(1).max(500).describe("why: shown to the user beside the change(s)"),
       },
       annotations: CHANGES,
     },
@@ -948,7 +975,7 @@ export function mcpServer(ctx: Ctx) {
     {
       title: "Relate two cards",
       description: "Mark two cards as related, without merging them (link_cards merges). Each then lists the other in get_card.",
-      inputSchema: { card_a: z.string(), card_b: z.string(), note: z.string().optional().describe("how they relate, in a few words") },
+      inputSchema: { card_a: z.string(), card_b: z.string(), note: z.string().max(200).optional().describe("how they relate, in a few words") },
       annotations: CHANGES,
     },
     as(ctx, async ({ card_a, card_b, note: how }: { card_a: string; card_b: string; note?: string }) => {
@@ -1064,7 +1091,7 @@ export function mcpServer(ctx: Ctx) {
     {
       title: "Create a ticket",
       description: "A new card with no email: in a list, or at the top of the first list if none is given; optionally with a label and a description.",
-      inputSchema: { title: z.string().min(1), list: z.string().optional(), label: z.string().optional(), description: z.string().optional() },
+      inputSchema: { title: z.string().min(1).max(200), list: z.string().optional(), label: z.string().optional(), description: z.string().optional() },
       annotations: CHANGES,
     },
     as(ctx, async ({ title, list, label, description }: { title: string; list?: string; label?: string; description?: string }) => {
@@ -1092,7 +1119,7 @@ export function mcpServer(ctx: Ctx) {
       const userId = (await requireUser()).id;
       const e = await cardFor(userId, card_id);
       if (typeof e === "string") return fail(e);
-      if (await mustPropose(userId, "merge")) return needsApproval("merge", `{ "action": "link", "into_card_id": ${JSON.stringify(into_card_id)} }`);
+      if (await mustPropose(userId, "merge")) return needsApproval(userId, "merge", `{ "action": "link", "into_card_id": ${JSON.stringify(into_card_id)} }`);
       const res = await linkInto(userId, e, into_card_id);
       if ("error" in res) return fail(res.error);
       await log(userId, String(res.ok.into), `linked in: ${e.title}`);

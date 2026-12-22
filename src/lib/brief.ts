@@ -1,6 +1,6 @@
 import "server-only";
 import { db } from "./db";
-import { changeFileList, changeTextList, readFiles, type BriefFile, type ListChange } from "./briefOps";
+import { BRIEF_MAX, changeFileList, changeTextList, fits, readFiles, type BriefFile, type ListChange } from "./briefOps";
 
 // A change to a card's brief: only what's given changes. Lists change by
 // set/add/remove (see briefOps). waitingSince is a date (YYYY-MM-DD or ISO);
@@ -53,7 +53,7 @@ export async function saveBrief(userId: string, threadId: string, patch: BriefPa
   const id = row.parentId ?? row.id;
   const card = await db.email.findUniqueOrThrow({ where: { id } });
 
-  const waitingOn = patch.waitingOn !== undefined ? patch.waitingOn.trim().slice(0, 120) : card.waitingOn;
+  const waitingOn = patch.waitingOn !== undefined ? fits("Who it's waiting on", patch.waitingOn.trim(), BRIEF_MAX.waitingOn) : card.waitingOn;
   let waitingSince = card.waitingSince;
   if (patch.waitingSince !== undefined) waitingSince = patch.waitingSince ? readDate(patch.waitingSince) : null;
   else if (patch.waitingOn !== undefined && waitingOn && waitingOn !== card.waitingOn) waitingSince = startOfToday();
@@ -65,7 +65,7 @@ export async function saveBrief(userId: string, threadId: string, patch: BriefPa
   const saved = await db.email.update({
     where: { id },
     data: {
-      ...(patch.whereItsAt !== undefined ? { summary: patch.whereItsAt.slice(0, 5000) } : {}),
+      ...(patch.whereItsAt !== undefined ? { summary: fits("Where it's at", patch.whereItsAt, BRIEF_MAX.where) } : {}),
       waitingOn,
       waitingSince,
       waitingUntil,

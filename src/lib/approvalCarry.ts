@@ -45,6 +45,13 @@ async function recentStateCards(userId: string, agent: string, now: Date): Promi
   return new Set(rows.map((r) => r.emailId)).size;
 }
 
+// Why an agent was refused, to tell it: with the same tool allowed a moment
+// earlier or later, a bare "needs approval" looks like a fault.
+export async function whyNot(userId: string, agent: string, kind: RuleKind, now = new Date()): Promise<string> {
+  if (!(await approvedLately(userId, agent, kind, now))) return `Settings has this at "Ask me first", and none was approved in the last ${CARRY_HOURS} hours`;
+  return `it was approved lately, but you've changed ${BULK_CARDS} or more cards in the last ${BULK_MINUTES} minutes, so it's paused until that eases`;
+}
+
 // With the rule at "Ask me first": may the agent make this change anyway?
 export async function carriesOver(userId: string, agent: string, kind: RuleKind, now = new Date()): Promise<boolean> {
   if (!(await approvedLately(userId, agent, kind, now))) return false;

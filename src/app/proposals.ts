@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { db } from "@/lib/db";
 import { requireUser } from "@/lib/session";
 import { applyChange, board, cardFor, cardHistory, note, type Change } from "@/lib/cardOps";
+import { expireProposals } from "@/lib/staleProposals";
 import { readRules, RULE_KINDS, type AgentRules, type Rule, type RuleKind } from "@/lib/agentRules";
 
 // Changes agents proposed, waiting for the user: approve (it's made then, as the
@@ -24,6 +25,7 @@ export type ProposalDTO = {
 
 export async function fetchProposals(): Promise<ProposalDTO[]> {
   const user = await requireUser();
+  await expireProposals(user.id);
   const rows = await db.changeProposal.findMany({
     where: { userId: user.id, status: "pending" },
     orderBy: { createdAt: "asc" },
@@ -50,6 +52,10 @@ export async function decideProposal(id: string, approve: boolean): Promise<{ st
   if (!p) return { status: "gone", error: "That proposal isn't there any more." };
   if (p.status !== "pending") return { status: p.status, result: p.result };
   const cardId = p.email.threadId;
+  if (approve && (await expireProposals(user.id, { id })).size) {
+    revalidatePath("/l", "layout");
+    return { status: "expired", error: "the card has moved on since this was proposed, so it was set aside" };
+  }
   if (!approve) {
     await db.changeProposal.update({ where: { id }, data: { status: "rejected", decidedAt: new Date() } });
     await note(user.id, cardId, `rejected ${p.agent}'s proposal: ${p.summary}`, "proposal");

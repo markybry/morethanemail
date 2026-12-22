@@ -12,6 +12,28 @@ const QUOTE_HEADERS = [
 ];
 
 export function stripQuoted(text: string): string {
+  // Answers written between the quoted lines would go with them: kept whole.
+  if (hasInlineReplies(text)) return text.trim();
+  return cutQuoted(text).kept || text.trim(); // nothing but a quote (a bare forward): kept whole
+}
+
+// Someone answered inside the message they were quoting: their own lines sit
+// between "> " lines, or below a quote with nothing above it, or they say so.
+const SAYS_SO = /\b(see|find|added|put|written|answered|replied|responded|responses?|repl(y|ies)|answers?|comments?|notes?)\b[^.\n]{0,40}\b(in-?line|below in|in (red|blue|green|bold|capitals|caps)|in the (body|text) of|within your|under each|next to each|against each)\b/i;
+export function hasInlineReplies(text: string): boolean {
+  const { kept, quoted } = cutQuoted(text);
+  if (!quoted.length) return false;
+  if (kept && SAYS_SO.test(kept)) return true;
+  const isQuote = (l: string) => l.startsWith(">");
+  const first = quoted.findIndex(isQuote);
+  if (first < 0) return false;
+  let last = first;
+  quoted.forEach((l, i) => isQuote(l) && (last = i));
+  const own = (from: number, to: number) => quoted.slice(from, to).some((l) => l && !isQuote(l) && !QUOTE_HEADERS.some((re) => re.test(l)));
+  return own(first, last) || (!kept && own(last + 1, quoted.length));
+}
+
+function cutQuoted(text: string): { kept: string; quoted: string[] } {
   const lines = text.replace(/\r\n/g, "\n").split("\n");
   let end = lines.length;
   for (let i = 0; i < lines.length; i++) {
@@ -33,7 +55,5 @@ export function stripQuoted(text: string): string {
     end = i;
     break;
   }
-  const kept = lines.slice(0, end).join("\n").trim();
-  // A message that is nothing but a quote (a bare forward): keep it whole.
-  return kept || text.trim();
+  return { kept: lines.slice(0, end).join("\n").trim(), quoted: lines.slice(end).map((l) => l.trim()) };
 }

@@ -95,7 +95,7 @@ export function WaitingOnDialog({ email, moved, onSave, onClose }: { email: Boar
           autoFocus
           value={who}
           onChange={(e) => setWho(e.target.value)}
-          maxLength={120}
+          maxLength={200}
           placeholder="A person or organisation, or just pick a day"
           aria-label="Waiting on"
           className="field mt-3 w-full rounded-xl px-2.5 py-1.5 text-sm"

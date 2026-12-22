@@ -8,11 +8,33 @@ export type BriefFile = { label: string; location: string };
 // there yet; then `remove` takes off matching items (case and spacing ignored).
 export type ListChange<T> = { set?: T[]; add?: T[]; remove?: string[] };
 
-const MAX_ITEMS = 50;
-const MAX_TEXT = 300;
+// The most a brief holds. Over it is refused, never cut: a decision cut mid-word
+// can lose the part that mattered.
+export const BRIEF_MAX = { where: 5000, waitingOn: 200, item: 1000, location: 1000, items: 50 } as const;
+export function fits(what: string, text: string, max: number): string {
+  if (text.length > max) throw new Error(`${what} is ${text.length} characters, over the limit of ${max}. Nothing was saved: shorten it, or put the detail in a note. It starts "${text.slice(0, 60)}…"`);
+  return text;
+}
+// Refuses a change that wouldn't save, before it's proposed.
+export function checkBrief(c: { where_its_at?: string; waiting_on?: string; decisions?: ListChange<string>; watch?: ListChange<string>; files?: ListChange<BriefFile> }): string | null {
+  try {
+    fits("Where it's at", c.where_its_at ?? "", BRIEF_MAX.where);
+    fits("Who it's waiting on", (c.waiting_on ?? "").trim(), BRIEF_MAX.waitingOn);
+    changeTextList([], c.decisions);
+    changeTextList([], c.watch);
+    changeFileList([], c.files);
+    return null;
+  } catch (e) {
+    return (e as Error).message;
+  }
+}
+const fitsItems = <T,>(list: T[]): T[] => {
+  if (list.length > BRIEF_MAX.items) throw new Error(`That would make ${list.length} items, over the limit of ${BRIEF_MAX.items}. Nothing was saved: take some off first.`);
+  return list;
+};
 
 const norm = (s: string) => s.trim().replace(/\s+/g, " ").toLowerCase();
-const clip = (s: string) => s.trim().replace(/\s+/g, " ").slice(0, MAX_TEXT);
+const clip = (s: string) => fits("That item", s.trim().replace(/\s+/g, " "), BRIEF_MAX.item);
 
 export function changeTextList(current: string[], change: ListChange<string> | undefined): string[] {
   if (!change) return current;
@@ -20,13 +42,13 @@ export function changeTextList(current: string[], change: ListChange<string> | u
   for (const item of (change.add ?? []).map(clip).filter(Boolean)) if (!list.some((x) => norm(x) === norm(item))) list.push(item);
   const gone = new Set((change.remove ?? []).map(norm));
   list = list.filter((x) => !gone.has(norm(x)));
-  return dedupe(list, norm).slice(0, MAX_ITEMS);
+  return fitsItems(dedupe(list, norm));
 }
 
 // A file is matched for removal by its label or its location.
 export function changeFileList(current: BriefFile[], change: ListChange<BriefFile> | undefined): BriefFile[] {
   if (!change) return current;
-  const clean = (f: BriefFile): BriefFile => ({ label: clip(f.label ?? ""), location: (f.location ?? "").trim().slice(0, 1000) });
+  const clean = (f: BriefFile): BriefFile => ({ label: clip(f.label ?? ""), location: fits("That location", (f.location ?? "").trim(), BRIEF_MAX.location) });
   const key = (f: BriefFile) => norm(f.location || f.label);
   let list = change.set ? change.set.map(clean).filter((f) => f.label || f.location) : [...current];
   for (const f of (change.add ?? []).map(clean).filter((f) => f.label || f.location)) {
@@ -36,7 +58,7 @@ export function changeFileList(current: BriefFile[], change: ListChange<BriefFil
   }
   const gone = new Set((change.remove ?? []).map(norm));
   list = list.filter((f) => !gone.has(norm(f.label)) && !gone.has(norm(f.location)));
-  return dedupe(list, key).slice(0, MAX_ITEMS);
+  return fitsItems(dedupe(list, key));
 }
 
 // Stored files, read safely: anything that isn't { label, location } is dropped.

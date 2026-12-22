@@ -67,7 +67,7 @@ export async function restoreChase(userId: string, threadId: string, before: Cha
   await db.email.update({
     where: { id: card.id },
     data: {
-      waitingOn: String(before.waitingOn ?? "").slice(0, 120),
+      waitingOn: String(before.waitingOn ?? "").slice(0, 200),
       waitingSince: date(before.waitingSince),
       waitingUntil: date(before.waitingUntil),
       chasedAt: date(before.chasedAt),

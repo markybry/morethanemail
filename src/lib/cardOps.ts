@@ -10,7 +10,7 @@ import {
 } from "@/app/actions";
 import { boardEmailsFor, ensureMainWorkflow, loadWorkspace } from "./board";
 import { saveBrief, type BriefPatch } from "./brief";
-import type { BriefFile, ListChange } from "./briefOps";
+import { checkBrief, type BriefFile, type ListChange } from "./briefOps";
 import { db } from "./db";
 import { listLabels, type MailLabel } from "./mail";
 import { requireUser } from "./session";
@@ -287,8 +287,9 @@ export async function checkChange(b: Board, e: BoardEmail, c: Change): Promise<s
     case "add_task":
       return c.title?.trim() ? null : "A task needs a title.";
     case "archive":
-    case "update_brief":
       return null;
+    case "update_brief":
+      return checkBrief(c);
   }
 }
 

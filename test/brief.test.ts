@@ -73,7 +73,8 @@ describe("MCP: the brief", () => {
 
     // A second, partial change: the rest stays.
     const second = await call<{ brief: Brief }>("update_brief", { card_id: card, decisions: { add: ["Rent fixed"], remove: ["two-year term"] } });
-    expect(second.brief).toMatchObject({ where_its_at: "Draft lease sent to the landlord.", waiting_on: "Landlord", decisions: ["Rent fixed"] });
+    expect(second.brief).not.toHaveProperty("where_its_at"); // only what changed comes back
+    expect((await call<{ brief: Brief }>("get_card", { card_id: card })).brief).toMatchObject({ where_its_at: "Draft lease sent to the landlord.", waiting_on: "Landlord", decisions: ["Rent fixed"] });
 
     // Clearing who it's waiting on clears since when.
     const third = await call<{ brief: Brief }>("update_brief", { card_id: card, waiting_on: "" });

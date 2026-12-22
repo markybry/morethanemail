@@ -44,7 +44,9 @@ describe("MCP: keeping the brief current", () => {
     expect(got.brief_updated_at).toEqual(expect.any(String));
     expect(got.brief_stale).toBeUndefined();
 
-    // A task ticked since: behind, on the card and on the board.
+    // A task ticked well after it (within ten minutes is the same piece of work): behind,
+    await db.email.updateMany({ where: { userId: user.id, threadId: card }, data: { briefUpdatedAt: new Date(Date.now() - 3_600_000) } });
+    // on the card and on the board.
     const { tasks } = await call<{ tasks: { id: string }[] }>("get_card", { card_id: card });
     await call("update_task", { task_id: tasks[0].id, done: true });
     expect((await call<Age>("get_card", { card_id: card })).brief_stale).toBe(STALE);
