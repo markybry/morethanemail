@@ -476,7 +476,7 @@ export function LabelBoard({
     if (!ok) return false;
     if (to === UNSORTED && from !== UNSORTED) void backToInbox(threadId);
     // Into a waiting list with nobody named: ask who, so it isn't forgotten.
-    if (asksWho(lanes, from, to, emailsRef.current[threadId] ?? emails[threadId], myName)) setWaitAsk({ id: threadId, moved: true });
+    if (!undoing.current && asksWho(lanes, from, to, emailsRef.current[threadId] ?? emails[threadId], myName)) setWaitAsk({ id: threadId, moved: true });
     // A filed card put in a status isn't filed any more.
     if (to !== UNSORTED && emails[threadId]?.hidden)
       setEmails((prev) => (prev[threadId] ? { ...prev, [threadId]: { ...prev[threadId], hidden: false } } : prev));
@@ -570,6 +570,7 @@ export function LabelBoard({
   };
 
   // From the email panel's lane picker.
+  const undoing = useRef(false);
   const place = async (threadId: string, target: string) => {
     const cols = { lanes, unsorted };
     const from = containerOf(threadId, cols);
@@ -594,7 +595,9 @@ export function LabelBoard({
       text: `Moved “${emails[threadId].title}” to Done.`,
       run: () => {
         setUndo(null);
-        void latestPlace.current(threadId, from ?? UNSORTED);
+        // Back as it was: not asked who it's waiting on, as a move there would.
+        undoing.current = true;
+        void latestPlace.current(threadId, from ?? UNSORTED).finally(() => (undoing.current = false));
       },
     });
     await place(threadId, to);

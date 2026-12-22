@@ -9,10 +9,10 @@ import { STATES, type CardState, type Placed } from "@/lib/cardState";
 import { CardBoardContext, CardFace } from "./CardFace";
 import { ChaseActions } from "./ChaseList";
 import { LabelDot } from "./LabelDot";
-import { COL_DONE, COL_LABEL, fitWidth, LANE_THEMES, T } from "./laneLook";
+import { COL_DONE, COL_LABEL, cutWidth, LANE_THEMES, T } from "./laneLook";
 import { useMail } from "./MailContext";
 import { NewCardForm } from "./NewCard";
-import { ResizeHandle, widthVar, type useStoredWidth } from "./Resizable";
+import { ResizeHandle, type useStoredWidth } from "./Resizable";
 import { KebabMenu } from "./ui";
 import { useExport } from "./useExport";
 
@@ -131,7 +131,7 @@ export function BoardColumns({
 }) {
   const { labels, colorOf } = useMail();
   const count = columns.length + (done ? 1 : 0);
-  const size = width.width ? widthVar(width.width) : fitWidth(count);
+  const size = cutWidth(count, width.width);
   if (!count) return <p className="paper h-fit w-full rounded-2xl border border-line p-6 text-center text-bark max-md:w-[calc(100vw-1.5rem)]">No open cards here.</p>;
   return (
     <>

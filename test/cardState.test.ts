@@ -43,8 +43,8 @@ describe("the board's columns", () => {
     columnsFrom(by, cards.map((c) => cardState(c, clock)), { under, namesOf: (p) => names[cards.indexOf(p.card)] ?? [], myName: "Test User" }).map((c) => `${c.title} ${c.cards.length}`);
 
   it("by next step keep their shape, with New and Chase only when there are some", () => {
-    expect(cut("next", [])).toEqual(["My move 0", "No next step 0", "Their move 0", "Later 0"]);
-    expect(cut("next", [card({ ...maven, waitingUntil: at("2026-12-01") }), card({}, [task("me")])])).toEqual(["Chase 1", "My move 1", "No next step 0", "Their move 0", "Later 0"]);
+    expect(cut("next", [])).toEqual(["My move 0", "Their move 0", "No next step 0", "Later 0"]);
+    expect(cut("next", [card({ ...maven, waitingUntil: at("2026-12-01") }), card({}, [task("me")])])).toEqual(["Chase 1", "My move 1", "Their move 0", "No next step 0", "Later 0"]);
   });
   it("by label are the ones a level down, a card in each it has", () => {
     expect(labelColumns(["pal", "pal/client/JR", "other"], null)).toEqual(["other", "pal"]);

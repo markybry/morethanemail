@@ -25,7 +25,7 @@ export function labelColumns(names: string[], under: string | null): string[] {
 }
 
 // Always there, so the board keeps its shape; New and Chase come and go.
-const KEPT: CardState[] = ["mine", "none", "theirs", "later"];
+const KEPT: CardState[] = ["mine", "theirs", "none", "later"];
 
 export function columnsFrom(by: Exclude<ColumnsBy, "list">, cards: Placed[], o: { under: string | null; namesOf: (p: Placed) => string[]; myName: string | null }): BoardColumn[] {
   const placed = [...cards].sort(byPressing);
