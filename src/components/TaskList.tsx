@@ -188,7 +188,8 @@ function TaskLine({ row, i, onDone, onOpen }: { row: TaskRow; i: number; onDone:
         {card.title !== task.title && (
           <div className="line-clamp-2 text-xs font-semibold break-words text-bark">{card.title || "(no subject)"}</div>
         )}
-        <div className="line-clamp-2 text-sm break-words text-walnut">{task.title}</div>
+        <div className="text-sm break-words text-walnut">{task.title}</div>
+        {task.notes && <div className="line-clamp-2 text-xs break-words text-muted">{task.notes}</div>}
         {where && <div className="truncate text-xs text-muted">{where}</div>}
       </button>
       <DueText dueDate={task.dueDate} dueTime={task.dueTime} className="shrink-0 text-xs" />

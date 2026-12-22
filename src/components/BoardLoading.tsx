@@ -1,5 +1,7 @@
 "use client";
 
+import { usePathname } from "next/navigation";
+import { CardTabs, keptTabs, labelTab } from "./CardTabs";
 import { Loading } from "./Loading";
 import { useRightOpen } from "@/lib/panels";
 import { useMedia } from "@/lib/stored";
@@ -12,10 +14,18 @@ export function BoardLoading() {
   const wide = useMedia("(min-width: 768px)", true);
   const [sideOpen] = useRightOpen();
   const sideWidth = useStoredWidth("mte.w.right", 520, 300, 960);
+  // The open tabs stay where they are, on the label being opened.
+  const labelId = decodeURIComponent(usePathname().split("/")[2] ?? "INBOX");
+  const still = () => {};
   return (
     <div className="flex h-full min-h-0">
-      <div className="flex min-w-0 flex-1 items-start justify-center">
-        <Loading big text="Loading the board" />
+      <div className="flex min-w-0 flex-1 flex-col">
+        {keptTabs.shown.length > 0 && (
+          <CardTabs tabs={keptTabs.shown} active={labelId === "INBOX" ? null : labelTab(labelId)} onBoard={still} onSelect={still} onClose={still} onMove={still} />
+        )}
+        <div className="flex min-h-0 flex-1 items-start justify-center">
+          <Loading big text="Loading the board" />
+        </div>
       </div>
       {wide && sideOpen && (
         <aside

@@ -27,10 +27,12 @@ import { fetchChats, refreshEmails } from "@/lib/reads";
 import type { ChatDTO, BoardEmail, LaneCustom, LaneDTO, LaneTemplateDTO, ThreadSnapshot, WorkspaceDTO } from "@/lib/types";
 import { CardFace, CardBoardContext, type CardAge, type DropLine } from "./CardFace";
 import { EmailPanel, UNSORTED, type CardChoice, type CardNav } from "./EmailPanel";
-import { CardTabs, type CardTab } from "./CardTabs";
+import { CardTabs, keptTabs, labelTab, tabLabelId, type CardTab } from "./CardTabs";
 import { awaitingAction, byCardDate, cardLabelIds, hasOwnLabel, latestThread, openInGmail, senderAddress } from "@/lib/cards";
 import { senderKey } from "@/lib/senders";
 import { useMail } from "./MailContext";
+import { useRouter } from "next/navigation";
+import { startNavigation } from "./NavProgress";
 import { ConfirmButton, InlineEdit, KebabMenu } from "./ui";
 import { ResizeHandle, useStoredWidth, widthVar } from "./Resizable";
 import { ThemeIcon, useTheme } from "./ThemeContext";
@@ -115,7 +117,7 @@ const REFRESH_MS = 10 * 60_000;
 type Row = { key: string; labelId: string | null; name: string; path: string };
 
 type Columns = { lanes: LaneDTO[]; unsorted: string[] };
-const TABS_KEY = "mte.cardTabs"; // the cards left open as tabs, in this browser
+const TABS_KEY = "mte.cardTabs"; // the labels and cards left open as tabs, in this browser
 
 const snapshotOf = (e: BoardEmail): ThreadSnapshot => ({
   threadId: e.threadId,
@@ -151,6 +153,7 @@ export function LabelBoard({
   const fromMe = useCallback((e: BoardEmail | undefined) => !!e && !!me && senderAddress(latestThread(e).from) === me.toLowerCase(), [me]);
   const { theme: look } = useTheme();
   const lens = workspace.lens;
+  const router = useRouter();
   // The label whose Gmail emails fill the first column.
   const sourceLabelId = lens?.labelId ?? workspace.labelId;
   const isInbox = sourceLabelId === "INBOX";
@@ -1741,11 +1744,12 @@ export function LabelBoard({
       }
     />
   );
-  // ----- open cards, as tabs -----
-  // Cards left open while you work on them, remembered in this browser. Opening a
-  // card adds its tab; the address names the one showing, so Back, a refresh or
-  // a link all land on it.
-  const [tabIds, setTabIds] = useState<string[]>([]);
+  // ----- open labels and cards, as tabs -----
+  // Labels and cards left open while you work on them, remembered in this
+  // browser. Opening one adds its tab; the address names the one showing, so
+  // Back, a refresh or a link all land on it.
+  const [tabIds, setTabIds] = useState<string[]>(() => keptTabs.ids);
+  const boardTab = lens ? labelTab(lens.labelId) : null; // All has its own fixed tab
   const tabsRestored = useRef(false);
   useEffect(() => {
     try {
@@ -1755,7 +1759,11 @@ export function LabelBoard({
     tabsRestored.current = true;
   }, []);
   useEffect(() => {
+    if (boardTab) setTabIds((t) => (t.includes(boardTab) ? t : [...t, boardTab]));
+  }, [boardTab]);
+  useEffect(() => {
     if (!tabsRestored.current) return;
+    keptTabs.ids = tabIds;
     try {
       localStorage.setItem(TABS_KEY, JSON.stringify(tabIds));
     } catch {}
@@ -1771,7 +1779,7 @@ export function LabelBoard({
     });
   }, [emails]);
   // Tabs opened on another board: fetched once, and dropped if the card no longer exists.
-  const missingTabs = tabIds.filter((id) => !emails[id]).join(",");
+  const missingTabs = tabIds.filter((id) => !tabLabelId(id) && !emails[id]).join(",");
   useEffect(() => {
     if (!missingTabs) return;
     const ids = missingTabs.split(",");
@@ -1783,14 +1791,45 @@ export function LabelBoard({
       () => {},
     );
   }, [missingTabs, mergeEmails]);
-  const tabs: CardTab[] = tabIds.flatMap((id) => {
+  const tabs: CardTab[] = tabIds.flatMap((id): CardTab[] => {
+    const kept = keptTabs.shown.find((t) => t.id === id);
+    const labelId = tabLabelId(id);
+    if (labelId) {
+      const path = labelNames.get(labelId) ?? (id === boardTab ? title : undefined);
+      // No name: the labels aren't here yet, or this one's been deleted.
+      if (!path) return kept && !labelNames.size ? [kept] : [];
+      return [{ id, title: path.split("/").pop()!, number: null, labelIds: [], fresh: false, label: { path: path.split("/").join(" › "), color: colorOf(labelId) } }];
+    }
     const e = emails[id];
-    return e && !e.partOf && !gone.has(id) ? [{ id, title: e.title, number: e.number, labelIds: cardLabelIds(e), fresh: e.newReply }] : [];
+    // Not on this board yet: as it was until it's fetched.
+    if (!e) return kept && !gone.has(id) ? [kept] : [];
+    return !e.partOf && !gone.has(id) ? [{ id, title: e.title, number: e.number, labelIds: cardLabelIds(e), fresh: e.newReply }] : [];
   });
+  useEffect(() => {
+    if (tabsRestored.current) keptTabs.shown = tabs;
+  });
+  const goToBoard = (labelId: string | null) => {
+    startNavigation();
+    const card = selected ? `?thread=${encodeURIComponent(selected)}` : "";
+    router.push(`/l/${encodeURIComponent(labelId ?? "INBOX")}${card}`);
+  };
+  const selectTab = (id: string) => {
+    const labelId = tabLabelId(id);
+    if (!labelId) return openAny(id);
+    if (id === boardTab) return setSelected(null);
+    startNavigation();
+    router.push(`/l/${encodeURIComponent(labelId)}`);
+  };
   const closeTab = (id: string) => {
     const i = tabs.findIndex((t) => t.id === id);
     setTabIds((t) => t.filter((x) => x !== id));
-    if (selected === id) setSelected(tabs[i + 1]?.id ?? tabs[i - 1]?.id ?? null);
+    if (id === boardTab) {
+      // The board showing: on to the label tab beside it, or All.
+      const beside = [...tabs.slice(0, i).reverse(), ...tabs.slice(i + 1)].find((t) => t.label);
+      goToBoard(beside ? tabLabelId(beside.id) : null);
+    } else if (selected === id) {
+      setSelected([tabs[i + 1], tabs[i - 1]].find((t) => t && !t.label)?.id ?? null);
+    }
   };
   const moveTab = (id: string, before: string | null) =>
     setTabIds((t) => {
@@ -1876,10 +1915,9 @@ export function LabelBoard({
     tabs.length > 0 ? (
       <CardTabs
         tabs={tabs}
-        active={selectedEmail ? selected : null}
-        boardName={title.split("/").pop() ?? title}
-        onBoard={() => setSelected(null)}
-        onSelect={openAny}
+        active={selectedEmail ? selected : boardTab}
+        onBoard={() => (lens ? (startNavigation(), router.push("/l/INBOX")) : setSelected(null))}
+        onSelect={selectTab}
         onClose={closeTab}
         onMove={moveTab}
       />

@@ -8,7 +8,7 @@ import { addTask, deleteTask, fetchTaskOwners, reorderTasks, updateTask } from "
 import { AGENT, ME, normaliseOwner, ownerLabel, suggestOwner } from "@/lib/owners";
 import type { BoardEmail, TaskDTO, ThreadSnapshot } from "@/lib/types";
 import { DueChips, DuePicker, type Due } from "./DuePicker";
-import { InlineEdit, Section } from "./ui";
+import { Section } from "./ui";
 
 const NO_DUE: Due = { dueDate: null, dueTime: false };
 
@@ -16,7 +16,7 @@ type Props = { email: BoardEmail; snapshot: ThreadSnapshot; onChange: (e: BoardE
 
 function useTaskEdits({ email, onChange }: Props) {
   const setTasks = (tasks: TaskDTO[]) => onChange({ ...email, tasks });
-  const patch = async (id: string, p: Partial<Pick<TaskDTO, "done" | "title" | "dueDate" | "dueTime" | "owner">>) => {
+  const patch = async (id: string, p: Partial<Pick<TaskDTO, "done" | "title" | "notes" | "dueDate" | "dueTime" | "owner">>) => {
     const clean = p.owner !== undefined ? { ...p, owner: normaliseOwner(p.owner) } : p;
     setTasks(email.tasks.map((x) => (x.id === id ? { ...x, ...clean } : x)));
     await updateTask(id, clean);
@@ -151,7 +151,10 @@ export function TaskList(p: Props) {
                     className="h-4 w-4 shrink-0 accent-moss"
                     aria-label={`Not done: ${t.title}`}
                   />
-                  <span className="min-w-0 flex-1 truncate text-sm text-muted line-through">{t.title}</span>
+                  <span className="min-w-0 flex-1 text-sm break-words text-muted" title={t.notes || undefined}>
+                    <span className="line-through">{t.title}</span>
+                    {t.notes && <span className="block text-xs whitespace-pre-line">{t.notes}</span>}
+                  </span>
                   <RemoveButton onClick={() => remove(t.id)} />
                 </li>
               ))}
@@ -172,22 +175,23 @@ function SortableTask({
 }: {
   task: TaskDTO;
   ownersList: string; // the id of the list of names to offer
-  onPatch: (p: Partial<Pick<TaskDTO, "done" | "title" | "dueDate" | "dueTime" | "owner">>) => void;
+  onPatch: (p: Partial<Pick<TaskDTO, "done" | "title" | "notes" | "dueDate" | "dueTime" | "owner">>) => void;
   onRemove: () => void;
   onToTop?: () => void;
 }) {
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id: t.id });
+  const [editing, setEditing] = useState<"title" | "notes" | null>(null);
   return (
     <li
       ref={setNodeRef}
       style={{ transform: CSS.Translate.toString(transform), transition }}
-      className={`list-row group animate-rise flex items-center gap-2 px-1.5 py-1.5 ${isDragging ? "relative z-10 shadow-lg" : ""}`}
+      className={`list-row group animate-rise flex items-start gap-2 px-1.5 py-1.5 ${isDragging ? "relative z-10 shadow-lg" : ""}`}
     >
       <button
         ref={setActivatorNodeRef}
         {...attributes}
         {...listeners}
-        className="cursor-grab touch-none px-0.5 text-faint hover:text-bark active:cursor-grabbing"
+        className="mt-0.5 cursor-grab touch-none px-0.5 text-faint hover:text-bark active:cursor-grabbing"
         aria-label={`Reorder: ${t.title}`}
         title="Drag to reorder"
       >
@@ -197,12 +201,36 @@ function SortableTask({
         type="checkbox"
         checked={false}
         onChange={() => onPatch({ done: true })}
-        className="h-4 w-4 shrink-0 accent-moss transition active:scale-125"
+        className="mt-1 h-4 w-4 shrink-0 accent-moss transition active:scale-125"
         aria-label={`Done: ${t.title}`}
       />
-      <div className="flex min-w-0 flex-1 items-center gap-1.5 text-sm text-walnut">
-        <InlineEdit value={t.title} onSave={(title) => onPatch({ title })} />
-      </div>
+      {/* The buttons drop below the task when there isn't room beside it, so a long name stays readable. */}
+      <div className="flex min-w-0 flex-1 flex-wrap items-start gap-x-2 gap-y-1">
+      {editing ? (
+        <TaskEditor task={t} focus={editing} onSave={onPatch} onClose={() => setEditing(null)} />
+      ) : (
+        <div className="min-w-0 flex-[1_1_16rem] text-sm">
+          <button onClick={() => setEditing("title")} className="block w-full text-left break-words text-walnut hover:text-terracotta" title="Click to edit">
+            {t.title}
+          </button>
+          {t.notes && (
+            <button onClick={() => setEditing("notes")} className="mt-0.5 block w-full text-left text-xs break-words whitespace-pre-line text-muted hover:text-ink" title="Click to edit">
+              {t.notes}
+            </button>
+          )}
+        </div>
+      )}
+      <div className="ml-auto flex items-center gap-2">
+      {!t.notes && !editing && (
+        <button
+          onClick={() => setEditing("notes")}
+          className="btn btn-icon shrink-0 opacity-0 group-hover:opacity-100 focus:opacity-100 max-md:opacity-100"
+          title="Add a description"
+          aria-label={`Add a description to ${t.title}`}
+        >
+          ≡
+        </button>
+      )}
       <Owner task={t} list={ownersList} onSet={(owner) => onPatch({ owner })} />
       {onToTop && (
         <button
@@ -220,7 +248,76 @@ function SortableTask({
         className={t.dueDate ? "" : "opacity-0 group-hover:opacity-100 focus-within:opacity-100 max-md:opacity-100"}
       />
       <RemoveButton onClick={onRemove} />
+      </div>
+      </div>
     </li>
+  );
+}
+
+// A task's name and description, open for writing. Saved on leaving them (or
+// Enter in the name); Esc puts them back.
+function TaskEditor({
+  task: t,
+  focus,
+  onSave,
+  onClose,
+}: {
+  task: TaskDTO;
+  focus: "title" | "notes";
+  onSave: (p: Partial<Pick<TaskDTO, "title" | "notes">>) => void;
+  onClose: () => void;
+}) {
+  const [title, setTitle] = useState(t.title);
+  const [notes, setNotes] = useState(t.notes);
+  const save = () => {
+    const p: Partial<Pick<TaskDTO, "title" | "notes">> = {};
+    if (title.trim() && title.trim() !== t.title) p.title = title.trim();
+    if (notes.trim() !== t.notes) p.notes = notes.trim();
+    if (Object.keys(p).length) onSave(p);
+    onClose();
+  };
+  const toEnd = (el: HTMLTextAreaElement) => el.setSelectionRange(el.value.length, el.value.length);
+  const box = "field w-full resize-none rounded-lg px-2 py-1 [field-sizing:content]";
+  return (
+    <div
+      className="flex min-w-0 flex-[1_1_100%] flex-col gap-1"
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget)) save();
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Escape") {
+          e.preventDefault(); // just the edit, not the card
+          onClose();
+        }
+      }}
+    >
+      <textarea
+        autoFocus={focus === "title"}
+        onFocus={(e) => toEnd(e.currentTarget)}
+        value={title}
+        maxLength={300}
+        rows={1}
+        onChange={(e) => setTitle(e.target.value.replace(/\n/g, " "))}
+        onKeyDown={(e) => {
+          if (e.key !== "Enter") return;
+          e.preventDefault();
+          save();
+        }}
+        className={`${box} text-sm`}
+        aria-label="Task name"
+      />
+      <textarea
+        autoFocus={focus === "notes"}
+        onFocus={(e) => toEnd(e.currentTarget)}
+        value={notes}
+        maxLength={5000}
+        rows={3}
+        onChange={(e) => setNotes(e.target.value)}
+        placeholder="Description"
+        className={`${box} min-h-16 text-sm`}
+        aria-label="Task description"
+      />
+    </div>
   );
 }
 
