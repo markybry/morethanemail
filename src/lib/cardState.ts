@@ -10,7 +10,7 @@ import { AGENT, isMine, normaliseOwner } from "./owners";
 export type CardState = "reply" | "chase" | "mine" | "none" | "theirs" | "later";
 // In the order work flows, left to right: to decide on, set for later, needing you, with someone else (then Done).
 export const STATES: { id: CardState; name: string; hint: string }[] = [
-  { id: "none", name: "No next step", hint: "No task, and nobody it's waiting on: add one, or finish it" },
+  { id: "none", name: "Decide", hint: "No next step yet: add a task, say who it's waiting on, or finish it" },
   { id: "later", name: "Later", hint: "Nothing to do until a date more than a week off" },
   { id: "reply", name: "New", hint: "A reply, or a card from the Inbox, you haven't dealt with yet" },
   { id: "chase", name: "Chase", hint: "Someone to follow up: a date has come, a week has gone by, or their task is overdue" },
