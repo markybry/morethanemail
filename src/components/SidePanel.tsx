@@ -36,6 +36,7 @@ export function SidePanel({
   inLensIds,
   toggleTask,
   onChase,
+  inView,
   onOpen,
   labelName,
   summaryHref,
@@ -49,6 +50,7 @@ export function SidePanel({
   inLensIds: (labelIds: string[]) => boolean; // under the open label (always true for All)
   toggleTask: (cardId: string, taskId: string, done: boolean) => void;
   onChase: (card: BoardEmail, log: ChaseLog) => void;
+  inView: Set<string> | null; // cards the Cards view already sorts by whose move it is: not listed twice
   onOpen: (threadId: string, focus?: CardFocus) => void;
   labelName: string | null; // null on All
   summaryHref: string | null; // the open label's summary page (on phones; the board's header has it otherwise)
@@ -59,18 +61,18 @@ export function SidePanel({
   const tasks = useTaskRows(onBoard, live, gone, inLensIds);
   const { myName } = useMail();
   // People to chase: cards in a list, and those off the board with tasks still open.
-  const chase = chaseList([...onBoard.map((x) => x.card), ...tasks.offBoard], { today: dayOf(new Date()), now: new Date(), myName });
+  const chase = chaseList([...onBoard.map((x) => x.card), ...tasks.offBoard], { today: dayOf(new Date()), now: new Date(), myName }).filter((x) => !inView?.has(x.card.threadId));
   const chasing = new Set(chase.map((x) => x.card.threadId));
   const chasedTasks = new Set(chase.flatMap((x) => x.tasks.map((t) => t.id)));
   // Your own tasks, apart from the ones other people (or an agent) are doing.
   const mine = tasks.rows.filter((r) => taskIsMine(r.task, myName));
-  const theirs = tasks.rows.filter((r) => !taskIsMine(r.task, myName) && !chasedTasks.has(r.task.id));
+  const theirs = tasks.rows.filter((r) => !taskIsMine(r.task, myName) && !chasedTasks.has(r.task.id) && !inView?.has(r.card.threadId));
   const overdue = mine.filter(isLate);
   const notLate = mine.filter((r) => !isLate(r));
   const doneTask = (cardId: string, taskId: string) => (live[cardId] ? toggleTask(cardId, taskId, true) : tasks.finish(cardId, taskId));
   const [waiting, setWaiting] = useState<number | null>(null);
   const { events, error: eventsError } = useTodayEvents();
-  const replies = onBoard.filter((x) => x.card.newReply);
+  const replies = onBoard.filter((x) => x.card.newReply && !inView?.has(x.card.threadId));
 
   // Tickets opened today, under the open label, newest first: fetched again each
   // time a card is closed (opening one is what puts it here).
@@ -157,7 +159,7 @@ export function SidePanel({
       <Section id="theirs" title="With others" count={theirs.length} hint="Tasks other people are doing. They move to Chase when overdue">
         <TaskRows rows={theirs} onDone={doneTask} onOpen={onOpen} />
       </Section>
-      <Section id="replies" keep title="New replies" count={replies.length} hint="Cards in a list under this label with a reply you haven't opened yet">
+      <Section id="replies" keep={!inView} title="New replies" count={replies.length} hint="Cards in a list under this label with a reply you haven't opened yet">
         <CardRows rows={replies.map(({ card, status }) => ({ card, right: status }))} onOpen={(id) => onOpen(id, "section:messages")} empty="No new replies on these cards." />
       </Section>
       <Section id="opened" title="Opened today" count={openedToday.length} hint="Tickets you've opened today, under this label">

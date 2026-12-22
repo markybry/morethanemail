@@ -39,6 +39,7 @@ import { ConfirmButton, InlineEdit, KebabMenu } from "./ui";
 import { ResizeHandle, useStoredWidth, widthVar } from "./Resizable";
 import { ThemeIcon, useTheme } from "./ThemeContext";
 import { CalendarBoard } from "./CalendarBoard";
+import { CardsView } from "./CardsView";
 import { NewCardForm } from "./NewCard";
 import { ListView } from "./ListView";
 import { burstAtCard, Bursts } from "./Celebrate";
@@ -69,10 +70,11 @@ import { AllDot } from "./AllDot";
 const CARDS_CHECKED = "cardsChecked";
 
 
-const VIEW_KEY = "mte.boardView"; // the last view picked: "lanes" (the default), "calendar" or "emails"
-type BoardView = "lanes" | "calendar" | "emails";
+const VIEW_KEY = "mte.boardView"; // the last view picked: "lanes" (the default), "cards", "calendar" or "emails"
+type BoardView = "lanes" | "cards" | "calendar" | "emails";
 const VIEWS: { id: BoardView; name: string }[] = [
   { id: "lanes", name: "▥ Lanes" },
+  { id: "cards", name: "▣ Cards" },
   { id: "calendar", name: "▦ Calendar" },
   { id: "emails", name: "▤ Archive" },
 ];
@@ -353,7 +355,7 @@ export function LabelBoard({
   useEffect(() => {
     try {
       const v = localStorage.getItem(VIEW_KEY);
-      if (v === "calendar" || v === "lanes" || v === "emails") setView(v);
+      if (v === "calendar" || v === "lanes" || v === "cards" || v === "emails") setView(v);
     } catch {}
   }, []);
 
@@ -1813,8 +1815,15 @@ export function LabelBoard({
     ...lane,
     threadIds: [...loose.filter((t) => emails[t] && !emails[t].partOf && !lane.threadIds.includes(t)), ...lane.threadIds],
   });
+  // The Cards view: every open card in a list, and tickets not in one yet.
+  const openCards = useMemo(() => {
+    const seen = new Set<string>();
+    return [...onBoard.map((x) => x.card), ...loose.flatMap((t) => emails[t] ?? [])].filter((c) => !c.done && !c.partOf && !seen.has(c.threadId) && !!seen.add(c.threadId));
+  }, [onBoard, loose, emails]);
+  const inView = useMemo(() => (view === "cards" ? new Set(openCards.map((c) => c.threadId)) : null), [view, openCards]);
   const sidePanel = (
     <SidePanel
+      inView={inView}
       onBoard={onBoard}
       live={emails}
       gone={gone}
@@ -2121,7 +2130,7 @@ export function LabelBoard({
           columns={[
             { id: "side", name: "Today", count: null },
             ...(view !== "lanes"
-              ? [{ id: view, name: view === "emails" ? "Archive" : "Calendar", count: null }]
+              ? [{ id: view, name: view === "emails" ? "Archive" : view === "cards" ? "Cards" : "Calendar", count: null }]
               : [...shownLanes.map((l, i) => ({ id: l.id, name: l.name, count: (i === 0 ? withNew(l) : l).threadIds.length })), { id: "add", name: "+ Status", count: null }]),
           ]}
         />
@@ -2177,7 +2186,14 @@ export function LabelBoard({
             />
           </section>
         )}
-        {view === "emails" ? null : view === "calendar" ? (
+        {view === "emails" ? null : view === "cards" ? (
+          <section
+            id="col-cards"
+            className="animate-fade-in board-bg flex min-h-0 min-w-0 flex-1 p-4 md:bg-transparent! md:bg-none! md:shadow-none! max-md:w-[calc(100vw-1.5rem)] max-md:flex-none max-md:shrink-0 max-md:snap-start max-md:overflow-y-auto max-md:p-3"
+          >
+            <CardsView cards={openCards} lensName={lens ? (labelNames.get(lens.labelId) ?? lens.name) : null} onOpen={openAny} onChase={(card, log) => void chase(card, log)} />
+          </section>
+        ) : view === "calendar" ? (
           <section
             id="col-calendar"
             className="animate-fade-in board-bg flex min-h-0 min-w-0 flex-1 p-4 md:bg-transparent! md:bg-none! md:shadow-none! max-md:w-[calc(100vw-1.5rem)] max-md:flex-none max-md:shrink-0 max-md:snap-start max-md:overflow-y-auto max-md:p-3"
@@ -2318,7 +2334,7 @@ export function LabelBoard({
                 <ThemeIcon icon={look.icons.hint} size={16} className="mr-1" />
                 {level
                   ? `Add statuses on ${aboveName} first: they flow down to here.`
-                  : "Add statuses for your work to move through, for example Not started, Active, Waiting, Paused and Done, then drag emails into them."}
+                  : "Add statuses for your work to move through, for example Not started, Active, Waiting and Done, then drag emails into them."}
               </p>
             )}
             {!level && <LaneTemplates

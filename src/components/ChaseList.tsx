@@ -35,12 +35,6 @@ export function ChaseList({
 
 function ChaseRow({ item, onChase, onDone, onOpen }: { item: ChaseItem; onChase: (log: ChaseLog) => void; onDone: (taskId: string) => void; onOpen: (threadId: string, focus?: CardFocus) => void }) {
   const { card, who, reason, chased, tasks } = item;
-  const [picking, setPicking] = useState(false);
-  const today = dayOf(new Date());
-  const later = (askAgain: string) => {
-    setPicking(false);
-    onChase({ outcome: "later", askAgain });
-  };
   return (
     <li className="list-row relative overflow-hidden py-2 pr-3 pl-4">
       <LabelEdge labelIds={cardLabelIds(card)} />
@@ -59,6 +53,21 @@ function ChaseRow({ item, onChase, onDone, onOpen }: { item: ChaseItem; onChase:
           <DueText dueDate={t.dueDate} dueTime={t.dueTime} className="shrink-0" />
         </label>
       ))}
+      <ChaseActions who={who} onChase={onChase} />
+    </li>
+  );
+}
+
+// They've been chased, put off to a day, or have answered.
+export function ChaseActions({ who, onChase }: { who: string; onChase: (log: ChaseLog) => void }) {
+  const [picking, setPicking] = useState(false);
+  const today = dayOf(new Date());
+  const later = (askAgain: string) => {
+    setPicking(false);
+    onChase({ outcome: "later", askAgain });
+  };
+  return (
+    <>
       <div className="mt-1.5 flex flex-wrap gap-1.5">
         <button onClick={() => onChase({ outcome: "chased", who })} className="btn" title="You've chased them today: ask again in a week">
           Chased today
@@ -94,6 +103,6 @@ function ChaseRow({ item, onChase, onDone, onOpen }: { item: ChaseItem; onChase:
           </form>
         </div>
       )}
-    </li>
+    </>
   );
 }

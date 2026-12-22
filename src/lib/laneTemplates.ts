@@ -11,7 +11,6 @@ export const BUILT_IN_TEMPLATES: LaneTemplateDTO[] = [
       { name: "Not started", reopenOnReply: false },
       { name: "Active", reopenOnReply: false },
       { name: "Waiting", reopenOnReply: false },
-      { name: "Paused", reopenOnReply: false },
       { name: "Done", reopenOnReply: true, finished: true },
     ],
   },

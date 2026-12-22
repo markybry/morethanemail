@@ -123,7 +123,7 @@ export function TemplateSettings({
           ),
         )}
       </ul>
-      {list.length === 0 && <p className="text-sm text-muted">No templates. New boards start with Not started, Active, Waiting, Paused and Done.</p>}
+      {list.length === 0 && <p className="text-sm text-muted">No templates. New boards start with Not started, Active, Waiting and Done.</p>}
       {note && (
         <p className="mt-2 rounded-lg bg-info-bg px-2 py-1.5 text-xs text-info-ink">
           {note}
