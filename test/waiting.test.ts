@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { fetchWaitingNames } from "@/app/actions";
 import { runAs } from "@/lib/session";
 import type { BoardEmail } from "@/lib/types";
+import { chaseItem } from "@/lib/chase";
 import { asksWho } from "@/lib/waiting";
 import { connect, testUser } from "./mcp";
 
@@ -21,6 +22,19 @@ describe("asking who a card is waiting on", () => {
     expect(asksWho(lanes, "w", "w", on(""))).toBe(false);
     expect(asksWho(lanes, "w", "a", on(""))).toBe(false);
     expect(asksWho(lanes, "a", "d", on(""))).toBe(false);
+  });
+});
+
+describe("a day with nobody named", () => {
+  const until = (day: string) => ({ brief: { waitingOn: "", waitingUntil: `${day}T00:00:00.000Z` } }) as BoardEmail;
+  it("is an answer while it's still to come", () => {
+    expect(asksWho(lanes, "a", "w", until("2999-01-01"))).toBe(false);
+    expect(asksWho(lanes, "a", "w", until("2020-01-01"))).toBe(true);
+  });
+  it("comes up in Chase on the day, not before", () => {
+    const card = { ...until("2027-03-31"), tasks: [], done: false, partOf: null } as unknown as BoardEmail;
+    expect(chaseItem(card, { today: "2027-03-30", now: new Date("2027-03-30T09:00:00Z") })).toBeNull();
+    expect(chaseItem(card, { today: "2027-03-31", now: new Date("2027-03-31T09:00:00Z") })?.why).toBe("until");
   });
 });
 

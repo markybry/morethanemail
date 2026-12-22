@@ -83,7 +83,7 @@ export function WaitingOnDialog({ email, moved, onSave, onClose }: { email: Boar
         className="dialog animate-zoom-in relative w-full max-w-md rounded-3xl p-4"
         onSubmit={(e) => {
           e.preventDefault();
-          if (who.trim()) void save({ waitingOn: who, waitingUntil: until || null });
+          if (who.trim() || until) void save({ waitingOn: who, waitingUntil: until || null });
         }}
       >
         <h2 className="text-base font-bold text-walnut">Who are you waiting on?</h2>
@@ -96,7 +96,7 @@ export function WaitingOnDialog({ email, moved, onSave, onClose }: { email: Boar
           value={who}
           onChange={(e) => setWho(e.target.value)}
           maxLength={120}
-          placeholder="A person or organisation"
+          placeholder="A person or organisation, or just pick a day"
           aria-label="Waiting on"
           className="field mt-3 w-full rounded-xl px-2.5 py-1.5 text-sm"
         />
@@ -131,7 +131,7 @@ export function WaitingOnDialog({ email, moved, onSave, onClose }: { email: Boar
         <p className="mt-1.5 text-xs text-muted">It comes up in Chase that day{until ? "" : ", or after a week with no day set"}.</p>
         {error && <p className="mt-2 text-xs text-bad-ink">{error}</p>}
         <div className="mt-3 flex justify-end gap-1.5">
-          {!moved && brief.waitingOn && (
+          {!moved && (brief.waitingOn || brief.waitingUntil) && (
             <button type="button" disabled={busy} onClick={() => void save({ waitingOn: "", waitingUntil: null })} className="btn mr-auto">
               No longer waiting
             </button>
@@ -139,7 +139,7 @@ export function WaitingOnDialog({ email, moved, onSave, onClose }: { email: Boar
           <button type="button" onClick={onClose} className="btn">
             {moved ? "Skip" : "Cancel"}
           </button>
-          <button disabled={busy || !who.trim()} className="btn btn-add disabled:opacity-60">
+          <button disabled={busy || (!who.trim() && !until)} className="btn btn-add disabled:opacity-60">
             {busy ? "Saving…" : "Save"}
           </button>
         </div>
