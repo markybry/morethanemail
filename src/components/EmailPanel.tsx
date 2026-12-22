@@ -563,8 +563,8 @@ function Linked({
   const count = listed.length + email.tickets.length;
   const split = (threadId: string) => (
     <ConfirmButton
-      label="Split off"
-      confirmLabel="Make it its own card?"
+      label="Unlink"
+      confirmLabel="Unlink into its own card?"
       tone="warn"
       small
       onConfirm={async () => {
