@@ -45,12 +45,16 @@ function Strip({ tabs, active, onSelect, onClose, onMove }: Props) {
   useEffect(() => {
     strip.current?.querySelector<HTMLElement>('[aria-current="page"]')?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [active, tabs.length]);
-  const shape = (on: boolean) =>
-    `relative flex h-8 shrink-0 items-center overflow-hidden rounded-t-xl border border-b-0 text-sm transition-colors ${
-      on ? "border-line-strong bg-paper font-semibold text-walnut" : "border-line bg-row text-bark hover:bg-oat"
+  // The showing tab is one with what's under it: its colour (the card's header,
+  // or the board), and no line between them.
+  const shape = (on: boolean, board: boolean) =>
+    `relative flex shrink-0 items-center overflow-hidden rounded-t-xl border border-b-0 text-sm transition-colors ${
+      on
+        ? `h-9 border-line-strong font-semibold shadow-[inset_0_3px_0_var(--color-terracotta)] ${board ? "tab-board" : "bg-cream text-walnut"}`
+        : "mb-px h-7 border-line bg-row text-muted hover:text-ink"
     }`;
   return (
-    <nav ref={strip} aria-label="Open tabs" className="flex h-10 shrink-0 items-end gap-1 overflow-x-auto border-b border-line-strong bg-cream px-2 [scrollbar-width:none] max-md:hidden">
+    <nav ref={strip} aria-label="Open tabs" className="flex h-10 shrink-0 items-end gap-1 overflow-x-auto bg-oat px-2 shadow-[inset_0_-1px_0_var(--color-line-strong)] [scrollbar-width:none] max-md:hidden">
       {tabs.map((t) => (
         <div
           key={t.id}
@@ -76,7 +80,7 @@ function Strip({ tabs, active, onSelect, onClose, onMove }: Props) {
             setDragging(null);
             setOver(null);
           }}
-          className={`${shape(active === t.id)} max-w-60 min-w-28 ${dragging === t.id ? "opacity-50" : ""} ${over === t.id ? "shadow-[inset_3px_0_0_var(--color-terracotta)]" : ""}`}
+          className={`${shape(active === t.id, !!t.label)} max-w-60 min-w-28 ${dragging === t.id ? "opacity-50" : ""} ${over === t.id ? "shadow-[inset_3px_0_0_var(--color-terracotta)]" : ""}`}
         >
           {!t.label && <LabelEdge labelIds={t.labelIds} className="w-1" />}
           <button

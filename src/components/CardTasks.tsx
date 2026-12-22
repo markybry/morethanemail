@@ -184,6 +184,7 @@ function SortableTask({
   return (
     <li
       ref={setNodeRef}
+      data-focus={`task:${t.id}`}
       style={{ transform: CSS.Translate.toString(transform), transition }}
       className={`list-row group animate-rise flex items-start gap-2 px-1.5 py-1.5 ${isDragging ? "relative z-10 shadow-lg" : ""}`}
     >

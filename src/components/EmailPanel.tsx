@@ -18,12 +18,15 @@ import { Chevron } from "./PanelToggle";
 import { CardBoardContext } from "./CardFace";
 import { useMail } from "./MailContext";
 import { LabelPicker } from "./LabelPicker";
+import { LabelDot } from "./LabelDot";
 import { BriefFiles, CardBrief } from "./CardBrief";
 import { CardHistory, CardProposals, type Decide } from "./Proposals";
 import { RelatedCards } from "./RelatedCards";
 import { ChatImport } from "./ChatImport";
 import { fetchChats } from "@/lib/reads";
 import type { ProposalDTO } from "@/app/proposals";
+import { GmailIcon } from "./GmailIcon";
+import { watchCardFocus } from "@/lib/cardFocus";
 
 export const UNSORTED = "__unsorted";
 
@@ -63,7 +66,7 @@ const snapshot = (e: BoardEmail): ThreadSnapshot => ({
   labelIds: e.labelIds,
 });
 
-// One card: its title and summary, status, labels, tasks, notes and links, and
+// One card: its title, labels, summary and status, tasks, notes and links, and
 // every email thread on it.
 export function EmailPanel(p: Props) {
   const { email, onChange, onClose } = p;
@@ -74,6 +77,7 @@ export function EmailPanel(p: Props) {
   const head = useRef<HTMLElement>(null);
   const rail = useRef<HTMLElement>(null);
   const railTop = useStickyRail(rail, head);
+  useEffect(() => watchCardFocus(email.threadId), [email.threadId]);
   const menu: MenuItem[] = [
     ...(emailCount > 0
       ? [
@@ -131,6 +135,8 @@ export function EmailPanel(p: Props) {
             </span>
             {p.nav && <StepThrough nav={p.nav} />}
           </div>
+          {/* A ticket has labels too (kept in the app), with its linked emails' as well. */}
+          <Labels email={email} here={p.workspaceLabelId} onLabelsChange={p.onLabelsChange} onClose={onClose} />
           <StatusLine email={email} newest={newest} />
           <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-muted">
             {(email.newReply || email.fresh) && p.onAcknowledge && (
@@ -147,7 +153,8 @@ export function EmailPanel(p: Props) {
               <>
                 {newest && (
                   <a href={gmailLink(newest.threadId)} target="_blank" rel="noreferrer" className="btn" title="Reply and work on it in Gmail">
-                    <span className="max-sm:hidden">{emailCount > 1 ? "Open newest in " : "Open in "}</span>Gmail ↗
+                    <GmailIcon />
+                    <span className="max-sm:hidden">{emailCount > 1 ? "Open newest in " : "Open in "}</span>Gmail
                   </a>
                 )}
               </>
@@ -160,9 +167,9 @@ export function EmailPanel(p: Props) {
 
       {/* Laid out by the room the card has (not the window's width), using all of it:
           - narrow: one column, in the order below: anything waiting on you,
-            description, labels, brief, tasks, messages, notes, related, files, activity;
+            description, tasks, brief, messages, notes, related, files, activity;
           - from 48rem: the conversation and notes on the left; on the right what it
-            is and what to do (description, labels, brief, tasks), then what's
+            is and what to do (description, tasks, brief), then what's
             attached (related cards, files, agent activity);
           - from 88rem: three columns, the right side splitting in two.
           Every section folds. */}
@@ -186,7 +193,7 @@ export function EmailPanel(p: Props) {
                     />
                     <div className="mt-2 flex flex-wrap items-center gap-1.5">
                       <a href={gmailLink(newest.threadId)} target="_blank" rel="noreferrer" className="btn" title="Reply to it in Gmail">
-                        ↩ Reply in Gmail ↗
+                        <GmailIcon />Reply in Gmail
                       </a>
                     </div>
                   </div>
@@ -226,18 +233,15 @@ export function EmailPanel(p: Props) {
                 />
               )}
             </Slot>
-            {/* A ticket has labels too (kept in the app), with its linked emails' as well. */}
-            <Slot order={2}>
-              <Labels email={email} here={p.workspaceLabelId} onLabelsChange={p.onLabelsChange} />
-            </Slot>
-            <Slot order={3}>
+            <Slot order={4}>
               <CardBrief email={email} onChange={onChange} />
             </Slot>
-            <Slot order={4}>
+            </div>
+            {/* Tasks head their own column when there are three, so the brief's long lists don't bury them. */}
+            <div className="contents @min-[88rem]:flex @min-[88rem]:min-w-0 @min-[88rem]:flex-col @min-[88rem]:gap-4">
+            <Slot order={3}>
               <TaskList email={email} snapshot={snapshot(email)} onChange={onChange} />
             </Slot>
-            </div>
-            <div className="contents @min-[88rem]:flex @min-[88rem]:min-w-0 @min-[88rem]:flex-col @min-[88rem]:gap-4">
             <Slot order={7}>
               <RelatedCards cardId={email.threadId} onOpen={p.onOpenCard} />
             </Slot>
@@ -594,7 +598,7 @@ function Linked({
                   </span>
                 </button>
                 <a href={gmailLink(t.threadId)} target="_blank" rel="noreferrer" className="btn shrink-0">
-                  Gmail ↗
+                  <GmailIcon />Gmail
                 </a>
                 {t.threadId !== email.threadId && split(t.threadId)}
               </div>
@@ -712,12 +716,15 @@ function Labels({
   email,
   here,
   onLabelsChange,
+  onClose,
 }: {
   email: BoardEmail;
   here: string;
   onLabelsChange: (byThread: Record<string, string[]>) => void;
+  onClose: () => void;
 }) {
-  const { labelNames, reloadLabels, noteLabelUsed } = useMail();
+  const { labelNames, colorOf, reloadLabels, noteLabelUsed } = useMail();
+  const [adding, setAdding] = useState(false);
   const router = useRouter();
   // Moving to another page shows the loading bar at once.
   const go = (href: string) => {
@@ -768,51 +775,82 @@ function Labels({
     reloadLabels();
   }
 
+  const close = () => {
+    setAdding(false);
+    setOwnName(null);
+  };
   return (
-    <Section title="Labels">
-      <div className="flex flex-wrap gap-1.5">
-        {current.map((id) => (
-          <span
-            key={id}
-            className={`group inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-sm ${
-              id === here ? "border-terracotta/50 bg-accent-soft text-accent-ink" : "border-line bg-row text-bark"
-            }`}
-          >
-            {/* To the label's board, with the card closed: you go there to see the board. */}
-            <Link href={`/l/${encodeURIComponent(id)}`} className="hover:underline">
-              {nameOf(id)!.split("/").join(" › ")}
-            </Link>
-            {/* Quiet until wanted: a row of red crosses read as a row of deletes. */}
-            <button
-              disabled={busy}
-              onClick={() => void removeLabel(id)}
-              className="-mr-1 inline-flex h-5 w-5 items-center justify-center rounded text-xs text-muted opacity-0 transition-opacity group-hover:opacity-100 hover:bg-oat hover:text-ink focus-visible:opacity-100 max-md:opacity-100"
-              aria-label={id === "INBOX" ? "Archive (remove from Inbox)" : `Remove the label ${nameOf(id)}`}
-              title={id === "INBOX" ? "Archive (remove from Inbox)" : "Remove this label in Gmail"}
+    <div className="mt-2">
+      <div className="flex flex-wrap items-center gap-2">
+        {current.map((id) => {
+          const color = colorOf(id);
+          const path = nameOf(id)!.split("/").join(" › ");
+          return (
+            <span
+              key={id}
+              className="group inline-flex items-center overflow-hidden rounded-lg border-2 text-sm font-semibold text-walnut shadow-sm"
+              style={{
+                borderColor: color ?? "var(--color-line-strong)",
+                background: color ? `color-mix(in srgb, ${color} 22%, var(--color-row))` : "var(--color-row)",
+              }}
             >
-              <span className="glyph">✕</span>
-            </button>
-          </span>
-        ))}
-        {current.length === 0 && <span className="text-sm text-muted">No labels.</span>}
+              {/* To the label's board in its tab, with the card closed (its own tab stays). */}
+              <Link
+                href={id === "INBOX" ? "/inbox" : `/l/${encodeURIComponent(id)}`}
+                onClick={(e) => {
+                  if (id !== here || e.ctrlKey || e.metaKey || e.shiftKey) return;
+                  e.preventDefault(); // already on that board: just back to it
+                  onClose();
+                }}
+                className="flex items-center gap-1.5 py-1 pr-2 pl-2.5 hover:underline"
+                title={`Open ${path}`}
+              >
+                <LabelDot color={color} className="h-2.5 w-2.5" />
+                {path}
+              </Link>
+              {/* Quiet until wanted: a row of red crosses read as a row of deletes. */}
+              <button
+                disabled={busy}
+                onClick={() => void removeLabel(id)}
+                className="mr-1 inline-flex h-5 w-5 items-center justify-center rounded text-xs text-muted opacity-0 transition-opacity group-hover:opacity-100 hover:bg-oat hover:text-ink focus-visible:opacity-100 max-md:opacity-100"
+                aria-label={id === "INBOX" ? "Archive (remove from Inbox)" : `Remove the label ${nameOf(id)}`}
+                title={id === "INBOX" ? "Archive (remove from Inbox)" : "Remove this label in Gmail"}
+              >
+                <span className="glyph">✕</span>
+              </button>
+            </span>
+          );
+        })}
+        {current.length === 0 && <span className="text-sm text-muted">No labels</span>}
+        <button onClick={() => (adding ? close() : setAdding(true))} className="btn btn-add" aria-expanded={adding}>
+          {adding ? "Done" : "+ Label"}
+        </button>
       </div>
-      <div className="mt-2">
-        <LabelPicker
-          collapsed
-          busy={busy}
-          exclude={onCard}
-          placeholder="Add a label… (L): search, browse or create"
-          onPick={(l) =>
-            "id" in l
-              ? void run(() => setEmailLabels(email.threadId, [l.id], []), l.id)
-              : void run(() =>
-                  email.local
-                    ? createWorkspace(l.name).then(async (made) => (made.label ? { label: made.label, ...(await setEmailLabels(email.threadId, [made.label.id], [])) } : { error: made.error }))
-                    : createLabelForEmail(email.threadId, l.name),
-                )
-          }
-        />
-      </div>
+      {adding && (
+        <div
+          className="mt-2 max-w-md"
+          onKeyDown={(e) => {
+            if (e.key !== "Escape") return;
+            e.preventDefault(); // just the picker, not the card
+            close();
+          }}
+        >
+          <LabelPicker
+            collapsed
+            autoFocus
+            busy={busy}
+            exclude={onCard}
+            placeholder="Add a label: search, browse or create"
+            onPick={(l) =>
+              "id" in l
+                ? void run(() => setEmailLabels(email.threadId, [l.id], []), l.id)
+                : void run(() =>
+                    email.local
+                      ? createWorkspace(l.name).then(async (made) => (made.label ? { label: made.label, ...(await setEmailLabels(email.threadId, [made.label.id], [])) } : { error: made.error }))
+                      : createLabelForEmail(email.threadId, l.name),
+                  )
+            }
+          />
       {ownName === null ? (
         <button
           onClick={() => setOwnName(email.subject.split("/").join("-").slice(0, 80))}
@@ -859,8 +897,10 @@ function Labels({
           </button>
         </form>
       )}
+        </div>
+      )}
       {error && <p className="mt-1 text-sm text-red-600">{error}</p>}
-    </Section>
+    </div>
   );
 }
 

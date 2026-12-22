@@ -17,6 +17,7 @@ import { LabelDot } from "./LabelDot";
 import { Loading } from "./Loading";
 import { ThreadView } from "./ThreadView";
 import { Visitor } from "./Celebrate";
+import { GmailIcon } from "./GmailIcon";
 
 // The Inbox: new mail, dealt with once. Each item (or several from one sender)
 // is archived onto labels, or put on the board (To do) under them, or deleted.
@@ -587,7 +588,7 @@ export function InboxView({ ignoredSenders, allowedSenders }: { ignoredSenders: 
                 <div className="mt-3 flex flex-wrap gap-1.5">
                   {gmailLinkOf(current) && (
                     <a href={gmailLinkOf(current)!} target="_blank" rel="noreferrer" className="btn" title="Open in Gmail (G)">
-                      Gmail ↗
+                      <GmailIcon />Gmail
                     </a>
                   )}
                   {current.labelIds.some((l) => OTHER_TABS.includes(l)) && !allowed.has(senderAddress(current.from)) && (

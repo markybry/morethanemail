@@ -422,6 +422,36 @@ html[data-theme="pixel"] .dialog {
     radial-gradient(40rem 30rem at 100% 100%, #e3ead2 0%, transparent 60%);
 }
 
+/* What a link from the side panel landed on: ringed for a moment. */
+.focus-flash {
+  animation: focus-flash 0.8s ease-in-out 3;
+}
+@keyframes focus-flash {
+  0%,
+  100% {
+    outline: 3px solid transparent;
+    outline-offset: 2px;
+  }
+  50% {
+    outline: 3px solid var(--color-terracotta);
+    outline-offset: 2px;
+  }
+}
+
+/* The open label's tab: the board's own colour, so the two read as one. */
+.tab-board {
+  background-color: var(--color-paper);
+  background-image: var(--grain);
+  color: var(--color-walnut);
+}
+html[data-theme="georgian"] .tab-board {
+  background-color: #365744;
+  color: #fbf4e2;
+}
+html[data-theme="pixel"] .tab-board {
+  background-color: #b9c3d6;
+}
+
 /* An index card resting on the board: cream face, thick bottom edge, soft shadow. */
 .card-tactile {
   background: var(--color-cream);

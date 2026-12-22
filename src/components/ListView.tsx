@@ -14,6 +14,7 @@ import { Chevron } from "./PanelToggle";
 import { ThreadView } from "./ThreadView";
 import { cached, isFresh, remember } from "@/lib/clientCache";
 import { LabelDot } from "./LabelDot";
+import { GmailIcon } from "./GmailIcon";
 
 // The lists, kept like the board's (see clientCache).
 const FILED_KEY = "filed";
@@ -461,7 +462,7 @@ export function Row({
               title="Open in Gmail (or double-click the row)"
               className="btn"
             >
-              Gmail ↗
+              <GmailIcon />Gmail
             </a>
           )}
           {canRead && (
@@ -492,7 +493,7 @@ export function Row({
           <div className="mt-2 flex flex-wrap gap-3">
             {gmail && (
               <a href={gmail} target="_blank" rel="noreferrer" className="btn">
-                Open in Gmail ↗
+                <GmailIcon />Open in Gmail
               </a>
             )}
             <button onClick={() => onOpen(card.threadId)} className="btn">

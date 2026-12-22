@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { LabelEdge } from "./LabelEdge";
+import type { CardFocus } from "@/lib/cardFocus";
 import { cardLabelIds } from "@/lib/cards";
 import type { BoardEmail } from "@/lib/types";
 import { type RecentOpen, type TodayEvent } from "@/app/actions";
@@ -39,7 +40,7 @@ export function SidePanel({
   gone: Set<string>; // deleted just now
   inLensIds: (labelIds: string[]) => boolean; // under the open label (always true for All)
   toggleTask: (cardId: string, taskId: string, done: boolean) => void;
-  onOpen: (threadId: string) => void;
+  onOpen: (threadId: string, focus?: CardFocus) => void;
   labelName: string | null; // null on All
   onCreateTask: (title: string, due: Due) => Promise<unknown>;
   chats?: React.ReactNode; // instant-message chats (WhatsApp) with messages to sort
@@ -58,7 +59,9 @@ export function SidePanel({
   const [opened, setOpened] = useState<RecentOpen[] | null>(() => cached<RecentOpen[]>(OPENED_KEY) ?? null);
   const [openedLoading, setOpenedLoading] = useState(true);
   useEffect(() => {
-    if (openId) return;
+    // A card open: nothing to ask for until it closes. A fetch this cut short
+    // mustn't leave the spinner going.
+    if (openId) return setOpenedLoading(false);
     let on = true;
     setOpenedLoading(true);
     const t = setTimeout(() => {
@@ -94,7 +97,7 @@ export function SidePanel({
       </div>
       {loading && opened === null && <Loading text="Loading today" />}
       <Section id="waiting" title="Waiting for a reply" count={waiting} hint="Emails you sent that nobody has answered yet">
-        <WaitingForReplies compact className="" keep={(w) => inLensIds(w.labelIds)} onOpen={onOpen} onCount={setWaiting} />
+        <WaitingForReplies compact className="" keep={(w) => inLensIds(w.labelIds)} onOpen={(id) => onOpen(id, "section:messages")} onCount={setWaiting} />
       </Section>
       <Section id="overdue" title="Overdue" count={overdue.length} urgent>
         <TaskRows rows={overdue} onDone={doneTask} onOpen={onOpen} />
@@ -117,7 +120,7 @@ export function SidePanel({
               right={span(e)}
               labelIds={e.labelIds}
               faded={!e.allDay && new Date(e.end > e.start ? e.end : e.start) < new Date()}
-              onClick={() => (e.cardId ? onOpen(e.cardId) : e.htmlLink && window.open(e.htmlLink, "_blank", "noopener"))}
+              onClick={() => (e.cardId ? onOpen(e.cardId, "section:files") : e.htmlLink && window.open(e.htmlLink, "_blank", "noopener"))}
             />
           ))}
         </ul>
@@ -126,7 +129,7 @@ export function SidePanel({
         <TaskList rows={notLate} labelName={labelName} onCreate={onCreateTask} onDone={doneTask} onOpen={onOpen} />
       </Section>
       <Section id="replies" keep title="New replies" count={replies.length} hint="Cards in a list under this label with a reply you haven't opened yet">
-        <CardRows rows={replies.map(({ card, status }) => ({ card, right: status }))} onOpen={onOpen} empty="No new replies on these cards." />
+        <CardRows rows={replies.map(({ card, status }) => ({ card, right: status }))} onOpen={(id) => onOpen(id, "section:messages")} empty="No new replies on these cards." />
       </Section>
       <Section id="opened" title="Opened today" count={openedToday.length} hint="Tickets you've opened today, under this label">
         <ul className="space-y-1.5">

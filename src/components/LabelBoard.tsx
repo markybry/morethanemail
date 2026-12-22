@@ -32,6 +32,7 @@ import { awaitingAction, byCardDate, cardLabelIds, hasOwnLabel, latestThread, op
 import { senderKey } from "@/lib/senders";
 import { useMail } from "./MailContext";
 import { useRouter } from "next/navigation";
+import { requestCardFocus, type CardFocus } from "@/lib/cardFocus";
 import { startNavigation } from "./NavProgress";
 import { ConfirmButton, InlineEdit, KebabMenu } from "./ui";
 import { ResizeHandle, useStoredWidth, widthVar } from "./Resizable";
@@ -397,7 +398,8 @@ export function LabelBoard({
   }, [mergeEmails, reloadPins, loadProposals]);
 
   // Open a card or email, fetching it first if the board hasn't loaded it.
-  const openAny = (threadId: string) => {
+  const openAny = (threadId: string, focus?: CardFocus) => {
+    requestCardFocus(threadId, focus);
     if (emails[threadId]) return setSelected(threadId);
     void refreshEmails([threadId]).then((r) => {
       mergeEmails(r.emails);

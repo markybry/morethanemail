@@ -243,7 +243,7 @@ export function mcpServer(ctx: Ctx) {
 
   const server = new McpServer(
     // Raise the version when the tools change: some clients fetch the list again then.
-    { name: "more-than-email", version: "1.4.0" },
+    { name: "more-than-email", version: "1.4.1" },
     {
       instructions:
         "More Than Email: the user's Gmail as one board. Cards (an email thread, several linked, or a ticket with no email) sit in lists (statuses such as Not started, Active, Waiting, Paused, Done; a list can have sections). New mail not on the board yet waits in the Inbox, to be archived under labels or tracked on the board (triage). Labels are Gmail labels, nested with '/'. Use get_board or get_triage to find card ids (a card's number, such as #42 or 42, works as its id too), get_card for a card's brief, tasks, notes and emails, read_email for an email's full text. Each card has a brief (where it's at, who it's waiting on, decisions, things to watch, files): read it first, and keep it current with update_brief when things change. Cards with new_reply or is_new need the user's attention. Keep the brief saying what's true now rather than piling up notes; mark a note superseded (update_note) when it no longer holds. After any work on a card (drafting or sending an email, changing a document, making a decision, finishing a task), update that card before you reply to the user: its brief (update_brief: where_its_at, waiting_on, decisions, files), its tasks (tick what's done, add what's next) and a short note of what changed. get_card and get_board say brief_stale when the card has moved on since the brief. If add_task has no owner field or update_brief is missing, your copy of the tool list is out of date: ask the user to refresh it before changing anything. Changes show on the card. The brief, tasks and notes need no approval unless a tool says so. Moving, linking, archiving and relabelling may: then use propose_change with a reason. Once the user approves one, you can make that kind of change yourself for a day without asking again, except a bulk change (more than a few cards at once), which you propose in one propose_change call.",
@@ -778,7 +778,7 @@ export function mcpServer(ctx: Ctx) {
     {
       title: "Propose changes",
       description:
-        "Ask the user to approve changes instead of making them: each waits on its card until they approve (it's made then) or reject it. Give one change (card_id, change) or several in batch (shown together, to approve all at once). Use whenever a tool says it needs approval.",
+        "Ask the user to approve changes: each waits on its card until they approve (it's made then) or reject it. Any you're already allowed to make (Settings, or a recent approval) is made straight away instead, and comes back with status \"made\". Give one change (card_id, change) or several in batch (shown together, to approve all at once). Use whenever a tool says it needs approval.",
       inputSchema: {
         card_id: z.string().optional().describe("the card, for a single change"),
         change: changeSchema.optional().describe("a single change, with its action"),
@@ -809,9 +809,32 @@ export function mcpServer(ctx: Ctx) {
         const row = await db.email.findUniqueOrThrow({ where: { userId_threadId: { userId: b.user.id, threadId: e.threadId } }, select: { id: true } });
         ready.push({ e, c, reason: ("reason" in it && it.reason) || args.reason, summary: describeChange(b, c, task?.title), emailId: row.id });
       }
-      const batchId = ready.length > 1 ? randomUUID() : null;
-      const out = [];
+      // What the user already lets this agent do is made now, not queued: agents
+      // propose out of habit. A bulk run still waits when it's only allowed by a
+      // recent approval (see approvalCarry).
+      const stateCards = new Set(ready.filter((r) => ["move", "merge", "archive", "relabel"].includes(CHANGE_KIND[r.c.action])).map((r) => r.emailId)).size;
+      const queue: typeof ready = [];
+      const out: Record<string, unknown>[] = [];
       for (const r of ready) {
+        const kind = CHANGE_KIND[r.c.action];
+        const bulk = stateCards > BULK_CARDS && (await ruleSaysPropose(b.user.id, kind));
+        if (bulk || (await mustPropose(b.user.id, kind))) {
+          queue.push(r);
+          continue;
+        }
+        // Read again: an earlier change in the batch may have altered the card.
+        const now = await board();
+        const e = await cardFor(now.user.id, r.e.threadId);
+        const res = typeof e === "string" ? { error: e } : await applyChange(now, e, r.c, ctx.agent ?? "Agent");
+        if ("error" in res) {
+          out.push({ card: r.e.threadId, change: r.summary, status: "failed", error: res.error });
+          continue;
+        }
+        if (res.did) await log(b.user.id, r.e.threadId, res.did);
+        out.push({ card: r.e.threadId, change: r.summary, status: "made" });
+      }
+      const batchId = queue.length > 1 ? randomUUID() : null;
+      for (const r of queue) {
         // A newer proposal of the same thing on the same card replaces this agent's older one.
         const same = sameAs(r.c);
         if (same) {
@@ -823,9 +846,11 @@ export function mcpServer(ctx: Ctx) {
           data: { userId: b.user.id, emailId: r.emailId, agent: ctx.agent ?? "Agent", change: r.c, summary: r.summary, reason: r.reason.trim().slice(0, 500), batchId },
         });
         await log(b.user.id, r.e.threadId, `proposed: ${r.summary}`);
-        out.push({ proposal: p.id, card: r.e.threadId, change: r.summary, kind: CHANGE_KIND[r.c.action] });
+        out.push({ proposal: p.id, card: r.e.threadId, change: r.summary, kind: CHANGE_KIND[r.c.action], status: "pending" });
       }
-      return ok(out.length === 1 ? { ...out[0], status: "pending" } : { status: "pending", batch: batchId, proposals: out });
+      if (out.length === 1) return ok(out[0]);
+      const settled = out.filter((o) => o.status !== "pending");
+      return ok({ batch: batchId, proposals: out.filter((o) => o.status === "pending"), ...(settled.length ? { made: settled } : {}) });
     }),
   );
 

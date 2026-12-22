@@ -86,6 +86,16 @@ describe("MCP: proposals and approval", () => {
     await close();
   });
 
+  it("makes a proposed change straight away when the agent is already allowed to", async () => {
+    const { call, close, second, card, as } = await setup();
+    await as(() => setAgentRule("move", "act"));
+    const res = await call<{ status: string }>("propose_change", { card_id: card, change: { action: "move", list: second.name }, reason: "x" });
+    expect(res.status).toBe("made");
+    expect((await call<Card>("get_card", { card_id: card })).list).toBe(second.name);
+    expect(await as(fetchProposals)).toEqual([]);
+    await close();
+  });
+
   it("takes several changes across cards in one call, grouped, and queues none if one is wrong", async () => {
     const { call, close, first, second, card, as } = await setup();
     const other = (await call<{ card: string }>("create_ticket", { title: "Gutter", list: first.name })).card;

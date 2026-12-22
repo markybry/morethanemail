@@ -8,6 +8,7 @@ import { useMail } from "./MailContext";
 import { useTheme } from "./ThemeContext";
 import { cardLabelIds, gmailLinkOf, latestThread, nextAction, senderAddress } from "@/lib/cards";
 import { LabelDot } from "./LabelDot";
+import { GmailIcon } from "./GmailIcon";
 
 // What the board offers its cards: ticking off next actions without opening
 // the card, and how long the card has sat in its status.
@@ -225,7 +226,7 @@ export function CardFace({
             title="Open in Gmail (or double-click the card)"
             className="btn -my-1 shrink-0 px-1.5 py-0 text-[0.6875rem]"
           >
-            Gmail ↗
+            <GmailIcon />Gmail
           </a>
         )}
       </div>

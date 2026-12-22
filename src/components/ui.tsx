@@ -240,6 +240,7 @@ export function Section({
     );
   return (
     <section
+      data-section={id ?? title}
       className={`animate-rise px-5 ${boxed ? `paper rounded-2xl border border-line ${open ? "py-4" : "py-2.5"}` : `border-t border-dashed border-line ${open ? "py-3.5" : "py-2"}`}`}
     >
       {header}

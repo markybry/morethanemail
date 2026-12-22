@@ -23,7 +23,7 @@ export function BoardLoading() {
         {keptTabs.shown.length > 0 && (
           <CardTabs tabs={keptTabs.shown} active={labelTab(labelId)} onSelect={still} onClose={still} onMove={still} />
         )}
-        <div className="flex min-h-0 flex-1 items-start justify-center">
+        <div className="board-bg flex min-h-0 flex-1 items-start justify-center">
           <Loading big text="Loading the board" />
         </div>
       </div>

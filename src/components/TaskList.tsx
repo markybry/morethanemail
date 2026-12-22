@@ -6,6 +6,7 @@ import { updateTask } from "@/app/actions";
 import { fetchOffBoardTaskCards } from "@/lib/reads";
 import type { BoardEmail, TaskDTO } from "@/lib/types";
 import { cardLabelIds } from "@/lib/cards";
+import type { CardFocus } from "@/lib/cardFocus";
 import { isOverdue } from "@/lib/format";
 import { cached, remember } from "@/lib/clientCache";
 import { DuePicker, DueText, type Due } from "./DuePicker";
@@ -99,7 +100,7 @@ export function TaskList({
   labelName: string | null; // the open label (null on All)
   onCreate: (title: string, due: Due) => Promise<unknown>;
   onDone: (cardId: string, taskId: string) => void;
-  onOpen: (threadId: string) => void;
+  onOpen: (threadId: string, focus?: CardFocus) => void;
 }) {
   const [title, setTitle] = useState("");
   const [due, setDue] = useState<Due>(NO_DUE);
@@ -166,7 +167,7 @@ export function TaskList({
 }
 
 // Just the rows (Today's Overdue section).
-export function TaskRows({ rows, onDone, onOpen }: { rows: TaskRow[]; onDone: (cardId: string, taskId: string) => void; onOpen: (threadId: string) => void }) {
+export function TaskRows({ rows, onDone, onOpen }: { rows: TaskRow[]; onDone: (cardId: string, taskId: string) => void; onOpen: (threadId: string, focus?: CardFocus) => void }) {
   return (
     <ul className="space-y-1.5">
       {rows.map((r, i) => (
@@ -177,14 +178,14 @@ export function TaskRows({ rows, onDone, onOpen }: { rows: TaskRow[]; onDone: (c
 }
 
 // A task under the title of the card it belongs to (unless the card is just that task).
-function TaskLine({ row, i, onDone, onOpen }: { row: TaskRow; i: number; onDone: () => void; onOpen: (threadId: string) => void }) {
+function TaskLine({ row, i, onDone, onOpen }: { row: TaskRow; i: number; onDone: () => void; onOpen: (threadId: string, focus?: CardFocus) => void }) {
   const { task, card, status } = row;
   const where = status ?? (card.hidden ? "Off board" : "");
   return (
     <li className="list-row animate-rise relative flex items-center gap-2.5 overflow-hidden py-2 pr-3 pl-4" style={{ animationDelay: `${Math.min(i, 12) * 30}ms` }}>
       <LabelEdge labelIds={cardLabelIds(card)} />
       <input type="checkbox" checked={false} onChange={onDone} className="h-4 w-4 shrink-0 accent-moss" aria-label={`Done: ${task.title}`} />
-      <button onClick={() => onOpen(card.threadId)} className="min-w-0 flex-1 text-left">
+      <button onClick={() => onOpen(card.threadId, `task:${task.id}`)} className="min-w-0 flex-1 text-left">
         {card.title !== task.title && (
           <div className="line-clamp-2 text-xs font-semibold break-words text-bark">{card.title || "(no subject)"}</div>
         )}
