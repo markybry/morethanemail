@@ -14,8 +14,8 @@ export const STATES: { id: CardState; name: string; hint: string }[] = [
   { id: "later", name: "Later", hint: "Nothing to do until a date more than a week off" },
   { id: "reply", name: "New", hint: "A reply, or a card from the Inbox, you haven't dealt with yet" },
   { id: "chase", name: "Chase", hint: "Someone to follow up: a date has come, a week has gone by, or their task is overdue" },
-  { id: "mine", name: "My move", hint: "Something for you to do now, or within a week" },
-  { id: "theirs", name: "Their move", hint: "Waiting on someone else. It moves to Chase when it's time" },
+  { id: "mine", name: "Me", hint: "Your move: something for you to do now, or within a week" },
+  { id: "theirs", name: "Them", hint: "Their move: waiting on someone else. It moves to Chase when it's time" },
 ];
 export const SOON_DAYS = 7; // a task of yours due within this is your move now
 
