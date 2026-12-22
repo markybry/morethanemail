@@ -628,6 +628,7 @@ export function LabelBoard({
     const t = setTimeout(() => setJustLinked(null), 700);
     return () => clearTimeout(t);
   }, [justLinked]);
+  const [overHead, setOverHead] = useState(false); // over a label's heading, to add the label
   const [overSide, setOverSide] = useState(false); // dragging it over the sidebar, to file it
   const [grabAt, setGrabAt] = useState({ x: 0, y: 0 }); // where on the card it was picked up
   const laneWidth = useStoredWidth("mte.w.lanes", 0, 200, 720); // 0: fitted to the screen, until dragged to a width
@@ -768,8 +769,14 @@ export function LabelBoard({
     const dock = hits.filter((h) => h.id === DOCK_ID);
     if (dock.length) return dock;
     // A heading stays on top of the cards scrolled under it.
-    const head = hits.filter((h) => String(h.id).startsWith(HEAD));
-    if (head.length) return head;
+    // Measured as it is now (it sticks as its list scrolls), and only where its list shows it.
+    const inBox = (r?: DOMRect) => !!p && !!r && p.x >= r.left && p.x <= r.right && p.y >= r.top && p.y <= r.bottom;
+    const head = args.droppableContainers.find((c) => {
+      if (c.disabled || !String(c.id).startsWith(HEAD)) return false;
+      const el = c.node.current;
+      return inBox(el?.getBoundingClientRect()) && inBox(el?.closest("[data-lane-cards]")?.getBoundingClientRect());
+    });
+    if (head) return [{ id: head.id }];
     const cardHits = hits.filter((h) => String(h.id).startsWith(T));
     // Over itself: nothing changes.
     if (cardHits.some((h) => h.id === args.active.id)) return [{ id: args.active.id }];
@@ -820,6 +827,12 @@ export function LabelBoard({
         },
       };
     });
+
+  // Whether a label (or one under it) would be new to the card: then its headings take it.
+  const lacksLabel = (e: BoardEmail, labelId: string) => {
+    const name = labelNames.get(labelId);
+    return !!name && !cardLabelIds(e).some((l) => l === labelId || labelNames.get(l)?.startsWith(`${name}/`));
+  };
 
   // Dropped on a row's heading, a card gets that label as well. And put in a list on
   // a label's board, a card from outside the label (mail with no label yet, dragged
@@ -882,6 +895,7 @@ export function LabelBoard({
   }
 
   function onDragStart({ active }: DragStartEvent) {
+    setOverHead(false);
     const id = fromId(String(active.id));
     setActiveId(id);
     const from = lanes.find((l) => l.threadIds.includes(id))?.id ?? UNSORTED;
@@ -931,7 +945,9 @@ export function LabelBoard({
     const filing = fileTargetOf(collisions);
     setFileDrop({ over: filing || null });
     const onTab = String(over?.id ?? "").startsWith(TAB_DROP);
-    setOverSide(filing !== null || onTab); // small, so what it's over shows
+    const onHead = String(over?.id ?? "").startsWith(HEAD);
+    setOverHead(onHead);
+    setOverSide(filing !== null || onTab || onHead); // small, so what it's over shows
     const cols = { lanes, unsorted };
     const target = spot ? columnOf(containerOf(spot.id, cols)) : over && !onTab ? columnOf(targetOf(String(over.id).replace(HEAD, LANE), cols)) : undefined;
     setOverLane(target && target !== UNSORTED ? target : null);
@@ -1031,8 +1047,7 @@ export function LabelBoard({
     // Dropped on the heading of a label it doesn't have (or have one under): it
     // gets it. Lower down in the row only moves it.
     const under = onHead && row?.startsWith("Label_") ? labelNames.get(row) : undefined;
-    const giveRow =
-      under && emails[id] && !cardLabelIds(emails[id]).some((l) => l === row || labelNames.get(l)?.startsWith(`${under}/`)) ? row : undefined;
+    const giveRow = under && emails[id] && lacksLabel(emails[id], row!) ? row : undefined;
     // On All, a card with no label moved into a list (out of Triage, or to another
     // list) is asked for one: that's what sorts it. Cancelling leaves it unlabelled.
     // Dropped on a label's heading, it has that label already: the picker still
@@ -2280,12 +2295,13 @@ export function LabelBoard({
               cardCount={own.threadIds.length}
               onNew={async (t) => void (await newCard(t, { laneId: lane.id }))}
               onFromWhatsApp={() => setChatCardLane(lane.id)}
-              // Rows only group cards by label (on All and on a label's board): a drop goes in the list, so the
-              // list lights up, not a row, and empty rows don't open up as places to drop.
-              // ...except for a card with no label yet: dropped on a label's row, it's asked
-              // for a label with that one first.
+              // Rows only group cards by label: dropped among them a card just goes in the list, so the list
+              // lights up, not a row. A row's heading gives it that label: those that would are marked while
+              // it's dragged, and the list it's over adds the labels it has no cards of, as headings alone.
+              // A card with no label yet can go anywhere in a row: it's asked for a label with that one first.
               rowsRelabel={!lens && !!activeId && !!emails[activeId] && !hasOwnLabel(emails[activeId])}
-              showEmptyRows={!lens && !!activeId && !!emails[activeId] && !hasOwnLabel(emails[activeId]) && overLane === lane.id}
+              showEmptyRows={!!activeId && overLane === lane.id}
+              takesLabel={(labelId) => !!activeId && !!emails[activeId] && lacksLabel(emails[activeId], labelId)}
               over={!!activeId && overLane === lane.id}
               width={laneWidth}
               laneCount={shownLanes.length}
@@ -2445,7 +2461,8 @@ export function LabelBoard({
         {activeEmail ? (
           // Over the sidebar it shrinks towards the pointer (no jump), so the labels show past it.
           <div
-            style={{ transformOrigin: `${grabAt.x}px ${grabAt.y}px` }}
+            // Over a label's heading it hangs below the pointer, so the name can be read.
+            style={{ transformOrigin: `${grabAt.x}px ${grabAt.y}px`, translate: overHead ? `0 ${Math.round(grabAt.y * 0.7) + 24}px` : undefined }}
             // Out of the Inbox view it's see-through, so the lanes opening under it
             // (held on the Lanes tab) show where it's going.
             className={`transition-[transform,opacity] duration-200 ${overSide ? "scale-[0.7] opacity-80" : linkOver ? "scale-75 opacity-75" : listDrag ? "scale-90 opacity-60" : ""}`}
@@ -2586,6 +2603,7 @@ function Lane({
   over,
   showEmptyRows,
   rowsRelabel,
+  takesLabel,
   rowOf,
   sections,
   sectionOfCard,
@@ -2622,6 +2640,7 @@ function Lane({
   rows: Row[] | null;
   over: boolean; // a card is being dragged over it
   showEmptyRows: boolean; // empty sub-labels stay hidden except while a card is being dragged
+  takesLabel: (labelId: string) => boolean; // the dragged card would gain this label from its heading
   rowsRelabel: boolean; // a card with no label is being dragged on All: dropped in a row, that row's label is offered first
   rowOf: (e: BoardEmail | undefined) => string;
   sections: BoardLane[]; // statuses sitting in this one: kinds of it (Waiting › Needs assessment)
@@ -2755,7 +2774,7 @@ function Lane({
           )}
         </div>
       )}
-      <div ref={setNodeRef} className={`flex min-h-24 flex-1 flex-col gap-2.5 overflow-y-auto px-2.5 pb-2.5 ${over && (!rows || !rowsRelabel) ? "rounded-2xl bg-cream/50" : ""}`}>
+      <div ref={setNodeRef} data-lane-cards className={`flex min-h-24 flex-1 flex-col gap-2.5 overflow-y-auto px-2.5 pb-2.5 ${over && (!rows || !rowsRelabel) ? "rounded-2xl bg-cream/50" : ""}`}>
         {cheer && lane.threadIds.length === 0 && (
           <p key="cheer" className="animate-pop rounded-2xl border-2 border-moss/50 bg-ok-bg px-3 py-4 text-center text-xs font-bold text-ok-ink">
             <span className="animate-wiggle mr-1 inline-block">✓</span> Archived: they&apos;re in Archive
@@ -2770,8 +2789,9 @@ function Lane({
             )
             .map((r) => {
             const ids = lane.threadIds.filter((t) => rowOf(emails[t]) === r.key);
-            if (!ids.length && !showEmptyRows) return null;
-            return <RowGroup key={r.key} row={r} threadIds={ids} cell={cell} showEmpty={showEmptyRows} target={rowsRelabel} onArchive={() => onArchive(ids)} />;
+            const takes = !!r.labelId && takesLabel(r.labelId);
+            if (!ids.length && !(showEmptyRows && (rowsRelabel || takes))) return null;
+            return <RowGroup key={r.key} row={r} threadIds={ids} cell={cell} showEmpty={showEmptyRows && rowsRelabel} target={rowsRelabel} takes={takes} onArchive={() => onArchive(ids)} />;
           })
         ) : (
           <Cell {...cell} threadIds={lane.threadIds} showEmpty />
@@ -2869,13 +2889,15 @@ function RowGroup({
   cell,
   showEmpty,
   target,
+  takes,
   onArchive,
 }: {
   row: Row;
   threadIds: string[];
   cell: CellProps;
   showEmpty: boolean;
-  target: boolean;
+  target: boolean; // dropping anywhere in it counts, not just on its heading
+  takes: boolean; // its heading would give the dragged card its label
   onArchive: () => void; // archive this row's cards in this list
 }) {
   const { setNodeRef, isOver } = useDroppable({ id: `${LANE}${cell.laneId}#${row.key}` });
@@ -2889,7 +2911,7 @@ function RowGroup({
       {/* A bar in the label's colour; it stays in sight while its cards scroll. */}
       <h4
         ref={head.setNodeRef}
-        className={`${head.isOver && target ? "ring-2 ring-terracotta" : ""} sticky top-0 z-10 flex items-center gap-2 rounded-lg border-l-[6px] px-2.5 py-1.5 font-display text-[0.9375rem] leading-tight font-bold text-ink shadow-sm`}
+        className={`${takes ? (head.isOver ? "outline-3 outline-terracotta" : "outline-2 outline-terracotta/60 outline-dashed") : ""} sticky top-0 z-10 flex items-center gap-2 rounded-lg border-l-[6px] px-2.5 py-1.5 font-display text-[0.9375rem] leading-tight font-bold text-ink shadow-sm`}
         style={{ borderColor: color, background: `color-mix(in srgb, ${color} 32%, var(--color-cream))` }}
       >
         {/* The arrow folds the row; its name goes into the label (a folder that isn't a label only folds). */}
@@ -2921,9 +2943,13 @@ function RowGroup({
             </Link>
           </span>
         )}
-        <span className="rounded-full bg-cream px-2 text-xs font-bold text-bark">{threadIds.length}</span>
+        {takes ? (
+          <span className={`shrink-0 rounded-full px-2 text-xs font-bold ${head.isOver ? "bg-terracotta text-cream" : "bg-cream text-bark"}`}>+</span>
+        ) : (
+          <span className="rounded-full bg-cream px-2 text-xs font-bold text-bark">{threadIds.length}</span>
+        )}
         {/* Just this row's cards: archive them without touching the rest of the list. */}
-        {threadIds.length > 0 && (
+        {threadIds.length > 0 && !takes && (
           <KebabMenu
             narrow
             label={`${row.name}: row actions`}
@@ -2940,8 +2966,8 @@ function RowGroup({
         )}
       </h4>
       {/* Folded, it still takes a dropped card (shown again when unfolded). */}
-      {open && <Cell {...cell} threadIds={threadIds} rowKey={row.key} showEmpty={showEmpty} />}
-      {open && threadIds.length === 0 && !cell.sections.length && <div className="h-8 rounded-xl border border-dashed border-line" />}
+      {open && (threadIds.length > 0 || target) && <Cell {...cell} threadIds={threadIds} rowKey={row.key} showEmpty={showEmpty} />}
+      {open && target && threadIds.length === 0 && !cell.sections.length && <div className="h-8 rounded-xl border border-dashed border-line" />}
     </div>
   );
 }
