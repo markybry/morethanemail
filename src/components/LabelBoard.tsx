@@ -2326,12 +2326,11 @@ export function LabelBoard({
               by={by}
               columns={cutColumns}
               done={finishedCards}
-              width={laneWidth}
               takesLabel={(labelId) => !!activeId && !!emails[activeId] && lacksLabel(emails[activeId], labelId)}
               takesDone={canFinish}
               onOpen={openAny}
               onChase={(card, log) => void chase(card, log)}
-              onNew={async (t) => void (await newCard(t, { laneId: shownLanes.find((l) => !l.finished)?.id }))}
+              onNew={async (t) => void (await newCard(t, { laneId: shownLanes.find((l) => !l.finished)?.id, task: true }))}
               onFromWhatsApp={() => setChatCardLane(shownLanes.find((l) => !l.finished)?.id ?? null)}
               onArchive={(ids) => {
                 const lane = shownLanes.find((l) => l.finished);

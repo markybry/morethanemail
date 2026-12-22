@@ -6,27 +6,43 @@ import type { BoardEmail } from "@/lib/types";
 import type { ChaseLog } from "@/lib/chaseSave";
 import { COLUMNS_BY, type BoardColumn, type ColumnsBy } from "@/lib/boardColumns";
 import { STATES, type CardState, type Placed } from "@/lib/cardState";
+import { useStoredFlag } from "@/lib/stored";
 import { CardBoardContext, CardFace } from "./CardFace";
 import { ChaseActions } from "./ChaseList";
 import { LabelDot } from "./LabelDot";
-import { COL_DONE, COL_LABEL, cutWidth, LANE_THEMES, T } from "./laneLook";
+import { COL_DONE, COL_LABEL, LANE_THEMES, T } from "./laneLook";
 import { useMail } from "./MailContext";
 import { NewCardForm } from "./NewCard";
-import { ResizeHandle, type useStoredWidth } from "./Resizable";
+import { Chevron } from "./PanelToggle";
 import { KebabMenu } from "./ui";
 import { useExport } from "./useExport";
 
 const TONE: Record<CardState, string> = {
   reply: "bg-info-bg text-info-ink",
   chase: "bg-bad-bg text-bad-ink",
-  mine: "bg-ok-bg text-ok-ink",
+  mine: "bg-accent-soft text-accent-ink",
   none: "bg-warn-bg text-warn-ink",
   theirs: "bg-oat text-bark",
   later: "bg-oat text-muted",
 };
-// Each next step keeps its colour, whichever others are showing.
-const STATE_LOOK: Record<CardState, number> = { reply: 5, chase: 1, mine: 0, none: 2, theirs: 4, later: 5 };
-const DONE_LOOK = 3;
+const ONE_WIDE = 4; // up to this many cards, a column is one card wide
+
+type Look = { box: string; bar: string; text: string; count: string };
+// Each next step keeps its colour, meaning the same in every theme (the lists'
+// own colours don't: the fourth is red in some). Done is always green.
+const STATE_LOOK: Record<CardState | "done", Look> = {
+  reply: { box: "bg-info-bg ring-info-ink/25", bar: "bg-info-ink", text: "text-info-ink", count: "bg-info-ink text-info-bg" },
+  chase: { box: "bg-bad-bg ring-bad-ink/25", bar: "bg-bad-ink", text: "text-bad-ink", count: "bg-bad-ink text-bad-bg" },
+  mine: { box: "bg-accent-soft ring-accent-ink/25", bar: "bg-terracotta", text: "text-accent-ink", count: "bg-accent-ink text-accent-soft" },
+  none: { box: "bg-warn-bg ring-warn-ink/25", bar: "bg-warn-ink", text: "text-warn-ink", count: "bg-warn-ink text-warn-bg" },
+  theirs: { box: "bg-oat ring-line-strong", bar: "bg-bark", text: "text-bark", count: "bg-bark text-oat" },
+  later: { box: "bg-oat/60 ring-line-strong", bar: "bg-faint", text: "text-muted", count: "bg-muted text-oat" },
+  done: { box: "bg-ok-bg ring-ok-ink/25", bar: "bg-moss", text: "text-ok-ink", count: "bg-ok-ink text-ok-bg" },
+};
+const cycled = (i: number): Look => {
+  const l = LANE_THEMES[i % LANE_THEMES.length];
+  return { ...l, count: `${l.count} text-cream` };
+};
 const stateName = (s: CardState) => STATES.find((x) => x.id === s)!.name;
 const pressed = (on: boolean) => `btn ${on ? "border-terracotta! bg-accent-soft! text-accent-ink!" : ""}`;
 
@@ -111,7 +127,6 @@ export function BoardColumns({
   by,
   columns,
   done,
-  width,
   takesLabel,
   takesDone,
   onNew,
@@ -122,7 +137,6 @@ export function BoardColumns({
   by: ColumnsBy;
   columns: BoardColumn[];
   done: BoardEmail[] | null; // finished cards, still to file; null to leave the column out
-  width: ReturnType<typeof useStoredWidth>;
   takesLabel: (labelId: string) => boolean; // the dragged card would gain this label
   takesDone: boolean; // the dragged card isn't done yet
   onNew: (title: string) => Promise<void>;
@@ -131,7 +145,6 @@ export function BoardColumns({
 }) {
   const { labels, colorOf } = useMail();
   const count = columns.length + (done ? 1 : 0);
-  const size = cutWidth(count, width.width);
   if (!count) return <p className="paper h-fit w-full rounded-2xl border border-line p-6 text-center text-bark max-md:w-[calc(100vw-1.5rem)]">No open cards here.</p>;
   return (
     <>
@@ -144,13 +157,14 @@ export function BoardColumns({
             title={c.title}
             hint={c.hint}
             count={c.cards.length}
-            look={c.state ? STATE_LOOK[c.state] : i}
+            look={c.state ? STATE_LOOK[c.state] : cycled(i)}
+            fold={`${by}:${c.key}`}
+            folded={c.state === "later"}
+            keep={c.state === "mine"}
             dot={labelId && colorOf(labelId)}
-            size={size}
-            width={width}
             dropId={labelId && `${COL_LABEL}${labelId}`}
             takes={!!labelId && takesLabel(labelId)}
-            foot={c.state === "none" && <AddCard onNew={onNew} onFromWhatsApp={onFromWhatsApp} />}
+            foot={c.state === "mine" && <AddCard onNew={onNew} onFromWhatsApp={onFromWhatsApp} />}
           >
             {c.cards.map((p) => (
               <CardItem key={p.card.threadId} placed={p} column={c.key} showState={by !== "next"} {...act} />
@@ -164,9 +178,8 @@ export function BoardColumns({
           title="Done"
           hint="Finished cards, still to export or archive"
           count={done.length}
-          look={DONE_LOOK}
-          size={size}
-          width={width}
+          look={STATE_LOOK.done}
+          fold="next:done"
           dropId={COL_DONE}
           takes={takesDone}
           menu={
@@ -201,9 +214,10 @@ function Column({
   hint,
   count,
   look,
+  fold,
+  folded = false,
+  keep = false,
   dot,
-  size,
-  width,
   dropId,
   takes,
   menu,
@@ -214,10 +228,11 @@ function Column({
   title: string;
   hint?: string;
   count: number;
-  look: number;
+  look: Look;
+  fold: string; // where folding it is remembered
+  folded?: boolean; // to start with
+  keep?: boolean; // stays open with nothing in it (cards are added there)
   dot?: string;
-  size: React.CSSProperties;
-  width: ReturnType<typeof useStoredWidth>;
   dropId?: string;
   takes: boolean;
   menu?: React.ReactNode;
@@ -225,27 +240,46 @@ function Column({
   children: React.ReactNode;
 }) {
   const { setNodeRef, isOver } = useDroppable({ id: dropId ?? `none:${id}`, disabled: !dropId || !takes });
-  const colors = LANE_THEMES[look % LANE_THEMES.length];
+  const [kept, toggleKept] = useStoredFlag(`mte.col.${fold}`, !folded);
+  // With nothing in it, folded by itself (clicking it opens it for now).
+  const [peek, setPeek] = useState(false);
+  const empty = count === 0 && !keep;
+  const open = empty ? peek : kept;
+  const toggle = () => (empty ? setPeek(!peek) : toggleKept());
+  const target = takes ? (isOver ? "lane-over outline-3 outline-terracotta" : "outline-2 outline-terracotta/60 outline-dashed") : "";
+  // More than would fit down the screen: two cards wide, to see more at once.
+  const wide = count > ONE_WIDE;
+  // Folded: a slim strip with its name and count, still somewhere to drop.
+  if (!open)
+    return (
+      <section ref={setNodeRef} id={`col-${id}`} data-column={id} aria-label={title} className={`lane relative flex w-12 shrink-0 snap-start flex-col rounded-3xl shadow-(--elev-sunken) ring-1 transition ${look.box} ${target}`}>
+        <button onClick={toggle} aria-expanded={false} title={`Show ${title}${hint ? `. ${hint}` : ""}`} className={`flex min-h-0 flex-1 cursor-pointer flex-col items-center gap-2 rounded-3xl py-3 hover:bg-cream/40 ${look.text}`}>
+          <Chevron open={false} />
+          <span className={`rounded-full px-1.5 text-[0.6875rem] font-bold ${look.count}`}>{count}</span>
+          <h2 className="min-h-0 truncate font-display text-base font-semibold [writing-mode:vertical-rl]">{title}</h2>
+        </button>
+      </section>
+    );
   return (
     <section
       ref={setNodeRef}
       id={`col-${id}`}
       data-column={id}
       aria-label={title}
-      className={`lane animate-rise relative flex max-h-full shrink-0 snap-start flex-col rounded-3xl shadow-(--elev-sunken) ring-1 transition max-md:w-[calc(100vw-1.5rem)] md:w-[var(--w)] ${colors.box} ${
-        takes ? (isOver ? "lane-over outline-3 outline-terracotta" : "outline-2 outline-terracotta/60 outline-dashed") : ""
-      }`}
-      style={size}
+      className={`lane animate-rise relative flex max-h-full shrink-0 snap-start flex-col rounded-3xl shadow-(--elev-sunken) ring-1 transition max-md:w-[calc(100vw-1.5rem)] ${wide ? "md:grow-2 md:basis-[520px]" : "md:grow md:basis-[270px]"} ${look.box} ${target}`}
     >
-      <div className={`mx-6 h-1.5 shrink-0 rounded-b-full ${colors.bar}`} />
-      <ResizeHandle width={width.width} onResize={width.setWidth} onDone={width.save} onReset={width.reset} label="Resize columns" />
+      <div className={`mx-6 h-1.5 shrink-0 rounded-b-full ${look.bar}`} />
       <div className="flex items-center gap-2 px-3 pt-2.5 pb-1.5" title={hint}>
+        <button onClick={toggle} aria-expanded aria-label={`Fold ${title}`} title="Fold this column" className={`-mx-1 shrink-0 cursor-pointer rounded-full p-1 hover:bg-cream/60 ${look.text}`}>
+          <Chevron open />
+        </button>
         {dot && <LabelDot color={dot} className="h-3 w-3 shrink-0" />}
-        <h2 className={`min-w-0 truncate font-display text-base font-semibold ${colors.text}`}>{title}</h2>
-        <span className={`rounded-full px-2 text-[0.6875rem] font-bold text-cream ${colors.count}`}>{count}</span>
+        <h2 className={`min-w-0 truncate font-display text-base font-semibold ${look.text}`}>{title}</h2>
+        <span className={`rounded-full px-2 text-[0.6875rem] font-bold ${look.count}`}>{count}</span>
         {menu && <div className="ml-auto">{menu}</div>}
       </div>
-      <ul className="flex min-h-24 flex-1 flex-col gap-3 overflow-y-auto px-2.5 pt-0.5 pb-2.5">{children}</ul>
+      {/* The open columns share the space there is; a wide one has its cards side by side. */}
+      <ul className="grid min-h-24 flex-1 grid-cols-[repeat(auto-fill,minmax(min(100%,230px),1fr))] content-start items-start gap-3 overflow-y-auto px-2.5 pt-0.5 pb-2.5">{children}</ul>
       {foot && <div className="px-2.5 pb-2.5">{foot}</div>}
     </section>
   );
@@ -261,8 +295,8 @@ function AddCard({ onNew, onFromWhatsApp }: { onNew: (title: string) => Promise<
       round
       up
       items={[
-        { label: "Card", run: () => setAdding(true), hint: "A new card with no email. It starts here until it has a next step" },
-        { label: "From WhatsApp", run: onFromWhatsApp, hint: "Paste WhatsApp messages: they become a new card" },
+        { label: "Card", run: () => setAdding(true), hint: "A new card with no email. What you type is its first task too" },
+        { label: "From WhatsApp", run: onFromWhatsApp, hint: "Paste WhatsApp messages: they become a new card, to give a next step" },
       ]}
     />
   );
@@ -298,7 +332,7 @@ function DragCard({ card, column, onOpen }: { card: BoardEmail; column: string; 
 function CardItem({ placed: { card, state, why, who }, column, showState, onOpen, onChase }: Actions & { placed: Placed; column: string; showState: boolean }) {
   const board = useContext(CardBoardContext);
   return (
-    <li>
+    <li className="min-w-0">
       <DragCard card={card} column={column} onOpen={onOpen} />
       {(showState || why) && (
         <div className="mt-1 flex flex-wrap items-center gap-1.5 px-1 text-xs">
@@ -329,7 +363,7 @@ function CardItem({ placed: { card, state, why, who }, column, showState, onOpen
 function DoneItem({ card, onOpen, onArchive }: { card: BoardEmail; onOpen: (threadId: string) => void; onArchive: () => void }) {
   const exporter = useExport(card.threadId);
   return (
-    <li>
+    <li className="min-w-0">
       <DragCard card={card} column="done" onOpen={onOpen} />
       <div className="mt-1.5 flex flex-wrap gap-1.5 px-1">
         <button onClick={() => void exporter.run()} disabled={exporter.busy} className="btn" title="Download it as a PDF of everything on it, zipped with all its attachments">

@@ -24,15 +24,10 @@ export function labelColumns(names: string[], under: string | null): string[] {
   return out.length ? out : [""];
 }
 
-// Always there, so the board keeps its shape; New and Chase come and go.
-const KEPT: CardState[] = ["mine", "theirs", "none", "later"];
-
 export function columnsFrom(by: Exclude<ColumnsBy, "list">, cards: Placed[], o: { under: string | null; namesOf: (p: Placed) => string[]; myName: string | null }): BoardColumn[] {
   const placed = [...cards].sort(byPressing);
   if (by === "next")
-    return STATES.map((s) => ({ key: s.id, title: s.name, hint: s.hint, state: s.id, cards: placed.filter((p) => p.state === s.id) })).filter(
-      (c) => c.cards.length > 0 || KEPT.includes(c.state),
-    );
+    return STATES.map((s) => ({ key: s.id, title: s.name, hint: s.hint, state: s.id, cards: placed.filter((p) => p.state === s.id) })); // empty ones too: they show folded, so each keeps its place
   const out = new Map<string, BoardColumn>();
   const add = (key: string, p: Placed, make: () => Omit<BoardColumn, "key" | "cards">) => {
     if (!out.has(key)) out.set(key, { key, cards: [], ...make() });

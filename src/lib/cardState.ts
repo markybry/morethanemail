@@ -8,13 +8,14 @@ import { AGENT, isMine, normaliseOwner } from "./owners";
 // this, so nothing has to be dragged between them. No server code: it runs in the browser and in tests.
 
 export type CardState = "reply" | "chase" | "mine" | "none" | "theirs" | "later";
+// In the order work flows, left to right: to decide on, set for later, needing you, with someone else (then Done).
 export const STATES: { id: CardState; name: string; hint: string }[] = [
+  { id: "none", name: "No next step", hint: "No task, and nobody it's waiting on: add one, or finish it" },
+  { id: "later", name: "Later", hint: "Nothing to do until a date more than a week off" },
   { id: "reply", name: "New", hint: "A reply, or a card from the Inbox, you haven't dealt with yet" },
   { id: "chase", name: "Chase", hint: "Someone to follow up: a date has come, a week has gone by, or their task is overdue" },
   { id: "mine", name: "My move", hint: "Something for you to do now, or within a week" },
   { id: "theirs", name: "Their move", hint: "Waiting on someone else. It moves to Chase when it's time" },
-  { id: "none", name: "No next step", hint: "No task, and nobody it's waiting on: add one, or finish it" },
-  { id: "later", name: "Later", hint: "Nothing to do until a date more than a week off" },
 ];
 export const SOON_DAYS = 7; // a task of yours due within this is your move now
 
@@ -63,7 +64,7 @@ export function cardState(card: BoardEmail, c: ChaseClock): Placed {
   return place("none", "", NO_DAY, "");
 }
 
-// (Not the columns' order: with nothing planned, a card needs you before one that's with someone else.)
+// (Not the columns' order: what needs you first comes first.)
 const RANK = new Map((["reply", "chase", "mine", "none", "theirs", "later"] as CardState[]).map((s, i) => [s, i]));
 // Most pressing first: by state, then by date.
 export const byPressing = (a: Placed, b: Placed) => RANK.get(a.state)! - RANK.get(b.state)! || a.day.localeCompare(b.day) || b.card.date.localeCompare(a.card.date);

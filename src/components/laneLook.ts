@@ -21,13 +21,6 @@ export const fitWidth = (count: number) => {
   return { "--w": `max(180px, ${all}, min(190px, ${four}))` } as React.CSSProperties;
 };
 
-// Columns worked out from the cards have more under each card (why it's there,
-// buttons), so they keep a wider minimum and scroll sooner. A width the user
-// dragged for the lists can't make them narrower than that either.
-const CUT_MIN = 270;
-export const cutWidth = (count: number, chosen: number) =>
-  ({ "--w": chosen ? `${Math.max(chosen, CUT_MIN)}px` : `max(${CUT_MIN}px, (100cqw - ${count - 1}rem) / ${Math.max(count, 3)})` }) as React.CSSProperties;
-
 export const T = "t:"; // draggable card ids: "t:<card>", or "t:<card>@@<column>" where it can be in several
 export const fromId = (id: string) => id.slice(T.length).split("@@")[0];
 export const COL = "col:"; // droppable columns that aren't lists: COL_DONE, or "col:label:<id>"
