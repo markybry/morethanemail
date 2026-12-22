@@ -6,6 +6,7 @@ import { markThreadRead } from "@/app/actions";
 import { useMail } from "./MailContext";
 import type { MessageDetail, ThreadDetail } from "@/lib/mail";
 import { senderName } from "@/lib/format";
+import { myAddresses, wrongSender } from "@/lib/sendFrom";
 import { Chevron } from "./PanelToggle";
 import type { Attachment } from "@/lib/mime";
 
@@ -19,16 +20,19 @@ export function ThreadView({
   threadId,
   onLoaded,
   highlight,
+  rightSender = [],
 }: {
   threadId: string;
   onLoaded?: () => void;
   highlight?: { from: string; date: string; text: string };
+  rightSender?: string[]; // the addresses to send from here: one of the user's own sent from another says so
 }) {
   const [full, setFull] = useState(!highlight);
   const [thread, setThread] = useState<ThreadDetail | null | undefined>(undefined);
   const [error, setError] = useState("");
   const [open, setOpen] = useState<Set<string>>(new Set());
-  const { noteRead } = useMail();
+  const { noteRead, me, sendFrom } = useMail();
+  const mine = myAddresses(me, sendFrom);
   const noteReadRef = useRef(noteRead);
   noteReadRef.current = noteRead;
   const onLoadedRef = useRef(onLoaded);
@@ -130,6 +134,7 @@ export function ThreadView({
               </span>
               <span className="shrink-0">{new Date(m.date).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}</span>
             </span>
+            {wrongSender(m, rightSender, mine) && <span className="mt-1 block font-semibold text-bad-ink">⚠ Sent from {wrongSender(m, rightSender, mine)}, not {rightSender.join(" or ")}</span>}
             {/* Folded: the first few lines of what this message says, so most can be read without opening. */}
             {!open.has(m.id) && <span className="mt-1 line-clamp-3 text-sm leading-snug text-ink">{preview(m)}</span>}
           </button>

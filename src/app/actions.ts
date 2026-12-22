@@ -31,6 +31,7 @@ import {
   type MailLabel,
   type ThreadDetail,
 } from "@/lib/mail";
+import { readSendFrom, type SendFrom } from "@/lib/sendFrom";
 import { requireUser } from "@/lib/session";
 import { isThemeId } from "@/lib/themes";
 import { senderKey } from "@/lib/senders";
@@ -2113,6 +2114,20 @@ export async function setStartDate(day: string | null): Promise<string | null> {
 // ---------- ignored senders ----------
 
 const cleanAddress = (a: string) => a.trim().toLowerCase().replace(/[^\w.@+-]/g, "").slice(0, 200);
+
+// The address mail about a label goes out from; null for none. Returns them all.
+export async function setSendFrom(labelId: string, address: string | null): Promise<SendFrom> {
+  const user = await requireUser();
+  const rules = readSendFrom(user.sendFrom);
+  const a = address ? cleanAddress(address) : "";
+  if (address && !/^[^@]+@[^@]+$/.test(a)) return rules;
+  if (!labelId.startsWith("Label_")) return rules;
+  if (a) rules[labelId] = a;
+  else delete rules[labelId];
+  await db.user.update({ where: { id: user.id }, data: { sendFrom: rules } });
+  revalidatePath("/settings");
+  return rules;
+}
 
 // Silence senders (newsletters, notifications): their mail stays out of the Inbox
 // column from now on. Nothing changes in Gmail. Returns the full list.

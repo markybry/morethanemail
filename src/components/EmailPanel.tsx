@@ -10,6 +10,7 @@ import type { MailLabel } from "@/lib/mail";
 import type { BoardEmail, ChatDTO, ThreadSnapshot } from "@/lib/types";
 import { gmailLink, isLocalThread, senderName, shortDate, shortDay } from "@/lib/format";
 import { cardLabelIds, senderAddress } from "@/lib/cards";
+import { myAddresses, wrongSender } from "@/lib/sendFrom";
 import { ThreadView } from "./ThreadView";
 import { TaskList } from "./CardTasks";
 import { Meetings } from "./CardMeetings";
@@ -75,6 +76,9 @@ export function EmailPanel(p: Props) {
   const threads = email.threads.filter((t) => !isLocalThread(t.threadId));
   const emailCount = threads.length;
   const newest = threads[0];
+  const { rightSender, me, sendFrom } = useMail();
+  const right = rightSender(cardLabelIds(email));
+  const wrong = threads.map((t) => wrongSender(t, right, myAddresses(me, sendFrom))).find(Boolean);
   const exporter = useExport(email.threadId);
   const head = useRef<HTMLElement>(null);
   const rail = useRef<HTMLElement>(null);
@@ -163,6 +167,12 @@ export function EmailPanel(p: Props) {
                 )}
               </>
             )}
+            {/* Gmail picks the address itself, so it's said here, before replying. */}
+            {right.length > 0 && emailCount > 0 && (
+              <span className={wrong ? "font-semibold text-bad-ink" : ""} title="Set for its label in Settings, under Send from">
+                {wrong ? `⚠ Last sent from ${wrong}: use ${right.join(" or ")}` : `Reply from ${right.join(" or ")}`}
+              </span>
+            )}
             <KebabMenu label="More for this card" items={menu} />
             {exporter.error && <span className="text-xs text-red-700">{exporter.error}</span>}
           </div>
@@ -193,6 +203,7 @@ export function EmailPanel(p: Props) {
                       key={newest.threadId}
                       threadId={newest.threadId}
                       onLoaded={() => p.onSeenThread(newest.threadId)}
+                      rightSender={right}
                       highlight={{ from: newest.from, date: newest.date, text: newest.snippet }}
                     />
                     <div className="mt-2 flex flex-wrap items-center gap-1.5">
@@ -204,7 +215,7 @@ export function EmailPanel(p: Props) {
                 ) : (
                   email.messages.length === 0 && email.tickets.length === 0 && <p className="text-sm text-muted">No messages yet.</p>
                 )}
-                <Linked email={email} newestId={newest?.threadId} onSeenThread={p.onSeenThread} onRemoveThread={p.onRemoveThread} />
+                <Linked email={email} rightSender={right} newestId={newest?.threadId} onSeenThread={p.onSeenThread} onRemoveThread={p.onRemoveThread} />
                 {email.messages.length > 0 && <Messages email={email} onChange={onChange} />}
                 <div className="mt-3 flex flex-wrap items-start gap-1.5 border-t border-dashed border-line pt-3">
                   <AddEmail onCard={new Set(threads.map((t) => t.threadId))} onAdd={p.onAddThread} />
@@ -547,11 +558,13 @@ function AddToCard({ email, choices, onAdd }: { email: BoardEmail; choices: Card
 // added to another.
 function Linked({
   email,
+  rightSender,
   newestId,
   onSeenThread,
   onRemoveThread,
 }: {
   email: BoardEmail;
+  rightSender: string[];
   newestId?: string; // shown open above: not listed again
   onSeenThread: (threadId: string) => void;
   onRemoveThread: (threadId: string) => Promise<string | undefined>;
@@ -610,7 +623,7 @@ function Linked({
               </div>
               {open.has(t.threadId) && (
                 <div className="border-t border-line p-2">
-                  <ThreadView threadId={t.threadId} onLoaded={() => onSeenThread(t.threadId)} />
+                  <ThreadView threadId={t.threadId} rightSender={rightSender} onLoaded={() => onSeenThread(t.threadId)} />
                 </div>
               )}
             </div>

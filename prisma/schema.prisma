@@ -27,6 +27,7 @@ model User {
   knownSenders   String[]       @default([]) // domains (or webmail addresses) the user has put mail from in a status, filed or labelled: flagged in the tray
   forgottenSenders String[]     @default([]) // ones the user told it to forget: never learned again
   notWaiting     String[]       @default([]) // sent message ids that need no reply: kept off "Waiting for a reply"
+  sendFrom       Json           @default("{}") // { labelId: address }: the address mail about that label goes out from (see lib/sendFrom)
   agentRules     Json           @default("{}") // per kind of change: "propose" (agents ask first) or "act"; missing: the default (see lib/agentRules)
   templatesSeeded   Boolean     @default(false) // the built-in lane templates have been copied in, to edit as the user's own
   defaultTemplateId String? // the template a new board starts with (Settings); none or gone: the first one

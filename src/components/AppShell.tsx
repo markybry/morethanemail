@@ -2,6 +2,7 @@
 
 import { Suspense, useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
+import type { SendFrom } from "@/lib/sendFrom";
 import type { ThemeId } from "@/lib/themes";
 import { MailProvider } from "./MailContext";
 import { SearchBar } from "./SearchBar";
@@ -12,13 +13,13 @@ import { Logo } from "./Logo";
 import { NavProgress } from "./NavProgress";
 import { BoardToggles, LeftToggle } from "./PanelToggle";
 
-type User = { name: string; email: string; isDemo: boolean; ignoredSenders: string[]; allowedSenders: string[] };
+type User = { name: string; email: string; isDemo: boolean; ignoredSenders: string[]; allowedSenders: string[]; sendFrom: SendFrom };
 
 // The signed-in frame: sidebar plus page. Phones get a top bar with a menu button.
 export function AppShell({ user, theme, children }: { user: User; theme: ThemeId; children: React.ReactNode }) {
   return (
     <ThemeProvider initial={theme}>
-      <MailProvider me={user.email} myName={user.name} senders={{ ignored: user.ignoredSenders, allowed: user.allowedSenders }}>
+      <MailProvider me={user.email} myName={user.name} senders={{ ignored: user.ignoredSenders, allowed: user.allowedSenders }} initialSendFrom={user.sendFrom}>
         <Frame user={user}>{children}</Frame>
       </MailProvider>
     </ThemeProvider>

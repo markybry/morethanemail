@@ -42,6 +42,7 @@ import { logChase } from "./chaseSave";
 import { dayOf, HOME_ZONE, homeMidnight, plusDays } from "./day";
 import { relate, relatedTo, unrelate } from "./relations";
 import { parseChat } from "./chatPaste";
+import { myAddresses, readSendFrom, sendFromFor, wrongSender } from "./sendFrom";
 import { hasInlineReplies, stripQuoted } from "./quoted";
 import { expireProposals } from "./staleProposals";
 import { getAttachmentBytes, getThread, mailErrorMessage, threadAttachments } from "./mail";
@@ -126,6 +127,15 @@ async function relatedOut(userId: string, cardId: string) {
   return rows.length
     ? rows.map((r) => ({ id: r.id, number: r.number !== null ? `#${r.number}` : undefined, title: r.title, state: r.state, list: r.list, where_its_at: r.whereItsAt || undefined, note: r.note || undefined }))
     : undefined;
+}
+
+// The address the user sends from for these labels (Settings), and which of their
+// messages went from another one.
+function senderCheck(b: Pick<Board, "labels" | "user">, labelIds: string[]) {
+  const rules = readSendFrom(b.user.sendFrom);
+  const right = sendFromFor(labelIds, (id) => b.labels.find((l) => l.id === id)?.name, rules);
+  const mine = myAddresses(b.user.email, rules);
+  return { send_from: right.length ? right.join(" or ") : undefined, wrong: (m: { from: string; sent?: boolean }) => (wrongSender(m, right, mine) ? { sent_from_wrong_address: true } : {}) };
 }
 
 // Changes proposed on a card and waiting for the user.
@@ -424,7 +434,7 @@ export function mcpServer(ctx: Ctx) {
     {
       title: "Get a card",
       description:
-        "One card in full, brief first (where it's at, who it's waiting on, decisions, things to watch, files), then its tasks in order, related cards, notes, emails (newest first, with their attachments' names), chat, proposals waiting for the user, what agents last did on it, and history.",
+        "One card in full, brief first (where it's at, who it's waiting on, decisions, things to watch, files), then its tasks in order, related cards, notes, emails (newest first, with their attachments' names), chat, proposals waiting for the user, what agents last did on it, and history. send_from is the address the user sends from for this card: draft and send its emails from that one, and say so if one went from another (sent_from_wrong_address).",
       inputSchema: { card_id: z.string() },
       annotations: { readOnlyHint: true },
     },
@@ -433,6 +443,7 @@ export function mcpServer(ctx: Ctx) {
       const e = await cardFor(b.user.id, card_id);
       if (typeof e === "string") return fail(e);
       const lane = listOf(b, e.threadId);
+      const sender = senderCheck(b, cardLabelIds(e));
       return ok({
         id: e.threadId,
         number: e.number !== null ? `#${e.number}` : undefined,
@@ -441,6 +452,7 @@ export function mcpServer(ctx: Ctx) {
         list: lane ? listName(b.lanes, lane) : null,
         labels: labelNames(b, cardLabelIds(e)),
         state: stateOf(e, !!lane),
+        send_from: sender.send_from,
         ...needsAction(e),
         // What's going on: read this first.
         brief: { ...briefOut({ ...e.brief, whereItsAt: e.summary }), ...chaseDates(e) },
@@ -459,6 +471,7 @@ export function mcpServer(ctx: Ctx) {
                 threadId: t.threadId,
                 subject: t.subject,
                 from: t.from,
+                ...sender.wrong(t),
                 date: t.date,
                 snippet: t.snippet,
                 labels: labelNames(b, t.labelIds),
@@ -496,12 +509,16 @@ export function mcpServer(ctx: Ctx) {
         throw new Error(mailErrorMessage(e));
       });
       if (!thread) return fail(`No email ${thread_id}.`);
+      // Its labels, and its card's.
+      const row = await db.email.findUnique({ where: { userId_threadId: { userId: user.id, threadId: thread_id } }, select: { labelIds: true, parent: { select: { labelIds: true } } } });
+      const sender = senderCheck({ user, labels: await listLabels(user).catch(() => []) }, [...(row?.labelIds ?? []), ...(row?.parent?.labelIds ?? [])]);
       let msgs = thread.messages.map((m) => {
         const whole = textOf(m);
         const inline = hasInlineReplies(whole);
         const text = full ? whole : stripQuoted(whole);
         return {
           from: m.from,
+          ...sender.wrong(m),
           to: m.to,
           date: m.date,
           text: text.length > 20_000 ? `${text.slice(0, 20_000)}… [cut: ${text.length} characters]` : text,
@@ -513,7 +530,7 @@ export function mcpServer(ctx: Ctx) {
       if (last) msgs = msgs.slice(-last);
       // Kept within reach: the oldest go first when it's too long.
       while (msgs.length > 1 && msgs.reduce((n, m) => n + m.text.length, 0) > 60_000) msgs = msgs.slice(1);
-      return ok({ subject: thread.subject, messages: msgs, ...(msgs.length < total ? { earlier_not_shown: total - msgs.length } : {}) });
+      return ok({ subject: thread.subject, send_from: sender.send_from, messages: msgs, ...(msgs.length < total ? { earlier_not_shown: total - msgs.length } : {}) });
     }),
   );
 

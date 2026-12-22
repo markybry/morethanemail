@@ -81,6 +81,7 @@ export type MessageDetail = {
   html: string | null;
   text: string | null;
   attachments: Attachment[];
+  sent?: boolean; // the user sent it, from any of their addresses
 };
 
 export type ThreadDetail = { threadId: string; subject: string; messages: MessageDetail[]; unread?: boolean }; // unread: a message is unread in Gmail
@@ -577,6 +578,7 @@ export async function getThread(user: User, threadId: string): Promise<ThreadDet
     date: messageDate(m),
     subject: header(m, "Subject"),
     ...parseMessageParts(m.id!, m.payload),
+    sent: !!m.labelIds?.includes("SENT"),
   }));
   const unread = (t.data.messages ?? []).some((m) => m.labelIds?.includes("UNREAD"));
   return { threadId, subject: messages[0]?.subject || "(no subject)", messages, unread };

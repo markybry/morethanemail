@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { startNavigation } from "./NavProgress";
 import { useRouter } from "next/navigation";
-import { allowSender, forgetSender, revokeMcpGrant, setStartDate, unallowSender, unignoreSender } from "@/app/actions";
+import { allowSender, forgetSender, revokeMcpGrant, setSendFrom, setStartDate, unallowSender, unignoreSender } from "@/app/actions";
 import { fetchChats } from "@/lib/reads";
 import { clearAll } from "@/lib/clientCache";
 import type { ChatDTO } from "@/lib/types";
@@ -39,6 +39,7 @@ export function SettingsForm({ user, ignoredSenders, allowedSenders, knownSender
       <Allowed initial={allowedSenders} />
       <Known initial={knownSenders} />
       <Ignored initial={ignoredSenders} />
+      <SendFromCard />
       <Pinned />
       <WhatsApp />
       <ConnectedApps url={mcp.url} initial={mcp.connected} />
@@ -234,6 +235,78 @@ function Pinned() {
           Pin
         </button>
       </div>
+    </Card>
+  );
+}
+
+// The address to reply from, per label: shown on its cards, with a warning on
+// mail that went from another one.
+function SendFromCard() {
+  const { labels, sendFrom, setSendFrom: show, me } = useMail();
+  const [label, setLabel] = useState("");
+  const [address, setAddress] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const path = (id: string) => labels.find((l) => l.id === id)?.name.split("/").join(" › ") ?? "(label removed)";
+  const save = async (id: string, to: string | null) => {
+    setBusy(true);
+    setError("");
+    try {
+      const rules = await setSendFrom(id, to);
+      show(rules);
+      if (to && !rules[id]) setError("That doesn't look like an email address.");
+      else if (to) {
+        setLabel("");
+        setAddress("");
+      }
+    } catch {
+      setError("Couldn't save that. Try again.");
+    }
+    setBusy(false);
+  };
+  return (
+    <Card title="Send from" hint="The address to use for a label and those under it. Its cards say so beside Gmail, and mark mail of yours that went from another address.">
+      <ul className="space-y-1.5">
+        {Object.entries(sendFrom).map(([id, a]) => (
+          <li key={id} className="list-row flex items-center gap-2 px-3 py-1.5 text-sm">
+            <span className="min-w-0 flex-1">
+              <span className="block truncate font-semibold text-walnut">{path(id)}</span>
+              <span className="block truncate text-bark">{a}</span>
+            </span>
+            <button disabled={busy} onClick={() => void save(id, null)} className="btn shrink-0">
+              Remove
+            </button>
+          </li>
+        ))}
+      </ul>
+      <form
+        className="mt-2 flex flex-wrap gap-1.5"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void save(label, address);
+        }}
+      >
+        <select value={label} onChange={(e) => setLabel(e.target.value)} aria-label="Label" className="field min-w-0 flex-1 rounded-xl px-2 py-1 text-sm">
+          <option value="">Choose a label…</option>
+          {labels
+            .filter((l) => l.id.startsWith("Label_") && !sendFrom[l.id])
+            .map((l) => (
+              <option key={l.id} value={l.id}>
+                {l.name.split("/").join(" › ")}
+              </option>
+            ))}
+        </select>
+        <input type="email" list="my-addresses" value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Address to send from" aria-label="Address to send from" className="field min-w-0 flex-1 rounded-xl px-2.5 py-1.5 text-sm" />
+        <datalist id="my-addresses">
+          {[...new Set([me, ...Object.values(sendFrom)])].map((a) => (
+            <option key={a} value={a} />
+          ))}
+        </datalist>
+        <button disabled={busy || !label || !address.includes("@")} className="btn btn-add shrink-0 disabled:opacity-50">
+          + Add
+        </button>
+      </form>
+      {error && <p className="mt-1 text-sm text-bad-ink">{error}</p>}
     </Card>
   );
 }
