@@ -1,5 +1,6 @@
 "use client";
 
+import { alike, keywords } from "@/lib/words";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { allowSender, backToInbox, createWorkspace, ignoreSenders, trashCard, triageThreads, unignoreSender, untrashCard, untriageThreads } from "@/app/actions";
 import { fetchMoreTriage, fetchRecentlyArchived, suggestLabels } from "@/lib/reads";
@@ -177,10 +178,27 @@ export function InboxView({ ignoredSenders, allowedSenders }: { ignoredSenders: 
     if (curIndex >= 0) lastIndex.current = curIndex;
   }, [curIndex]);
   const current = currentId ? emails[currentId] : undefined;
-  const likely = useMemo(
-    () => (current ? (suggested[current.threadId] ?? []).filter((x) => labelNames.has(x.id)) : []),
-    [current, suggested, labelNames],
-  );
+  // Those from what's been filed before, then labels whose own name is (near
+  // enough) in the subject or the sender's address.
+  const likely = useMemo(() => {
+    if (!current) return [];
+    const found = (suggested[current.threadId] ?? []).filter((x) => labelNames.has(x.id));
+    const have = new Set(found.map((x) => x.id));
+    const inSubject = keywords(current.subject);
+    const inSender = keywords((senderAddress(current.from).split("@")[1] ?? "").replace(/\.(co|com|org|net|gov|ac)\b.*$/, ""));
+    const named = [...labelNames]
+      .flatMap(([id, path]) => {
+        if (!id.startsWith("Label_") || have.has(id)) return [];
+        const name = keywords(path.split("/").pop()!);
+        const hits = (words: string[]) => name.filter((n) => words.some((w) => alike(n, w))).length;
+        const [subject, sender] = [hits(inSubject), hits(inSender)];
+        if (!subject && !sender) return [];
+        return [{ id, score: Math.max(subject, sender) / name.length, why: subject ? "Named in the subject" : "Named in their address" }];
+      })
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 3);
+    return [...found, ...named.map(({ id, why }) => ({ id, why }))];
+  }, [current, suggested, labelNames]);
 
   // Others picked to go with it (the same sender's, or ticked in the list).
   const [extra, setExtra] = useState<Set<string>>(new Set());

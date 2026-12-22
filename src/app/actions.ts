@@ -1,5 +1,6 @@
 "use server";
 
+import { alike, keywords, stem } from "@/lib/words";
 import { revalidatePath } from "next/cache";
 import { db } from "@/lib/db";
 import { exportToken, exportUrl } from "@/lib/cardExport";
@@ -2331,6 +2332,7 @@ export async function backToInbox(threadIds: string[]): Promise<{ labelIds: Reco
 // already filed (a reply to something under a label); an open card with the
 // sender (live correspondence); where their mail has gone before, counting
 // recent mail more than old, their own address more than their organisation's.
+// Then words the subject shares with filed mail (see subjectWords).
 // Mail the app hasn't seen yet is looked up in Gmail, one search for all the
 // senders it knows nothing about.
 export type LabelSuggestion = { id: string; why: string };
@@ -2343,6 +2345,8 @@ const refsIn = (s: string) =>
   [...new Set(s.split(/[^A-Za-z0-9/-]+/).map((t) => t.replace(/^[-/]+|[-/]+$/g, "")))].filter(
     (t) => t.length >= 5 && /\d/.test(t) && !/^\d{1,4}[-/]\d{1,2}([-/]\d{1,4})?$/.test(t),
   );
+// The first few words of a subject to match on.
+const subjectWords = (s: string) => keywords(s.replace(SUBJECT_PREFIX, "")).slice(0, 6);
 const agoText = (d: Date) => {
   const days = Math.floor((Date.now() - d.getTime()) / 86_400_000);
   return days < 1 ? "today" : days < 14 ? `${days}d ago` : days < 60 ? `${Math.round(days / 7)}w ago` : `${Math.round(days / 30)}mo ago`;
@@ -2353,7 +2357,7 @@ export async function suggestLabels(items: SuggestItem[]): Promise<Record<string
   const list = (Array.isArray(items) ? items : [])
     .filter((i) => i && typeof i.threadId === "string" && typeof i.from === "string")
     .slice(0, 100)
-    .map((i) => ({ threadId: i.threadId, address: senderAddress(i.from), key: senderKey(i.from), subject: normSubject(String(i.subject ?? "")), refs: refsIn(String(i.subject ?? "")) }));
+    .map((i) => ({ threadId: i.threadId, address: senderAddress(i.from), key: senderKey(i.from), subject: normSubject(String(i.subject ?? "")), refs: refsIn(String(i.subject ?? "")), words: subjectWords(String(i.subject ?? "")) }));
   if (!list.length) return {};
   const keys = [...new Set(list.flatMap((i) => [i.key, i.address]).filter((k): k is string => !!k))];
   const subjects = [...new Set(list.map((i) => i.subject).filter((x) => x.length >= 8))];
@@ -2367,7 +2371,8 @@ export async function suggestLabels(items: SuggestItem[]): Promise<Record<string
     parent: { select: { labelIds: true } },
     placements: { select: { archivedAt: true, lane: { select: { finished: true } } } },
   } as const;
-  const [fromRows, subjectRows] = await Promise.all([
+  const words = [...new Set(list.flatMap((i) => i.words))].slice(0, 60);
+  const [fromRows, subjectRows, wordRows] = await Promise.all([
     db.email.findMany({
       where: { userId: user.id, OR: keys.map((k) => ({ from: { contains: k, mode: "insensitive" as const } })) },
       orderBy: { date: "desc" },
@@ -2379,6 +2384,14 @@ export async function suggestLabels(items: SuggestItem[]): Promise<Record<string
           where: { userId: user.id, OR: [...subjects, ...refs].map((x) => ({ subject: { contains: x, mode: "insensitive" as const } })) },
           orderBy: { date: "desc" },
           take: 500,
+          select,
+        })
+      : Promise.resolve([]),
+    words.length
+      ? db.email.findMany({
+          where: { userId: user.id, OR: words.map((w) => ({ subject: { contains: w, mode: "insensitive" as const } })) },
+          orderBy: { date: "desc" },
+          take: 1500,
           select,
         })
       : Promise.resolve([]),
@@ -2415,6 +2428,29 @@ export async function suggestLabels(items: SuggestItem[]): Promise<Record<string
     }
   }
 
+  const sameWords = wordRows.map(toRow).filter((r) => r.labels.length).map((r) => ({ ...r, words: new Set(subjectWords(r.subject)) }));
+  // Words no filed mail in the app has, on mail nothing else points anywhere:
+  // search Gmail's labelled mail for them.
+  const unfound = [
+    ...new Set(
+      list
+        .filter((i) => !senderRows.some((r) => senderAddress(r.from) === i.address || (i.key && senderKey(r.from) === i.key)))
+        .flatMap((i) => i.words)
+        .filter((w) => !sameWords.some((r) => [...r.words].some((x) => alike(x, w)))),
+    ),
+  ].slice(0, 12);
+  if (unfound.length && !user.isDemo) {
+    try {
+      const { threads } = await listSearches(user, unfound.map((w) => ({ q: `subject:(${w} OR ${w}s) has:userlabels`, max: 20 }))); // Gmail matches whole words only
+      for (const t of threads) {
+        const labels = t.labelIds.filter((l) => l.startsWith("Label_"));
+        if (labels.length) sameWords.push({ threadId: t.threadId, from: t.from, subject: t.subject, date: new Date(t.date), labels, open: false, words: new Set(subjectWords(t.subject)) });
+      }
+    } catch (e) {
+      console.error("suggestLabels: Gmail subject search failed", e);
+    }
+  }
+
   const out: Record<string, LabelSuggestion[]> = {};
   for (const item of list) {
     const score = new Map<string, number>();
@@ -2448,6 +2484,20 @@ export async function suggestLabels(items: SuggestItem[]): Promise<Record<string
         tally.set(l, { n: t.n + 1, last: t.last > r.date ? t.last : r.date, own: t.own || own });
       }
     }
+    // A word counts for less the more labels it turns up under; past four it says nothing.
+    const byWord = new Map<string, number>();
+    const matched = new Map<string, string>();
+    for (const word of item.words) {
+      const labels = new Set(sameWords.filter((r) => r.threadId !== item.threadId && [...r.words].some((w) => alike(w, word))).flatMap((r) => r.labels));
+      if (labels.size > 4) continue;
+      for (const l of labels) {
+        byWord.set(l, (byWord.get(l) ?? 0) + 1 / labels.size);
+        if (!matched.has(l)) matched.set(l, word);
+      }
+    }
+    // Shown as the subject writes it, not cut to its stem.
+    const asWritten = (word: string) => item.subject.split(/[^\p{L}\p{N}'’]+/u).find((w) => stem(w) === word) ?? word;
+    for (const [l, points] of byWord) give(l, Math.min(2, points), 1, `“${asWritten(matched.get(l)!)}” in subjects there`);
     const ranked = [...score].filter(([, v]) => v >= 0.25).sort((a, b) => b[1] - a[1]).slice(0, 5);
     if (!ranked.length) continue;
     out[item.threadId] = ranked.map(([id]) => {

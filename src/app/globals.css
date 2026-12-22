@@ -1472,6 +1472,19 @@ html[data-motion="off"] *::after {
     transform: translate(calc(-50% + var(--dx) * 1.15), calc(-50% + var(--dy) + var(--fall))) rotate(var(--turn)) scale(0.8);
   }
 }
+/* A strip of ticker tape, fluttering down the screen. */
+.tickertape {
+  position: absolute;
+  top: -40px;
+  width: 6px;
+  border-radius: 2px;
+  animation: tickertape linear both;
+}
+@keyframes tickertape {
+  to {
+    transform: translate(var(--drift), calc(100vh + 60px)) rotate(var(--turn)) rotateY(1080deg);
+  }
+}
 @keyframes burst-ring {
   from {
     opacity: 0.7;

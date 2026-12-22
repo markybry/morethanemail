@@ -121,7 +121,64 @@ export function Bursts() {
   );
 }
 
-// ---------- a visitor when triage empties ----------
+// ---------- a fanfare or a visitor when triage empties ----------
+
+const PARADE: ThemeId[] = ["studio", "light", "dark"];
+const PARADE_MS = 4800;
+
+export function Visitor(p: { lift: boolean; onDone: () => void }) {
+  const { theme } = useTheme();
+  return PARADE.includes(theme.id) ? <Fanfare onDone={p.onDone} /> : <Walker {...p} />;
+}
+
+// Ticker tape over the whole screen, and the news in the middle. With animation
+// off, just the news.
+function Fanfare({ onDone }: { onDone: () => void }) {
+  const { theme } = useTheme();
+  const [strips] = useState(() =>
+    canMove()
+      ? Array.from({ length: 110 }, (_, i) => ({
+          left: Math.random() * 100,
+          length: 10 + Math.random() * 22,
+          delay: Math.random() * 1400,
+          time: 2200 + Math.random() * 1200,
+          drift: Math.random() * 160 - 80,
+          turn: (Math.random() < 0.5 ? -1 : 1) * (360 + Math.random() * 900),
+          color: `var(--lane-${(i % 6) + 1}-bar)`,
+        }))
+      : [],
+  );
+  useEffect(() => {
+    const t = setTimeout(onDone, PARADE_MS);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once
+  }, []);
+  return (
+    <div className="pointer-events-none fixed inset-0 z-50 overflow-hidden">
+      {strips.map((t, i) => (
+        <span
+          key={i}
+          aria-hidden
+          className="tickertape"
+          style={
+            {
+              left: `${t.left}%`,
+              height: t.length,
+              background: t.color,
+              animationDelay: `${t.delay}ms`,
+              animationDuration: `${t.time}ms`,
+              "--drift": `${t.drift}px`,
+              "--turn": `${t.turn}deg`,
+            } as React.CSSProperties
+          }
+        />
+      ))}
+      <div role="status" className="card-tactile animate-pop absolute top-1/3 left-1/2 w-max max-w-[85vw] -translate-x-1/2 rounded-2xl px-6 py-3 text-center font-display text-2xl font-bold text-walnut">
+        {theme.text.sorted}
+      </div>
+    </div>
+  );
+}
 
 const IN_MS = 2400;
 const STAY_MS = 3600;
@@ -129,7 +186,7 @@ const OUT_MS = 2600;
 
 // Walks in along the bottom of the board, says its piece and walks off. With
 // animation off it just stands there for a moment.
-export function Visitor({ lift, onDone }: { lift: boolean; onDone: () => void }) {
+function Walker({ lift, onDone }: { lift: boolean; onDone: () => void }) {
   const { theme } = useTheme();
   const [moves] = useState(canMove);
   const [phase, setPhase] = useState<"in" | "stay" | "out">(moves ? "in" : "stay");
@@ -260,24 +317,7 @@ function Character({ theme }: { theme: ThemeId }) {
           $ triage<span className="visitor-caret ml-1 inline-block h-4 w-2 bg-terracotta align-middle" />
         </div>
       );
-    default: // an ink cat
-      return svg(
-        <>
-          <g {...ink}>
-            <path className="leg" d="M26 51v11" />
-            <path className="leg leg-b" d="M33 51v11" />
-            <path className="leg" d="M57 51v11" />
-            <path className="leg leg-b" d="M64 51v11" />
-          </g>
-          <g className="torso">
-            <path {...ink} className="visitor-tail" d="M23 34c-9-2-15-10-10-20" />
-            <path {...ink} fill="var(--color-cream)" d="M22 53c-4-12 0-24 10-24h24c6 0 10 5 11 11l0 13z" />
-            <path {...ink} fill="var(--color-cream)" d="M60 14l2-9 7 5h8l7-5 2 9c3 12-3 19-13 19s-16-7-13-19z" />
-            <circle cx="69" cy="20" r="1.9" fill="currentColor" />
-            <circle cx="79" cy="20" r="1.9" fill="currentColor" />
-            <path {...ink} strokeWidth={2} stroke="var(--color-terracotta)" d="M71.5 26c1.3 1.6 2.5 1.6 2.5 0 0 1.6 1.2 1.6 2.5 0" />
-          </g>
-        </>,
-      );
+    default: // the plain themes have a ticker-tape parade instead (see Fanfare)
+      return null;
   }
 }

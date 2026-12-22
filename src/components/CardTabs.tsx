@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useDroppable } from "@dnd-kit/core";
 import { AllDot } from "./AllDot";
 import { LabelDot } from "./LabelDot";
 import { LabelEdge } from "./LabelEdge";
@@ -10,6 +11,7 @@ export type CardTab = { id: string; title: string; number: number | null; labelI
 
 const LABEL = "label:";
 export const ALL = "INBOX"; // the board of everything, by its label id
+export const TAB_DROP = "tabdrop:"; // a label's tab, as somewhere to drop a card (then its label id)
 export const labelTab = (labelId: string) => LABEL + labelId;
 export const tabLabelId = (id: string) => (id.startsWith(LABEL) ? id.slice(LABEL.length) : null);
 
@@ -56,8 +58,10 @@ function Strip({ tabs, active, onSelect, onClose, onMove }: Props) {
   return (
     <nav ref={strip} aria-label="Open tabs" className="flex h-10 shrink-0 items-end gap-1 overflow-x-auto bg-oat px-2 shadow-[inset_0_-1px_0_var(--color-line-strong)] [scrollbar-width:none] max-md:hidden">
       {tabs.map((t) => (
+        <Droppable key={t.id} labelId={t.label ? tabLabelId(t.id) : null}>
+          {(drop, over_) => (
         <div
-          key={t.id}
+          ref={drop}
           draggable
           onDragStart={(e) => {
             e.dataTransfer.effectAllowed = "move";
@@ -80,7 +84,7 @@ function Strip({ tabs, active, onSelect, onClose, onMove }: Props) {
             setDragging(null);
             setOver(null);
           }}
-          className={`${shape(active === t.id, !!t.label)} max-w-60 min-w-28 ${dragging === t.id ? "opacity-50" : ""} ${over === t.id ? "shadow-[inset_3px_0_0_var(--color-terracotta)]" : ""}`}
+          className={`${shape(active === t.id, !!t.label)} max-w-60 min-w-28 ${dragging === t.id ? "opacity-50" : ""} ${over === t.id ? "shadow-[inset_3px_0_0_var(--color-terracotta)]" : ""} ${over_ ? "ring-2 ring-terracotta ring-inset" : ""}`}
         >
           {!t.label && <LabelEdge labelIds={t.labelIds} className="w-1" />}
           <button
@@ -105,6 +109,8 @@ function Strip({ tabs, active, onSelect, onClose, onMove }: Props) {
             ×
           </button>
         </div>
+          )}
+        </Droppable>
       ))}
       {/* Dropped past the last tab: to the end. */}
       {dragging && (
@@ -121,6 +127,13 @@ function Strip({ tabs, active, onSelect, onClose, onMove }: Props) {
       )}
     </nav>
   );
+}
+
+// A label's tab takes a card dropped on it (All's doesn't: nothing to add).
+function Droppable({ labelId, children }: { labelId: string | null; children: (ref: (el: HTMLElement | null) => void, over: boolean) => React.ReactNode }) {
+  const off = !labelId || labelId === ALL;
+  const { setNodeRef, isOver } = useDroppable({ id: `${TAB_DROP}${labelId ?? ""}`, disabled: off });
+  return children(off ? () => {} : setNodeRef, !off && isOver);
 }
 
 // On a phone: a picker of the open tabs, and × for the one showing.

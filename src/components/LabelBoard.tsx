@@ -27,11 +27,12 @@ import { fetchChats, refreshEmails } from "@/lib/reads";
 import type { ChatDTO, BoardEmail, LaneCustom, LaneDTO, LaneTemplateDTO, ThreadSnapshot, WorkspaceDTO } from "@/lib/types";
 import { CardFace, CardBoardContext, type CardAge, type DropLine } from "./CardFace";
 import { EmailPanel, UNSORTED, type CardChoice, type CardNav } from "./EmailPanel";
-import { ALL, CardTabs, keptTabs, labelTab, tabLabelId, type CardTab } from "./CardTabs";
-import { awaitingAction, byCardDate, cardLabelIds, hasOwnLabel, latestThread, openInGmail, senderAddress } from "@/lib/cards";
+import { ALL, TAB_DROP, CardTabs, keptTabs, labelTab, tabLabelId, type CardTab } from "./CardTabs";
+import { byCardDate, cardLabelIds, hasOwnLabel, latestThread, openInGmail, senderAddress } from "@/lib/cards";
 import { senderKey } from "@/lib/senders";
 import { useMail } from "./MailContext";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { requestCardFocus, type CardFocus } from "@/lib/cardFocus";
 import { startNavigation } from "./NavProgress";
 import { ConfirmButton, InlineEdit, KebabMenu } from "./ui";
@@ -118,6 +119,7 @@ const REFRESH_MS = 10 * 60_000;
 type Row = { key: string; labelId: string | null; name: string; path: string };
 
 type Columns = { lanes: LaneDTO[]; unsorted: string[] };
+const HEAD = "rowhead:"; // a row's heading bar (then lane#row): dropped there, a card gets its label
 const TABS_KEY = "mte.cardTabs"; // the labels and cards left open as tabs, in this browser
 
 const snapshotOf = (e: BoardEmail): ThreadSnapshot => ({
@@ -631,12 +633,11 @@ export function LabelBoard({
           threadIds: [l, ...lanes.filter((x) => x.id !== l.id)]
             .filter((x) => columns.get(x.id) === l.id)
             .flatMap((x) => x.threadIds)
-            .filter((t) => inLens(emails[t]))
-            // Awaiting action (new, replied to, task overdue): first. A stable sort keeps the rest in order.
-            .sort((a, b) => Number(awaitingAction(emails[b], fromMe(emails[b]))) - Number(awaitingAction(emails[a], fromMe(emails[a])))),
+            // In the order they were put: nothing jumps to the top by itself.
+            .filter((t) => inLens(emails[t])),
         }))
         .filter((l) => (l.hidden ? l.threadIds.length > 0 : true)),
-    [board, lanes, columns, emails, inLens, fromMe],
+    [board, lanes, columns, emails, inLens],
   );
   const inFirstColumn = useMemo(() => unsorted.filter((t) => inLens(emails[t])), [unsorted, emails, inLens]);
   // A label's first column: what's left to triage (not in a status, not filed).
@@ -747,9 +748,15 @@ export function LabelBoard({
     // Over the Lanes tab: held there, the lanes open.
     const tab = hits.filter((h) => String(h.id).startsWith(VIEW_DROP));
     if (tab.length) return listDrag ? tab : [];
+    // On a label's tab: it gets that label.
+    const labelDrop = hits.filter((h) => String(h.id).startsWith(TAB_DROP));
+    if (labelDrop.length) return labelDrop;
     // Over the dock: never a card scrolled out of sight behind it.
     const dock = hits.filter((h) => h.id === DOCK_ID);
     if (dock.length) return dock;
+    // A heading stays on top of the cards scrolled under it.
+    const head = hits.filter((h) => String(h.id).startsWith(HEAD));
+    if (head.length) return head;
     const cardHits = hits.filter((h) => String(h.id).startsWith(T));
     // Over itself: nothing changes.
     if (cardHits.some((h) => h.id === args.active.id)) return [{ id: args.active.id }];
@@ -801,17 +808,16 @@ export function LabelBoard({
       };
     });
 
-  // Put in a list on a label's board: a card from outside the label (mail with no
-  // label yet, dragged in from the Inbox view) gets the label, so it stays on this
-  // board; on All, an unlabelled card dropped in a label's row gets that label.
-  // Nothing else: dropping never swaps a card's labels (rows only group);
-  // labels change through the picker (L), never by where a card lands.
+  // Dropped on a row's heading, a card gets that label as well. And put in a list on
+  // a label's board, a card from outside the label (mail with no label yet, dragged
+  // in from the Inbox view) gets the label, so it stays on this board.
+  // Nothing else: dropping only ever adds, never swaps or takes off a label.
   // `placed`: the save of its list. Gmail's labels are written after it, or that
   // save (which carries the card's labels as they were) could land last and put
   // the old ones back.
   async function labelForRow(threadId: string, _rowKey: string | undefined, placed: Promise<boolean>, give?: string) {
     const e = emails[threadId];
-    // give: on All, an unlabelled card dropped in a label's row takes that label.
+    // give: the label of the row it was dropped in.
     if (!e || (!give && (!lens || inLens(e)))) return;
     const add = give ?? lens!.labelId;
     const was = new Map(e.threads.map((t) => [t.threadId, t.labelIds]));
@@ -829,6 +835,22 @@ export function LabelBoard({
       updated.set(t, res.labelIds);
     }
     setCardLabels(threadId, new Map([...was].map(([t, ids]) => [t, updated.get(t) ?? ids])));
+    if (!give || !updated.size) return;
+    // Easy to do by accident while moving a card, so it can be taken back.
+    setUndo({
+      text: `Added ${(labelNames.get(add) ?? "the label").split("/").join(" › ")} to “${e.title}”.`,
+      run: async () => {
+        setUndo(null);
+        const back = new Map<string, string[]>();
+        for (const [t] of updated) {
+          if (was.get(t)?.includes(add)) continue;
+          const res = await setEmailLabels(t, [], [add]);
+          if (res.error || !res.labelIds) return setSaveError(res.error ?? "Couldn't take the label off.");
+          back.set(t, res.labelIds);
+        }
+        setCardLabels(threadId, back);
+      },
+    });
     boardChanged();
   }
 
@@ -895,9 +917,10 @@ export function LabelBoard({
     setDropLine(spot && spot.kind !== LINK ? { id: spot.id, after: spot.kind === AFTER } : null);
     const filing = fileTargetOf(collisions);
     setFileDrop({ over: filing || null });
-    setOverSide(filing !== null);
+    const onTab = String(over?.id ?? "").startsWith(TAB_DROP);
+    setOverSide(filing !== null || onTab); // small, so what it's over shows
     const cols = { lanes, unsorted };
-    const target = spot ? columnOf(containerOf(spot.id, cols)) : over ? columnOf(targetOf(String(over.id), cols)) : undefined;
+    const target = spot ? columnOf(containerOf(spot.id, cols)) : over && !onTab ? columnOf(targetOf(String(over.id).replace(HEAD, LANE), cols)) : undefined;
     setOverLane(target && target !== UNSORTED ? target : null);
   }
 
@@ -919,6 +942,15 @@ export function LabelBoard({
       armLink(null);
       setDropLine(null);
       if (shownLanes[0] && snap?.from !== shownLanes[0].id) await place(id, shownLanes[0].id);
+      return;
+    }
+    // On a label's tab: the label goes on, and the card stays where it was.
+    if (String(over?.id ?? "").startsWith(TAB_DROP)) {
+      if (snap) apply(snap);
+      armLink(null);
+      setDropLine(null);
+      const labelId = String(over!.id).slice(TAB_DROP.length);
+      if (emails[id] && !cardLabelIds(emails[id]).includes(labelId)) await labelForRow(id, undefined, Promise.resolve(true), labelId);
       return;
     }
     const spot = spotOf(collisions);
@@ -944,7 +976,8 @@ export function LabelBoard({
     }
     const cols = { lanes, unsorted };
     // Let go over the middle of a card before it was held long enough: placed above it.
-    const overId = spot ? `${T}${spot.id}` : over ? String(over.id) : undefined;
+    const onHead = String(over?.id ?? "").startsWith(HEAD);
+    const overId = spot ? `${T}${spot.id}` : over ? String(over.id).replace(HEAD, LANE) : undefined;
     // The section it goes in (or the column itself), and the column that's in.
     const dest = overId ? destOf(overId, cols) : undefined;
     const target = columnOf(dest);
@@ -982,11 +1015,15 @@ export function LabelBoard({
     // Which row it was dropped in: the row itself, or the row of the card it landed on.
     const row = rows && target !== UNSORTED ? (overId.startsWith(LANE) || overId.startsWith(SEC) ? overId.split("#")[1] : rowOf(emails[fromId(overId)])) : undefined;
     const placed = persist(id, snap.from, containerOf(id, next) ?? target, next, snap);
+    // Dropped on the heading of a label it doesn't have (or have one under): it
+    // gets it. Lower down in the row only moves it.
+    const under = onHead && row?.startsWith("Label_") ? labelNames.get(row) : undefined;
+    const giveRow =
+      under && emails[id] && !cardLabelIds(emails[id]).some((l) => l === row || labelNames.get(l)?.startsWith(`${under}/`)) ? row : undefined;
     // On All, a card with no label moved into a list (out of Triage, or to another
     // list) is asked for one: that's what sorts it. Cancelling leaves it unlabelled.
-    // Dropped in a label's row, it's safe to give it that label straight away: the
-    // picker still opens, showing it, to change or add to.
-    const giveRow = !lens && target !== UNSORTED && emails[id] && !hasOwnLabel(emails[id]) && row?.startsWith("Label_") ? row : undefined;
+    // Dropped on a label's heading, it has that label already: the picker still
+    // opens, showing it, to change or add to.
     if (!lens && target !== UNSORTED && emails[id] && !hasOwnLabel(emails[id]) && !labelAsk && !fileAsk) {
       // Dropped on a label's row: that label first; on a folder's row: browsing starts in it.
       setLabelHint(row?.startsWith("Label_") ? { suggest: [row] } : row?.startsWith("top:") ? { level: row.slice(4) } : null);
@@ -1811,11 +1848,6 @@ export function LabelBoard({
   useEffect(() => {
     if (tabsRestored.current) keptTabs.shown = tabs;
   });
-  const goToBoard = (labelId: string) => {
-    startNavigation();
-    const card = selected ? `?thread=${encodeURIComponent(selected)}` : "";
-    router.push(`/l/${encodeURIComponent(labelId)}${card}`);
-  };
   const selectTab = (id: string) => {
     const labelId = tabLabelId(id);
     if (!labelId) return openAny(id);
@@ -1823,19 +1855,22 @@ export function LabelBoard({
     startNavigation();
     router.push(`/l/${encodeURIComponent(labelId)}`);
   };
+  // Closing the tab showing goes to the one beside it. With none left, nothing
+  // is chosen for you: an empty page.
   const closeTab = (id: string) => {
     const i = tabs.findIndex((t) => t.id === id);
+    const rest = tabs.filter((t) => t.id !== id);
     setTabIds((t) => t.filter((x) => x !== id));
-    const beside = [...tabs.slice(0, i).reverse(), ...tabs.slice(i + 1)];
-    const card = [tabs[i + 1], tabs[i - 1]].find((t) => t && !t.label)?.id;
-    if (id === boardTab) {
-      // The board showing: on to the label tab beside it, else All. On All
-      // itself there's only a card to go to.
-      const other = beside.find((t) => t.label);
-      if (other) goToBoard(tabLabelId(other.id)!);
-      else if (boardTab !== labelTab(ALL)) goToBoard(ALL);
-      else if (!selected && card) setSelected(card);
-    } else if (selected === id) setSelected(card ?? null);
+    if (!rest.length) {
+      startNavigation();
+      return router.push("/open");
+    }
+    if (id !== (selected ?? boardTab)) return;
+    const beside = [rest[i], rest[i - 1]].filter(Boolean);
+    const card = beside.find((t) => !t.label);
+    if (card) setSelected(card.id);
+    else if (rest.some((t) => t.id === boardTab)) setSelected(null);
+    else selectTab(beside[0].id);
   };
   const moveTab = (id: string, before: string | null) =>
     setTabIds((t) => {
@@ -1918,8 +1953,7 @@ export function LabelBoard({
 
   const selectedEmail = selected ? emails[selected] : undefined;
   const tabStrip =
-    // All on its own is just the board: nothing to switch between.
-    tabs.some((t) => t.id !== labelTab(ALL)) || selected ? (
+    tabs.length > 0 ? (
       <CardTabs
         tabs={tabs}
         active={selectedEmail ? selected! : boardTab}
@@ -2740,28 +2774,46 @@ function RowGroup({
   const { setNodeRef, isOver } = useDroppable({ id: `${LANE}${cell.laneId}#${row.key}` });
   const { colorOf, colorOfPath } = useMail();
   const color = (row.labelId ? colorOf(row.labelId) : row.path ? colorOfPath(row.path) : undefined) || "var(--color-muted)";
+  const head = useDroppable({ id: `${HEAD}${cell.laneId}#${row.key}`, disabled: !row.labelId });
   // Folded in every list at once (PAL put away while doing Personal), remembered in this browser.
   const [open, toggle] = useStoredFlag(`mte.rowOpen.${row.path || row.key}`, true);
   return (
     <div ref={setNodeRef} className={`space-y-2 rounded-2xl p-1 transition-colors ${isOver && target ? "bg-cream/60" : ""}`}>
       {/* A bar in the label's colour; it stays in sight while its cards scroll. */}
       <h4
-        className="sticky top-0 z-10 flex items-center gap-2 rounded-lg border-l-[6px] px-2.5 py-1.5 font-display text-[0.9375rem] leading-tight font-bold text-ink shadow-sm"
+        ref={head.setNodeRef}
+        className={`${head.isOver && target ? "ring-2 ring-terracotta" : ""} sticky top-0 z-10 flex items-center gap-2 rounded-lg border-l-[6px] px-2.5 py-1.5 font-display text-[0.9375rem] leading-tight font-bold text-ink shadow-sm`}
         style={{ borderColor: color, background: `color-mix(in srgb, ${color} 32%, var(--color-cream))` }}
       >
+        {/* The arrow folds the row; its name goes into the label (a folder that isn't a label only folds). */}
         <button
           onClick={toggle}
           aria-expanded={open}
+          aria-label={open ? `Fold ${row.name}` : `Show ${row.name}`}
           title={open ? `Fold ${row.name} away in every list` : `Show ${row.name}`}
-          className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
+          className={`flex min-w-0 items-center gap-1.5 py-0.5 text-left ${row.labelId ? "shrink-0 pr-1" : "flex-1"}`}
         >
           <span aria-hidden className="w-3 shrink-0 text-xs text-bark">
             <span className="glyph">{open ? "▾" : "▸"}</span>
           </span>
-          <span className="min-w-0 flex-1 truncate" title={row.path.split("/").join(" › ")}>
-            {row.name}
-          </span>
+          {!row.labelId && (
+            <span className="min-w-0 flex-1 truncate" title={row.path.split("/").join(" › ")}>
+              {row.name}
+            </span>
+          )}
         </button>
+        {row.labelId && (
+          <span className="min-w-0 flex-1">
+            <Link
+              href={`/l/${encodeURIComponent(row.labelId)}`}
+              className="inline-flex max-w-full items-center gap-1 hover:underline"
+              title={`Open ${row.path.split("/").join(" › ")}`}
+            >
+              <span className="truncate">{row.name}</span>
+              <span aria-hidden className="shrink-0 text-bark">›</span>
+            </Link>
+          </span>
+        )}
         <span className="rounded-full bg-cream px-2 text-xs font-bold text-bark">{threadIds.length}</span>
         {/* Just this row's cards: archive them without touching the rest of the list. */}
         {threadIds.length > 0 && (
