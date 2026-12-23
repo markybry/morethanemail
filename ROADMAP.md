@@ -223,7 +223,13 @@ _Written 23 December 2026. Nothing here is agreed or started. Come back to it on
 
 **The problem.** Some tickets become massive. They start as one piece of work, gather lots of messages under a client, and end up as the heading for other pieces of work. The name then misleads: a ticket named after one thing has several others under it, with only one next step and one "waiting on" between them. The example to test this against is **ticket #67**, the most complicated piece of work on the board.
 
-**The idea.** Put a **matter** above the tickets. Nothing is turned into anything else: a ticket stays as it is and is added to a matter.
+**The right level.** This app is for long-running correspondence: who owes what, since when, and what to do next. It isn't for running complex projects, so no plans, dependencies, stages within stages or progress charts. The test for anything added here: does it help answer one of those three questions? If not, it belongs in a document. A big piece of work is understood from the sum of its tickets, so the app should make that sum easy to **read**, not add another thing to **manage**.
+
+**Try first, with nothing to build.** Use a sub-label as the heading: when a second piece of work appears in a ticket, make a sub-label under the client, split the ticket, and put the label on each piece. The label's board and Summary page then show the sum. #67 had already been split once when this was written. That gave each piece its own next step, but the shared background (who's who, decisions, things to watch) stayed on #67, so it still acts as the head.
+
+**If that falls short, the smallest step** is a short brief on a label, shown at the top of its Summary. Only go further, to the full idea below, if that isn't enough either.
+
+**The full idea.** Put a **matter** above the tickets. Nothing is turned into anything else: a ticket stays as it is and is added to a matter.
 
 | Word | Meaning |
 |---|---|
@@ -253,11 +259,12 @@ This would change two earlier decisions: that a project is only a label, and tha
 
 **To discuss**
 
-1. Try it on #67: what is the matter called, which tickets does it split into, and what stage is it at? If the only name that fits is the client's, the label already does the job and #67 only needs splitting.
-2. Is "matter" the right word, or "case"? Matter doesn't look like "card" and can't be confused with the other side's own case.
-3. Can a matter have tasks of its own, or do they always go on a ticket?
-4. Where does an email about several tickets go: a general ticket in the matter, or shown on each?
-5. Which lanes, and does anything in the present lists need a new home before they go?
+1. Did the sub-label do the job for #67? If not, what was missing: somewhere for the shared background, a stage, or something else?
+2. If a matter is still wanted: what is the matter called, which tickets does it split into, and what stage is it at? If the only name that fits is the client's, the label already does the job and #67 only needs splitting.
+3. Is "matter" the right word, or "case"? Matter doesn't look like "card" and can't be confused with the other side's own case.
+4. Can a matter have tasks of its own, or do they always go on a ticket?
+5. Where does an email about several tickets go: a general ticket in the matter, or shown on each?
+6. Which lanes, and does anything in the present lists need a new home before they go?
 
 **If it goes ahead, a likely order:** the matter's page and adding tickets to it; the matters board; Today, Calendar, Chase and Claude's tools; then retiring ticket lanes, last because it's the hardest to undo.
 
