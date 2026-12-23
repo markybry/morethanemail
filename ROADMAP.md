@@ -217,6 +217,50 @@ The biggest pieces of work so far. Steps 1 to 3 are a few days. Steps 4 and 5 ar
 | How far back to sync on first connect? | 12 months (older mail is found through search, live). |
 | Can the app send mail? | Still no. Replies stay in your mail app. SMTP could come later. |
 
+## Part 3: matters (an idea to discuss, not decided)
+
+_Written 23 December 2026. Nothing here is agreed or started. Come back to it once the board by next step has been in use for a while._
+
+**The problem.** Some tickets become massive. They start as one piece of work, gather lots of messages under a client, and end up as the heading for other pieces of work. The name then misleads: a ticket named after one thing has several others under it, with only one next step and one "waiting on" between them. The example to test this against is **ticket #67**, the most complicated piece of work on the board.
+
+**The idea.** Put a **matter** above the tickets. Nothing is turned into anything else: a ticket stays as it is and is added to a matter.
+
+| Word | Meaning |
+|---|---|
+| **Label** | Who or what it's about, such as the client |
+| **Matter** | The whole thing, usually long-running. Holds several tickets |
+| **Ticket** | One piece of work, with its own emails, tasks and next step |
+
+- **A matter holds** a name, brief, decisions, notes, files, key dates and the other side's reference. It has no emails: those stay on tickets.
+- **A ticket is in one matter or none**, and there are no matters inside matters. Most tickets would never need one.
+- **Splitting a ticket** in a matter keeps the pieces in it. Splitting one that isn't could offer to put both in a matter.
+
+**Lanes move up a level.** Next step works out whose move a ticket is, so its lanes (Not started, Active, Waiting) repeat that by hand and are barely used now. A matter is different: its tickets say whose move it is, but not where the whole thing has got to. So a matter shows two things:
+
+- **Its stage**, set by hand by moving it between lanes. First guess: Opening, Under way, Awaiting decision, Blocked, Closed. Closed says how it ended (finished, cancelled, dropped).
+- **What's happening underneath**, worked out: how many tickets are to chase, with me or with them, and how long since anything moved.
+
+Tickets would keep Done, which export and filing use, and the board could gain Columns by: Matter. Per-label lanes, lanes inside lanes and templates could then go.
+
+This would change two earlier decisions: that a project is only a label, and that tickets have lanes.
+
+**To notice in the meantime**
+
+- When next step puts a ticket in the wrong column, and why.
+- Any time the lists (Columns by: List) are still needed, and what for.
+- Emails that cover several tickets at once, and how often.
+- What the honest answer is to "where's that got to?" for a big piece of work. Those answers are probably the lanes.
+
+**To discuss**
+
+1. Try it on #67: what is the matter called, which tickets does it split into, and what stage is it at? If the only name that fits is the client's, the label already does the job and #67 only needs splitting.
+2. Is "matter" the right word, or "case"? Matter doesn't look like "card" and can't be confused with the other side's own case.
+3. Can a matter have tasks of its own, or do they always go on a ticket?
+4. Where does an email about several tickets go: a general ticket in the matter, or shown on each?
+5. Which lanes, and does anything in the present lists need a new home before they go?
+
+**If it goes ahead, a likely order:** the matter's page and adding tickets to it; the matters board; Today, Calendar, Chase and Claude's tools; then retiring ticket lanes, last because it's the hardest to undo.
+
 ## Later, only if needed
 
 - **Its own statuses for one label**, if a job ever truly needs different steps. Left out on purpose: every project uses the same workflow today.
