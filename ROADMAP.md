@@ -217,15 +217,15 @@ The biggest pieces of work so far. Steps 1 to 3 are a few days. Steps 4 and 5 ar
 | How far back to sync on first connect? | 12 months (older mail is found through search, live). |
 | Can the app send mail? | Still no. Replies stay in your mail app. SMTP could come later. |
 
-## Part 3: matters (an idea to discuss, not decided)
+## Part 3: matters (probably not needed: labels first)
 
-_Written 23 December 2026. Nothing here is agreed or started. Come back to it once the board by next step has been in use for a while._
+_Written 23 December 2026. Grouping under a label is built; nothing else here is agreed. Come back to it once the board by next step has been in use for a while._
 
 **The problem.** Some tickets become massive. They start as one piece of work, gather lots of messages under a client, and end up as the heading for other pieces of work. The name then misleads: a ticket named after one thing has several others under it, with only one next step and one "waiting on" between them. The example to test this against is **ticket #67**, the most complicated piece of work on the board.
 
 **The right level.** This app is for long-running correspondence: who owes what, since when, and what to do next. It isn't for running complex projects, so no plans, dependencies, stages within stages or progress charts. The test for anything added here: does it help answer one of those three questions? If not, it belongs in a document. A big piece of work is understood from the sum of its tickets, so the app should make that sum easy to **read**, not add another thing to **manage**.
 
-**Try first, with nothing to build.** Use a sub-label as the heading: when a second piece of work appears in a ticket, make a sub-label under the client, split the ticket, and put the label on each piece. The label's board and Summary page then show the sum. #67 had already been split once when this was written. That gave each piece its own next step, but the shared background (who's who, decisions, things to watch) stayed on #67, so it still acts as the head.
+**Built, 23 December 2026: Group under a label.** From a card's ⋮ menu, or straight after splitting one, name a label and tick the cards that belong. The label is made under the client's, takes its place on those cards, and its board and Summary show the sum. Cards split off later get it too. Claude has the same as `group_cards`. So each connection has one job: **link** for another email about the same piece of work, a **label** for different pieces that belong together, **related** for a card that only bears on another. The shared background (who's who, decisions, things to watch) still sits on one of the cards.
 
 **If that falls short, the smallest step** is a short brief on a label, shown at the top of its Summary. Only go further, to the full idea below, if that isn't enough either.
 

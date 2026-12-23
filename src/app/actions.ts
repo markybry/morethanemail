@@ -38,7 +38,7 @@ import { senderKey } from "@/lib/senders";
 import type { BoardEmail, CalendarEntryDTO, ChatDTO, ChatMessageDTO, CalendarEvent, CalendarMeetingDTO, EventDTO, FiledCard, LaneCustom, LaneDTO, LinkUndo, LaneTemplateDTO, LinkDTO, NoteDTO, TaskDTO, TemplateLane, ThreadSnapshot } from "@/lib/types";
 import { parseTemplateLanes } from "@/lib/laneTemplates";
 import { isEmptyCustom, withDescendants } from "@/lib/lanes";
-import { isLocalThread, LOCAL_PREFIX, senderName } from "@/lib/format";
+import { cleanLabelName, isLocalThread, LOCAL_PREFIX, senderName } from "@/lib/format";
 import { senderAddress } from "@/lib/cards";
 import { saveBrief, type BriefPatch, type SavedBrief } from "@/lib/brief";
 import { logChase, restoreChase, type ChaseLog, type ChaseState } from "@/lib/chaseSave";
@@ -488,15 +488,6 @@ export async function setEmailLabels(
     return { error: mailErrorMessage(e) };
   }
 }
-
-// Gmail label names: trim each "/"-separated part and drop empty ones.
-const cleanLabelName = (name: string) =>
-  name
-    .replace(/\\/g, "/") // "Clients\JR" is meant as a sub-label too
-    .split("/")
-    .map((p) => p.trim())
-    .filter(Boolean)
-    .join("/");
 
 // Reorganise labels: one dragged inside another (or to the top, "") in the sidebar.
 export async function moveLabel(labelId: string, parentPath: string): Promise<{ error?: string }> {

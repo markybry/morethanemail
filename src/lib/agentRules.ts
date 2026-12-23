@@ -47,6 +47,7 @@ export const CHANGE_KIND = {
   archive: "archive",
   add_label: "relabel",
   remove_label: "relabel",
+  group: "relabel",
   add_task: "tasks",
   update_task: "tasks",
   update_brief: "brief",

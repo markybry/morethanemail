@@ -13,6 +13,8 @@ import { saveBrief, type BriefPatch } from "./brief";
 import { checkBrief, type BriefFile, type ListChange } from "./briefOps";
 import { db } from "./db";
 import { listLabels, type MailLabel } from "./mail";
+import { groupCards } from "./groupCards";
+import { cleanLabelName } from "./format";
 import { splitCard, splitWords, type SplitPick } from "./splitCard";
 import { requireUser } from "./session";
 import type { BoardEmail, LaneDTO, ThreadSnapshot } from "./types";
@@ -197,6 +199,16 @@ export async function splitOff(b: Board, e: BoardEmail, c: Extract<Change, { act
   return { ok: { card: e.threadId, moved: splitWords(c), to: { id: res.to.threadId, number: res.to.number !== null ? `#${res.to.number}` : undefined, title: res.to.title, ...(res.made ? { new: true } : {}) } }, did: "" };
 }
 
+// Label names as agents write them: "pal › client › JR" too.
+const labelPath = (name: string) => cleanLabelName(name.replace(/[›>]/g, "/"));
+
+// Several cards under one label, made if it isn't there. It notes itself on each card.
+export async function groupUnder(b: Board, cardIds: string[], label: string, by: string): Promise<Done> {
+  const res = await groupCards(b.user, cardIds, labelPath(label), by);
+  if ("error" in res) return { error: res.error };
+  return { ok: { label: res.label.name, ...(res.made ? { new_label: true } : {}), cards: res.cards.map((c) => ({ id: c.threadId, number: c.number !== null ? `#${c.number}` : undefined, title: c.title })), changed: res.changed }, did: "" };
+}
+
 // A change an agent can propose (and approving it makes it).
 export type Change =
   | { action: "move"; list: string }
@@ -205,6 +217,7 @@ export type Change =
   | ({ action: "split"; into_card_id?: string; title?: string } & SplitPick)
   | { action: "add_label"; label: string }
   | { action: "remove_label"; label: string }
+  | { action: "group"; label: string; card_ids: string[] } // the card it's on, and these
   | { action: "add_task"; title: string; due_date?: string; owner?: string }
   | { action: "update_task"; task_id: string; done?: boolean; title?: string; due_date?: string | null; owner?: string }
   | {
@@ -247,6 +260,12 @@ export function describeChange(b: Board, c: Change, taskTitle?: string): string 
       return `Add the label ${c.label}`;
     case "remove_label":
       return `Remove the label ${c.label}`;
+    case "group": {
+      const path = labelPath(c.label);
+      const isNew = !b.labels.some((l) => l.name.toLowerCase() === path.toLowerCase());
+      const others = [...new Set(c.card_ids)].map((id) => b.emails[id]).map((e) => (e ? `${e.number !== null ? `#${e.number} ` : ""}${e.title}` : "another card"));
+      return `Group ${others.length ? `with ${others.join("; ")} ` : ""}under the ${isNew ? "new " : ""}label ${path}, in place of the labels above it`;
+    }
     case "add_task":
       return `Add a task: ${c.title}${c.owner ? ` (${c.owner})` : ""}${c.due_date ? `, due ${c.due_date}` : ""}`;
     case "update_task": {
@@ -285,6 +304,14 @@ export async function checkChange(b: Board, e: BoardEmail, c: Change): Promise<s
     case "remove_label": {
       const l = findLabel(b, c.label);
       return typeof l === "string" ? l : null;
+    }
+    case "group": {
+      if (!labelPath(c.label)) return "Give the label a name.";
+      for (const id of c.card_ids) {
+        const other = await cardFor(b.user.id, id);
+        if (typeof other === "string") return other;
+      }
+      return null;
     }
     case "link": {
       const into = await cardFor(b.user.id, c.into_card_id);
@@ -326,6 +353,8 @@ export async function applyChange(b: Board, e: BoardEmail, c: Change, by: string
       return relabelCard(b, e, c.label, true);
     case "remove_label":
       return relabelCard(b, e, c.label, false);
+    case "group":
+      return groupUnder(b, [e.threadId, ...c.card_ids], c.label, by);
     case "add_task": {
       const task = await addTask(snapshot(e), c.title.trim(), c.due_date ?? null, false, false, c.owner ?? "");
       return { ok: { task }, did: `task added: ${task.title}` };

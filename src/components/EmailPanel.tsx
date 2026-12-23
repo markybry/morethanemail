@@ -26,6 +26,7 @@ import { BriefFiles, CardBrief } from "./CardBrief";
 import { CardHistory, CardProposals, type Decide } from "./Proposals";
 import type { SplitPick, SplitTo } from "@/lib/splitCard";
 import { SplitCardDialog } from "./SplitCard";
+import { GroupCardsDialog } from "./GroupCards";
 import { RelatedCards } from "./RelatedCards";
 import { ChatImport } from "./ChatImport";
 import { fetchChats } from "@/lib/reads";
@@ -43,6 +44,7 @@ type Props = {
   workspaceLabelId: string;
   onLabelsChange: (byThread: Record<string, string[]>) => void; // each changed thread's labels after
   onChange: (email: BoardEmail) => void;
+  onRelabelled: (cards: BoardEmail[]) => void; // grouped under a label, this one among them
   onSeenThread: (threadId: string) => void;
   cardChoices: CardChoice[];
   onAddToCard: (cardThreadId: string) => Promise<string | undefined>; // returns an error, if any
@@ -84,6 +86,7 @@ export function EmailPanel(p: Props) {
   const right = rightSender(cardLabelIds(email));
   const wrong = threads.map((t) => wrongSender(t, right, myAddresses(me, sendFrom))).find(Boolean);
   const [splitting, setSplitting] = useState(false);
+  const [grouping, setGrouping] = useState(false);
   const [splits, setSplits] = useState(0); // the related cards are asked for again after one
   const exporter = useExport(email.threadId);
   const head = useRef<HTMLElement>(null);
@@ -116,6 +119,7 @@ export function EmailPanel(p: Props) {
         ]
       : []),
     { label: "Split card…", hint: "Move chosen tasks, notes, emails and more to a new card or another one", run: () => setSplitting(true) },
+    { label: "Group under a label…", hint: "It has grown into several cards: hold them together with a label of their own", run: () => setGrouping(true) },
     {
       label: exporter.busy ? "Preparing export…" : "Export (PDF + attachments)",
       hint: "Download this card as a PDF of everything on it, zipped with all its attachments",
@@ -136,8 +140,10 @@ export function EmailPanel(p: Props) {
             if (!err) setSplits((n) => n + 1);
             return err;
           }}
+          onGroup={() => setGrouping(true)}
         />
       )}
+      {grouping && <GroupCardsDialog email={email} choices={p.cardChoices} here={p.workspaceLabelId} onCards={p.onRelabelled} onClose={() => setGrouping(false)} />}
       <header ref={head} className="border-b border-line bg-cream px-4 py-4 md:sticky md:top-0 md:z-20 md:px-8">
         <div>
           <div className="group/title flex items-start gap-3">

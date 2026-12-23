@@ -32,6 +32,7 @@ import {
   relabelCard,
   snapshot,
   splitOff,
+  groupUnder,
   type Board,
   type Change,
 } from "./cardOps";
@@ -59,6 +60,17 @@ type Ctx = { userId: string; agent?: string }; // agent: the connected app's nam
 const ok = (data: unknown) => ({ content: [{ type: "text" as const, text: JSON.stringify(data, null, 1) }] });
 const fail = (message: string) => ({ content: [{ type: "text" as const, text: message }], isError: true });
 
+async function numbersToIds(userId: string, refs: string[]): Promise<string[] | string> {
+  const ids: string[] = [];
+  for (const v of refs) {
+    const isNumber = /^#?\d{1,9}$/.test(v.trim());
+    const id = isNumber ? await cardIdByNumber(userId, v) : v;
+    if (!id) return `No card ${v.trim()}.`;
+    ids.push(id);
+  }
+  return ids;
+}
+
 // A card can be given by its number ("#42" or "42") wherever an id goes: turned
 // into its id first. (Gmail's ids are 16 characters, so a short number is never one.)
 async function byNumber<A,>(userId: string, args: A): Promise<A | string> {
@@ -70,6 +82,11 @@ async function byNumber<A,>(userId: string, args: A): Promise<A | string> {
     const id = await cardIdByNumber(userId, v);
     if (!id) return `No card ${v.trim()}.`;
     out[key] = id;
+  }
+  if (Array.isArray(out.card_ids)) {
+    const ids = await numbersToIds(userId, out.card_ids as string[]);
+    if (typeof ids === "string") return ids;
+    out.card_ids = ids;
   }
   return out as unknown as A;
 }
@@ -280,10 +297,10 @@ export function mcpServer(ctx: Ctx) {
 
   const server = new McpServer(
     // Raise the version when the tools change: some clients fetch the list again then.
-    { name: "more-than-email", version: "1.7.0" },
+    { name: "more-than-email", version: "1.8.0" },
     {
       instructions:
-        "More Than Email: the user's Gmail as one board. Cards (an email thread, several linked, or a ticket with no email) sit in lists (statuses such as Not started, Active, Waiting, Done; a list can have sections). New mail not on the board yet waits in the Inbox, to be archived under labels or tracked on the board (triage). Labels are Gmail labels, nested with '/'. For a daily summary, or what needs doing or chasing, start with get_today; when the user says they chased someone or heard back, use log_chase. Use get_board or get_triage to find card ids (a card's number, such as #42 or 42, works as its id too), get_card for a card's brief, tasks, notes and emails, read_email for an email's full text. Each card has a brief (where it's at, who it's waiting on, decisions, things to watch, files): read it first, and keep it current with update_brief when things change. Cards with new_reply or is_new need the user's attention. Keep the brief saying what's true now rather than piling up notes; mark a note superseded (update_note) when it no longer holds. After any work on a card (drafting or sending an email, changing a document, making a decision, finishing a task), update that card before you reply to the user: its brief (update_brief: where_its_at, waiting_on, decisions, files), its tasks (tick what's done, add what's next) and a short note of what changed. get_card and get_board say brief_stale when the card has moved on since the brief. If add_task has no owner field or update_brief is missing, your copy of the tool list is out of date: ask the user to refresh it before changing anything. Changes show on the card. The brief, tasks and notes need no approval unless a tool says so. Moving, linking, archiving and relabelling may: then use propose_change with a reason. Once the user approves one, you can make that kind of change yourself for a day without asking again, except a bulk change (more than a few cards at once), which you propose in one propose_change call.",
+        "More Than Email: the user's Gmail as one board. Cards (an email thread, several linked, or a ticket with no email) sit in lists (statuses such as Not started, Active, Waiting, Done; a list can have sections). New mail not on the board yet waits in the Inbox, to be archived under labels or tracked on the board (triage). Labels are Gmail labels, nested with '/'. A card is one piece of work, with one next step. When one has grown into several (it waits on different people for different things, or parts could finish at different times), split_card the pieces off and hold them together with a label: group_cards makes it, under the client's label, and get_board with that label shows them together. link_cards is only for the same piece of work; relate_cards is for a card that bears on another but doesn't belong with it. For a daily summary, or what needs doing or chasing, start with get_today; when the user says they chased someone or heard back, use log_chase. Use get_board or get_triage to find card ids (a card's number, such as #42 or 42, works as its id too), get_card for a card's brief, tasks, notes and emails, read_email for an email's full text. Each card has a brief (where it's at, who it's waiting on, decisions, things to watch, files): read it first, and keep it current with update_brief when things change. Cards with new_reply or is_new need the user's attention. Keep the brief saying what's true now rather than piling up notes; mark a note superseded (update_note) when it no longer holds. After any work on a card (drafting or sending an email, changing a document, making a decision, finishing a task), update that card before you reply to the user: its brief (update_brief: where_its_at, waiting_on, decisions, files), its tasks (tick what's done, add what's next) and a short note of what changed. get_card and get_board say brief_stale when the card has moved on since the brief. If add_task has no owner field or update_brief is missing, your copy of the tool list is out of date: ask the user to refresh it before changing anything. Changes show on the card. The brief, tasks and notes need no approval unless a tool says so. Moving, linking, archiving and relabelling may: then use propose_change with a reason. Once the user approves one, you can make that kind of change yourself for a day without asking again, except a bulk change (more than a few cards at once), which you propose in one propose_change call.",
     },
   );
 
@@ -890,6 +907,10 @@ export function mcpServer(ctx: Ctx) {
     watch: z.array(z.string()).optional().describe("the brief's things to watch, word for word"),
     files: z.array(z.string()).optional().describe("the brief's files, by label or location"),
   };
+  const groupShape = {
+    label: z.string().min(1).max(200).describe('the label\'s full name, such as "Clients/JR/Moving house": made if it isn\'t there'),
+    card_ids: z.array(z.string()).max(50).describe("the cards, by id or number (in propose_change: the others, besides card_id)"),
+  };
   // A change an agent can propose, as the matching tool would take it.
   const changeSchema = z.discriminatedUnion("action", [
       z.object({ action: z.literal("move"), list: z.string().describe('a list name, or "inbox" to take it off the board') }),
@@ -898,6 +919,7 @@ export function mcpServer(ctx: Ctx) {
       z.object({ action: z.literal("split"), ...splitShape }),
       z.object({ action: z.literal("add_label"), label: z.string() }),
       z.object({ action: z.literal("remove_label"), label: z.string() }),
+      z.object({ action: z.literal("group"), ...groupShape }),
       z.object({ action: z.literal("add_task"), title: z.string().min(1), due_date: z.string().optional(), owner: z.string().max(80).optional() }),
       z.object({
         action: z.literal("update_task"),
@@ -948,7 +970,9 @@ export function mcpServer(ctx: Ctx) {
         const cardId = (await cardIdByNumber(b.user.id, it.card_id)) ?? it.card_id;
         const e = await cardFor(b.user.id, cardId);
         if (typeof e === "string") return fail(where + e);
-        const c = (it.change.action === "link" || it.change.action === "split") && it.change.into_card_id ? { ...it.change, into_card_id: (await cardIdByNumber(b.user.id, it.change.into_card_id)) ?? it.change.into_card_id } : it.change;
+        const others = it.change.action === "group" ? await numbersToIds(b.user.id, it.change.card_ids) : [];
+        if (typeof others === "string") return fail(where + others);
+        const c = it.change.action === "group" ? { ...it.change, card_ids: others.filter((id) => id !== e.threadId) } : (it.change.action === "link" || it.change.action === "split") && it.change.into_card_id ? { ...it.change, into_card_id: (await cardIdByNumber(b.user.id, it.change.into_card_id)) ?? it.change.into_card_id } : it.change;
         const problem = await checkChange(b, e, c);
         if (problem) return fail(where + problem);
         const task = c.action === "update_task" ? e.tasks.find((t) => t.id === c.task_id) : undefined;
@@ -958,7 +982,7 @@ export function mcpServer(ctx: Ctx) {
       // What the user already lets this agent do is made now, not queued: agents
       // propose out of habit. A bulk run still waits when it's only allowed by a
       // recent approval (see approvalCarry).
-      const stateCards = new Set(ready.filter((r) => ["move", "merge", "archive", "relabel"].includes(CHANGE_KIND[r.c.action])).map((r) => r.emailId)).size;
+      const stateCards = new Set(ready.filter((r) => ["move", "merge", "archive", "relabel"].includes(CHANGE_KIND[r.c.action])).flatMap((r) => [r.e.threadId, ...(r.c.action === "group" ? r.c.card_ids : [])])).size;
       const queue: typeof ready = [];
       const out: Record<string, unknown>[] = [];
       for (const r of ready) {
@@ -1004,7 +1028,7 @@ export function mcpServer(ctx: Ctx) {
     "relate_cards",
     {
       title: "Relate two cards",
-      description: "Mark two cards as related, without merging them (link_cards merges). Each then lists the other in get_card.",
+      description: "Mark two cards as related, without merging them (link_cards merges): for one that bears on another but isn't part of the same thing (group_cards holds those together). Each then lists the other in get_card.",
       inputSchema: { card_a: z.string(), card_b: z.string(), note: z.string().max(200).optional().describe("how they relate, in a few words") },
       annotations: CHANGES,
     },
@@ -1141,7 +1165,7 @@ export function mcpServer(ctx: Ctx) {
     "link_cards",
     {
       title: "Link cards",
-      description: "Put one card (or email) into another: its emails, tasks and notes join that card, which keeps its own list (or takes this one's if it had none).",
+      description: "Put one card (or email) into another, when both are the same piece of work (group_cards for separate pieces that belong together): its emails, tasks and notes join that card, which keeps its own list (or takes this one's if it had none).",
       inputSchema: { card_id: z.string().describe("the card that goes in"), into_card_id: z.string().describe("the card it joins") },
       annotations: CHANGES,
     },
@@ -1162,7 +1186,7 @@ export function mcpServer(ctx: Ctx) {
     {
       title: "Split a card",
       description:
-        "Move chosen tasks, notes, emails, chat messages and brief items off a card, to a new card (give title) or another one (into_card_id). They're moved, not copied, and the two cards are related. A new card gets this one's labels and sits beside it in its list. All of it moves or none does. Then update both briefs.",
+        "Move chosen tasks, notes, emails, chat messages and brief items off a card, to a new card (give title) or another one (into_card_id). They're moved, not copied, and the two cards are related. To hold the pieces together, group_cards after. A new card gets this one's labels and sits beside it in its list. All of it moves or none does. Then update both briefs.",
       inputSchema: { card_id: z.string(), ...splitShape },
       annotations: CHANGES,
     },
@@ -1176,6 +1200,32 @@ export function mcpServer(ctx: Ctx) {
       if (await mustPropose(b.user.id, "merge")) return needsApproval(b.user.id, "merge", JSON.stringify(c));
       const res = await splitOff(b, e, c, ctx.agent ?? "Agent");
       return "error" in res ? fail(res.error) : ok({ ...res.ok, ...BRIEF_HINT });
+    }),
+  );
+
+  server.registerTool(
+    "group_cards",
+    {
+      title: "Group cards under a label",
+      description:
+        "Hold several cards together under one label, made if it isn't there: for work that has grown from one card into several, or to add cards to such a group later. Name it for the whole thing, inside the client's or subject's label (\"Clients/JR/Moving house\"). It takes the place of the labels above it on each card (their boards still show the card); other labels stay, and nothing moves list. All of them change or none does.",
+      inputSchema: groupShape,
+      annotations: CHANGES,
+    },
+    as(ctx, async ({ label, card_ids }: { label: string; card_ids: string[] }) => {
+      const b = await board();
+      const ids = [...new Set(card_ids)];
+      if (!ids.length) return fail("Give the cards to group.");
+      const e = await cardFor(b.user.id, ids[0]);
+      if (typeof e === "string") return fail(e);
+      const c = { action: "group" as const, label, card_ids: ids.slice(1) };
+      const problem = await checkChange(b, e, c);
+      if (problem) return fail(problem);
+      // More than a few at once is a bulk change: a recent approval doesn't cover it.
+      const bulk = ids.length > BULK_CARDS && (await ruleSaysPropose(b.user.id, "relabel"));
+      if (bulk || (await mustPropose(b.user.id, "relabel"))) return needsApproval(b.user.id, "relabel", `${JSON.stringify(c)} on card_id ${JSON.stringify(ids[0])}`);
+      const res = await groupUnder(b, ids, label, ctx.agent ?? "Agent");
+      return "error" in res ? fail(res.error) : ok(res.ok);
     }),
   );
 

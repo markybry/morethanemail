@@ -11,12 +11,13 @@ type Kind = keyof SplitPick;
 type Item = { id: string; text: string; note?: string };
 
 // Tick what belongs elsewhere, then say where: a new card, or one there already.
-export function SplitCardDialog({ email, choices, onSplit, onClose }: { email: BoardEmail; choices: CardChoice[]; onSplit: (pick: SplitPick, to: SplitTo) => Promise<string | undefined>; onClose: () => void }) {
+export function SplitCardDialog({ email, choices, onSplit, onGroup, onClose }: { email: BoardEmail; choices: CardChoice[]; onSplit: (pick: SplitPick, to: SplitTo) => Promise<string | undefined>; onGroup: () => void; onClose: () => void }) {
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [title, setTitle] = useState("");
   const [existing, setExisting] = useState(false);
   const [query, setQuery] = useState("");
   const [target, setTarget] = useState<CardChoice | null>(null);
+  const [group, setGroup] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   useEffect(() => {
@@ -70,7 +71,11 @@ export function SplitCardDialog({ email, choices, onSplit, onClose }: { email: B
       if (ids.length) pick[g.kind] = ids;
     }
     const err = await onSplit(pick, existing ? { cardId: target!.threadId } : { title: title.trim() }).catch(() => "Couldn't reach the server. Try again.");
-    if (!err) return onClose();
+    if (!err) {
+      onClose();
+      if (group && !existing) onGroup();
+      return;
+    }
     setBusy(false);
     setError(err);
   };
@@ -146,7 +151,13 @@ export function SplitCardDialog({ email, choices, onSplit, onClose }: { email: B
               </div>
             </>
           ) : (
-            <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} placeholder="Title of the new card" aria-label="Title of the new card" className="field w-full rounded-xl px-2.5 py-1.5 text-sm" />
+            <>
+              <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} placeholder="Title of the new card" aria-label="Title of the new card" className="field w-full rounded-xl px-2.5 py-1.5 text-sm" />
+              <label className="mt-2 flex cursor-pointer items-center gap-2 text-sm text-ink">
+                <input type="checkbox" checked={group} onChange={(e) => setGroup(e.target.checked)} className="shrink-0" />
+                Then group them under a label
+              </label>
+            </>
           )}
           {error && <p className="mt-2 text-sm text-bad-ink">{error}</p>}
           <div className="mt-3 flex justify-end gap-1.5">

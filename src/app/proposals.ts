@@ -16,7 +16,7 @@ export type ProposalDTO = {
   cardTitle: string;
   cardNumber: number | null;
   agent: string;
-  action: string; // move, archive, link, add_label, remove_label, add_task, update_task, update_brief
+  action: string; // move, archive, link, add_label, remove_label, group, add_task, update_task, update_brief
   summary: string;
   reason: string;
   batchId: string | null; // proposed together with others in one call

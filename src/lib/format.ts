@@ -60,3 +60,12 @@ export function shortDay(iso: string) {
   const d = new Date(`${day}T12:00:00`);
   return d.toLocaleDateString([], { day: "numeric", month: "short", ...(d.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }) });
 }
+
+// Gmail label names: trim each "/"-separated part and drop empty ones.
+export const cleanLabelName = (name: string) =>
+  name
+    .replace(/\\/g, "/") // "Clients\JR" is meant as a sub-label too
+    .split("/")
+    .map((p) => p.trim())
+    .filter(Boolean)
+    .join("/");

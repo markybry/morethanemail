@@ -1429,7 +1429,7 @@ export function LabelBoard({
           loadProposals();
           return;
         }
-        if (res.status === "approved" && ["move", "archive", "link", "split"].includes(p.action)) window.location.reload();
+        if (res.status === "approved" && ["move", "archive", "link", "split", "group"].includes(p.action)) window.location.reload();
         else if (res.status === "approved") void refreshEmails([p.cardId]).then((r) => mergeEmails(r.emails));
       },
       () => {
@@ -1453,7 +1453,7 @@ export function LabelBoard({
         setSaveError(`Couldn't make ${failed.length === 1 ? "one change" : `${failed.length} changes`}: ${failed.join("; ")}`);
         loadProposals();
       }
-      if (approve && ps.some((p) => ["move", "archive", "link", "split"].includes(p.action))) window.location.reload();
+      if (approve && ps.some((p) => ["move", "archive", "link", "split", "group"].includes(p.action))) window.location.reload();
       else if (approve) void refreshEmails([...new Set(ps.map((p) => p.cardId))]).then((r) => mergeEmails(r.emails));
     })();
   };
@@ -2160,6 +2160,7 @@ export function LabelBoard({
               else if (!containerOf(t, { lanes, unsorted })) setUnsorted((prev) => byDate([...prev, t]));
             }}
             onChange={(e) => mergeEmails([e])}
+            onRelabelled={(cards) => mergeEmails(cards.filter((c) => emailsRef.current[c.threadId]))}
             onSeenThread={(t) => seenThread(selectedEmail.threadId, t)}
             cardChoices={cardChoices}
             onAddToCard={async (cardThreadId) => {
