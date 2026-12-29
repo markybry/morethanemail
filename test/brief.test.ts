@@ -1,13 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { changeFileList, changeTextList, readFiles } from "@/lib/briefOps";
+import { changeFileList, readFiles } from "@/lib/briefOps";
 import { connect, testUser } from "./mcp";
 
 type Brief = {
   where_its_at: string;
   waiting_on: string | null;
   waiting_since: string | null;
-  decisions: string[];
-  watch: string[];
   files: { label: string; location: string }[];
   updated_at: string | null;
   updated_by: string | null;
@@ -18,19 +16,11 @@ const today = () => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 };
 
-describe("brief list changes", () => {
-  it("adds without duplicates and removes ignoring case and spacing", () => {
-    const list = changeTextList(["Keep it short"], { add: ["keep  it short", "No legal threats"] });
-    expect(list).toEqual(["Keep it short", "No legal threats"]);
-    expect(changeTextList(list, { remove: ["KEEP IT SHORT"] })).toEqual(["No legal threats"]);
-  });
-
-  it("replaces with set, then applies add and remove", () => {
-    expect(changeTextList(["a", "b"], { set: ["x", "y"], add: ["z"], remove: ["y"] })).toEqual(["x", "z"]);
-  });
-
-  it("leaves the list alone when there's no change", () => {
-    expect(changeTextList(["a"], undefined)).toEqual(["a"]);
+describe("brief file changes", () => {
+  it("replaces with set, then applies add and remove, without duplicates", () => {
+    const f = (label: string) => ({ label, location: `C:/${label}` });
+    expect(changeFileList([f("a")], undefined)).toEqual([f("a")]);
+    expect(changeFileList([f("a")], { set: [f("x"), f("y")], add: [f("z"), f("X")], remove: ["Y"] })).toEqual([f("X"), f("z")]);
   });
 
   it("matches files by label or location, and relabels the same location", () => {
@@ -56,25 +46,21 @@ describe("MCP: the brief", () => {
       card_id: card,
       where_its_at: "Draft lease sent to the landlord.",
       waiting_on: "Landlord",
-      decisions: { add: ["Two-year term"] },
-      watch: { add: ["Keep the tone neutral with Sini"] },
       files: { add: [{ label: "Draft lease", location: "https://drive.example/lease" }] },
     });
     expect(first.brief).toMatchObject({
       where_its_at: "Draft lease sent to the landlord.",
       waiting_on: "Landlord",
       waiting_since: today(),
-      decisions: ["Two-year term"],
-      watch: ["Keep the tone neutral with Sini"],
       files: [{ label: "Draft lease", location: "https://drive.example/lease" }],
       updated_by: "Claude",
     });
     expect(first.brief.updated_at).toBeTruthy();
 
     // A second, partial change: the rest stays.
-    const second = await call<{ brief: Brief }>("update_brief", { card_id: card, decisions: { add: ["Rent fixed"], remove: ["two-year term"] } });
+    const second = await call<{ brief: Brief }>("update_brief", { card_id: card, files: { add: [{ label: "Signed lease", location: "C:/signed" }], remove: ["draft lease"] } });
     expect(second.brief).not.toHaveProperty("where_its_at"); // only what changed comes back
-    expect((await call<{ brief: Brief }>("get_card", { card_id: card })).brief).toMatchObject({ where_its_at: "Draft lease sent to the landlord.", waiting_on: "Landlord", decisions: ["Rent fixed"] });
+    expect((await call<{ brief: Brief }>("get_card", { card_id: card })).brief).toMatchObject({ where_its_at: "Draft lease sent to the landlord.", waiting_on: "Landlord", files: [{ label: "Signed lease", location: "C:/signed" }] });
 
     // Clearing who it's waiting on clears since when.
     const third = await call<{ brief: Brief }>("update_brief", { card_id: card, waiting_on: "" });

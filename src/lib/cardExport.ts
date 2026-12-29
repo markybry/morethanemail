@@ -179,7 +179,6 @@ export async function gatherCard(cardId: string) {
     state: lane ? (e.done ? "Done (on the board)" : "On the board") : e.done ? "Archived (done)" : e.hidden ? "Off the board" : "Not on the board",
     labels: labelNames(b, cardLabelIds(e)),
     brief: { ...e.brief, whereItsAt: e.summary },
-    description: e.local ? e.snippet : "",
     tickets: e.tickets,
     tasks: e.tasks,
     related: await relatedTo(user.id, e.threadId),
@@ -379,29 +378,16 @@ export async function cardPdf(c: CardExport, exportedAt = new Date()): Promise<U
   w.text(`Card id ${c.id}`, { size: 8, color: MUTED });
 
   const bf = c.brief;
-  if (bf.whereItsAt || bf.waitingOn || bf.decisions.length || bf.watch.length || bf.files.length) {
+  if (bf.whereItsAt || bf.waitingOn || bf.files.length) {
     w.heading("Brief");
     w.field("Where it's at", bf.whereItsAt);
     if (bf.waitingOn)
       w.field("Waiting on", `${bf.waitingOn}${bf.waitingSince ? `, since ${when(bf.waitingSince, false)}` : ""}${bf.waitingUntil ? `, until ${when(bf.waitingUntil, false)}` : ""}`);
-    if (bf.decisions.length) {
-      w.text("Decisions", { font: "bold" });
-      bf.decisions.forEach((d) => w.bullet(d, 6));
-    }
-    if (bf.watch.length) {
-      w.text("Things to watch", { font: "bold" });
-      bf.watch.forEach((d) => w.bullet(d, 6));
-    }
     if (bf.files.length) {
       w.text("Files", { font: "bold" });
       bf.files.forEach((f) => w.bullet(`${f.label}: ${f.location}`, 6));
     }
     if (bf.updatedAt) w.text(`Brief last updated ${when(bf.updatedAt)}${bf.updatedBy ? ` by ${bf.updatedBy}` : ""}`, { size: 8, color: MUTED });
-  }
-
-  if (c.description.trim()) {
-    w.heading("Description");
-    w.text(c.description);
   }
 
   if (c.tickets.length) {

@@ -1,5 +1,3 @@
-import { sameText, type ListChange } from "./briefOps";
-
 // Margo (PAL's care records app) holds the case: background, decisions, things
 // to watch, incidents. A card here holds the correspondence about it. A card is
 // tied to a case by an ordinary link whose address is a Margo case, so merging,
@@ -34,18 +32,9 @@ export const margoCases = (links: { id: string; url: string; title: string }[]):
 // Where it's at, on a card with a case: a line or two on the conversation.
 export const CASE_WHERE_MAX = 400;
 
-type BriefWords = { where_its_at?: string; decisions?: ListChange<string>; watch?: ListChange<string> };
-
-// Why an agent's brief change doesn't belong on a card with a Margo case, or
-// null. What's already there can be kept or taken off, only not added to.
-export function belongsInMargo(card: { links: { id: string; url: string; title: string }[]; brief: { decisions: string[]; watch: string[] } }, c: BriefWords): string | null {
+// Why an agent's brief change doesn't belong on a card with a Margo case, or null.
+export function belongsInMargo(card: { links: { id: string; url: string; title: string }[] }, c: { where_its_at?: string }): string | null {
   const cases = margoCases(card.links);
-  if (!cases.length) return null;
-  const isNew = (have: string[], change?: ListChange<string>) => [...(change?.set ?? []), ...(change?.add ?? [])].some((x) => x.trim() && !have.some((h) => sameText(h, x)));
-  const kinds = [isNew(card.brief.decisions, c.decisions) ? "decisions" : "", isNew(card.brief.watch, c.watch) ? "things to watch" : ""].filter(Boolean);
-  const where = `Margo (case_id ${cases.map((x) => x.caseId).join(", ")})`;
-  if (kinds.length) return `Nothing was saved. This card has a case in Margo, so new ${kinds.join(" and ")} go there, not here: ${where}, with Margo's save_client_case. If you can't reach Margo, tell the user what to add to it.`;
-  if (c.where_its_at !== undefined && c.where_its_at.length > CASE_WHERE_MAX)
-    return `Nothing was saved. This card has a case in Margo, so where_its_at here is only a line or two on the correspondence, up to ${CASE_WHERE_MAX} characters (that was ${c.where_its_at.length}). The full position goes in ${where}.`;
-  return null;
+  if (!cases.length || (c.where_its_at?.length ?? 0) <= CASE_WHERE_MAX) return null;
+  return `Nothing was saved. This card has a case in Margo, so where_its_at here is only a line or two on the correspondence, up to ${CASE_WHERE_MAX} characters (that was ${c.where_its_at!.length}). The full position goes in Margo (case_id ${cases.map((x) => x.caseId).join(", ")}), with Margo's save_client_case.`;
 }

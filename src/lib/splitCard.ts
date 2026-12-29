@@ -1,14 +1,14 @@
 import "server-only";
 import { createTicket, setEmailLabels } from "@/app/actions";
-import { changeFileList, changeTextList, readFiles, sameText } from "./briefOps";
+import { changeFileList, readFiles, sameText } from "./briefOps";
 import { boardEmailsFor } from "./board";
 import { db } from "./db";
 import { isLocalThread } from "./format";
 import { relate, unrelate } from "./relations";
 import type { BoardEmail } from "./types";
 
-// Splitting a card: chosen tasks, notes, emails, chat messages, links and brief
-// items move (not copied) to a new card or another one, and the two are related.
+// Splitting a card: chosen tasks, notes, emails, chat messages, links and files
+// move (not copied) to a new card or another one, and the two are related.
 
 export type SplitPick = {
   tasks?: string[]; // ids
@@ -16,23 +16,19 @@ export type SplitPick = {
   emails?: string[]; // thread ids
   chat?: string[]; // message ids
   links?: string[];
-  decisions?: string[]; // brief items, by their text
-  watch?: string[];
   files?: string[]; // by label or location
 };
 export type SplitTo = { cardId: string } | { title: string };
 export type SplitUndo = { from: string; to: string; made: boolean; related: boolean; pick: SplitPick; positions: Record<string, number>; labels: Record<string, string[]> };
 export type SplitResult = { card: BoardEmail; to: BoardEmail; made: boolean; laneId: string | null; undo: SplitUndo } | { error: string };
 
-const KINDS = ["tasks", "notes", "emails", "chat", "links", "decisions", "watch", "files"] as const;
+const KINDS = ["tasks", "notes", "emails", "chat", "links", "files"] as const;
 const NAMES: Record<(typeof KINDS)[number], [string, string]> = {
   tasks: ["task", "tasks"],
   notes: ["note", "notes"],
   emails: ["email", "emails"],
   chat: ["chat message", "chat messages"],
   links: ["link", "links"],
-  decisions: ["decision", "decisions"],
-  watch: ["thing to watch", "things to watch"],
   files: ["file", "files"],
 };
 export const splitWords = (p: SplitPick): string =>
@@ -52,9 +48,8 @@ async function find(userId: string, from: Row, p: SplitPick) {
     db.chatMessage.findMany({ where: { id: { in: uniq(p.chat) }, emailId: from.id }, select: { id: true } }),
     db.ticketLink.findMany({ where: { id: { in: uniq(p.links) }, emailId: from.id }, select: { id: true } }),
   ]);
-  const text = (have: string[], want?: string[]) => have.filter((x) => want?.some((w) => sameText(w, x)));
   const files = readFiles(from.files).filter((f) => p.files?.some((w) => sameText(w, f.label) || sameText(w, f.location)));
-  const found = { tasks, notes, emails, chat, links, decisions: text(from.decisions, p.decisions), watch: text(from.watch, p.watch), files };
+  const found = { tasks, notes, emails, chat, links, files };
   if (p.emails?.includes(from.threadId)) return { error: "The card's own email can't leave it. Split off the other things instead." };
   for (const k of KINDS) {
     const missing = uniq(p[k]).length - found[k].length;
@@ -85,8 +80,8 @@ async function move(from: Row, to: Row, f: Found, positions?: Record<string, num
     db.chatMessage.updateMany({ where: ids(f.chat), data: { emailId: to.id } }),
     db.ticketLink.updateMany({ where: ids(f.links), data: { emailId: to.id } }),
     // The brief's date stays: what it says about where things are hasn't been looked at again.
-    db.email.update({ where: { id: from.id }, data: { decisions: changeTextList(from.decisions, { remove: f.decisions }), watch: changeTextList(from.watch, { remove: f.watch }), files: changeFileList(readFiles(from.files), { remove: labels }) } }),
-    db.email.update({ where: { id: to.id }, data: { decisions: changeTextList(to.decisions, { add: f.decisions }), watch: changeTextList(to.watch, { add: f.watch }), files: changeFileList(readFiles(to.files), { add: f.files }) } }),
+    db.email.update({ where: { id: from.id }, data: { files: changeFileList(readFiles(from.files), { remove: labels }) } }),
+    db.email.update({ where: { id: to.id }, data: { files: changeFileList(readFiles(to.files), { add: f.files }) } }),
   ]);
 }
 
@@ -169,9 +164,9 @@ export async function undoSplit(userId: string, u: SplitUndo): Promise<{ card: B
   if (u.made && isLocalThread(u.to)) {
     const left = await db.email.findUniqueOrThrow({
       where: { id: to.id },
-      select: { snippet: true, summary: true, decisions: true, watch: true, files: true, _count: { select: { tasks: true, notes: true, threads: true, links: true, chatMessages: true, events: true, entries: true } } },
+      select: { snippet: true, summary: true, files: true, _count: { select: { tasks: true, notes: true, threads: true, links: true, chatMessages: true, events: true, entries: true } } },
     });
-    const empty = !left.snippet.trim() && !left.summary.trim() && !left.decisions.length && !left.watch.length && !readFiles(left.files).length && !Object.values(left._count).some(Boolean);
+    const empty = !left.snippet.trim() && !left.summary.trim() && !readFiles(left.files).length && !Object.values(left._count).some(Boolean);
     if (empty) await removeMade(userId, u.to);
   }
   const [card, back] = await both(userId, u.from, u.to);

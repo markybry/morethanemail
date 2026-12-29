@@ -3,10 +3,10 @@ import { decideProposal } from "@/app/proposals";
 import { runAs } from "@/lib/session";
 import { connect, testUser } from "./mcp";
 
-type Card = { agent_activity: { by: string; did: string }[]; history: { kind: string }[] };
+type Card = { agent_activity: { by: string; did: string }[] };
 
 describe("MCP: agent activity", () => {
-  it("records each change with the agent's name, apart from the card's history", async () => {
+  it("records each change with the agent's name", async () => {
     const user = await testUser();
     const { call, close } = await connect(user.id, "Claude");
     const [first, second] = await call<{ name: string }[]>("get_board");
@@ -30,7 +30,6 @@ describe("MCP: agent activity", () => {
       ]),
     );
     expect(got.agent_activity.length).toBeLessThanOrEqual(10);
-    expect(got.history.some((h) => h.kind === "mcp" || h.kind === "proposal")).toBe(false);
     await close();
   });
 });

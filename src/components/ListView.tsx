@@ -367,7 +367,7 @@ export function Row({
   }, [card, labelNames, here]);
 
   const latest = latestThread(card);
-  const preview = (card.local ? card.snippet : latest.snippet).trim();
+  const preview = (latest.snippet || card.summary).trim();
   // Read it here: the whole email opens under the row (fetched only then).
   const readId = "threadId" in latest ? latest.threadId : card.threadId;
   const canRead = !readId.startsWith("local:");

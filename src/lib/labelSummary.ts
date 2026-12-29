@@ -10,9 +10,11 @@ import type { BoardEmail } from "./types";
 
 // Everything on the board under one label, on a page: where each card stands,
 // who owes what, the dates coming up and what has happened lately. For reading
-// before a call. "Things to watch" are left out: this may be shown to others.
+// before a call. The notes that old "things to watch" were
+// moved into (MOVED) are left out: this may be shown to others.
 
 const TIMELINE = 60;
+const MOVED = "brief_"; // how those notes' ids start (migration 0049)
 const KINDS = ["ticket", "moved", "taskDone", "chased", "later", "replied"];
 
 export type LabelSummary = {
@@ -77,7 +79,7 @@ export async function labelSummary(labelId: string, now = new Date()): Promise<L
     ...acts.map((a) => ({ e: cardOf.get(a.emailId!)!, at: a.createdAt.toISOString(), who: a.actor || "You", text: describeActivity(a.kind, a.detail) })),
     ...cards.flatMap((e) => [
       ...e.threads.filter((t) => !isLocalThread(t.threadId)).map((t) => ({ e, at: t.date, who: senderName(t.from), text: `Email: ${t.subject}` })),
-      ...e.notes.filter((n) => !n.superseded).map((n) => ({ e, at: n.createdAt, who: "Note", text: n.body })),
+      ...e.notes.filter((n) => !n.superseded && !n.id.startsWith(MOVED)).map((n) => ({ e, at: n.createdAt, who: "Note", text: n.body })),
     ]),
   ]
     .sort((x, y) => y.at.localeCompare(x.at))

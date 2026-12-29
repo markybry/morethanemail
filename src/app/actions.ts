@@ -369,7 +369,6 @@ export async function searchEverything(
             { title: contains },
             { subject: contains }, // a ticket's name, or the email's subject
             { summary: contains },
-            { workspaceId: { not: null }, snippet: contains }, // a ticket's description
             { notes: { some: { body: contains } } },
             { tasks: { some: { title: contains } } },
           ],
@@ -797,14 +796,13 @@ export async function exportCardLink(cardId: string): Promise<{ url?: string; er
 }
 
 // Title and description of a ticket with no email. Emails' own subjects come from Gmail.
-export async function updateTicket(threadId: string, patch: { subject?: string; snippet?: string }) {
+export async function updateTicket(threadId: string, patch: { subject?: string }) {
   const user = await requireUser();
   if (!isLocalThread(threadId)) throw new Error("Only tickets without an email can be edited");
   await db.email.updateMany({
     where: { userId: user.id, threadId },
     data: {
       ...(patch.subject !== undefined ? { subject: patch.subject.trim().slice(0, 200) || "Untitled ticket" } : {}),
-      ...(patch.snippet !== undefined ? { snippet: patch.snippet.slice(0, 5000) } : {}),
     },
   });
   revalidateBoards();
@@ -1735,7 +1733,7 @@ export async function deleteNote(noteId: string) {
 // greyed out). An empty text is refused (delete it instead).
 export async function updateNote(noteId: string, body?: string, superseded?: boolean): Promise<{ error?: string }> {
   const user = await requireUser();
-  const text = body?.trim().slice(0, 10_000);
+  const text = body?.trim().slice(0, 50_000);
   if (body !== undefined && !text) return { error: "A note can't be empty: delete it instead." };
   const res = await db.note.updateMany({
     where: { id: noteId, email: { userId: user.id } },

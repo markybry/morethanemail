@@ -9,9 +9,8 @@ import type { BoardEmail, ThreadSnapshot } from "@/lib/types";
 import { shortDate, shortDay } from "@/lib/format";
 import { AddButton, EditableText, Section } from "./ui";
 
-// The card's brief: where it's at, who it's waiting on, what's been decided and
-// what to watch out for. (Its files show in the card's Files section.) Each
-// part saves on its own; the footer says when it last changed and by whom.
+// The card's brief: its Margo cases, where it's at and who it's waiting on.
+// (Its files show in the card's Files section.) Each part saves on its own; the footer says when it last changed and by whom.
 // Saves part of the brief and puts the result on the card.
 function useSaveBrief(email: BoardEmail, onChange: (e: BoardEmail) => void) {
   const [error, setError] = useState("");
@@ -22,7 +21,7 @@ function useSaveBrief(email: BoardEmail, onChange: (e: BoardEmail) => void) {
       onChange({
         ...email,
         summary: b.whereItsAt,
-        brief: { waitingOn: b.waitingOn, waitingSince: b.waitingSince, waitingUntil: b.waitingUntil, chasedAt: b.chasedAt, chaseAt: b.chaseAt, decisions: b.decisions, watch: b.watch, files: b.files, updatedAt: b.updatedAt, updatedBy: b.updatedBy },
+        brief: { waitingOn: b.waitingOn, waitingSince: b.waitingSince, waitingUntil: b.waitingUntil, chasedAt: b.chasedAt, chaseAt: b.chaseAt, files: b.files, updatedAt: b.updatedAt, updatedBy: b.updatedBy },
       });
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't save. Try again.");
@@ -30,17 +29,6 @@ function useSaveBrief(email: BoardEmail, onChange: (e: BoardEmail) => void) {
     }
   };
   return { save, error };
-}
-
-// The brief's files: shown apart, in the card's Files section with its links and meetings.
-export function BriefFiles({ email, onChange }: { email: BoardEmail; onChange: (e: BoardEmail) => void }) {
-  const { save, error } = useSaveBrief(email, onChange);
-  return (
-    <Section id="brief-files" title="Documents" count={email.brief.files.length}>
-      <Files files={email.brief.files} onAdd={(f) => save({ files: { add: [f] } })} onRemove={(loc) => save({ files: { remove: [loc] } })} />
-      {error && <p className="mt-1 text-sm text-bad-ink">{error}</p>}
-    </Section>
-  );
 }
 
 export function CardBrief({ email, snapshot, onChange }: { email: BoardEmail; snapshot: ThreadSnapshot; onChange: (e: BoardEmail) => void }) {
@@ -54,12 +42,8 @@ export function CardBrief({ email, snapshot, onChange }: { email: BoardEmail; sn
   // What's filled in shows as text; what isn't is a "+" to add it, all on one row.
   const hasWhere = !!email.summary.trim() || open.has("where");
   const hasWaiting = !!brief.waitingOn || !!brief.waitingUntil || open.has("waiting");
-  // With a case in Margo, decisions and things to watch are kept there: what's
-  // here already still shows, but there's no adding to it.
   const cases = margoCases(email.links);
   const inMargo = cases.length > 0;
-  const hasDecided = brief.decisions.length > 0 || (!inMargo && open.has("decided"));
-  const hasWatch = brief.watch.length > 0 || (!inMargo && open.has("watch"));
   const show = (part: Part) => setOpen((prev) => new Set(prev).add(part));
   const hide = (part: Part) =>
     setOpen((prev) => {
@@ -98,36 +82,9 @@ export function CardBrief({ email, snapshot, onChange }: { email: BoardEmail; sn
             onSave={save}
           />
         )}
-        {hasDecided && (
-          <Items
-            label="Decided"
-            hint="Decided already: not to be reopened"
-            items={brief.decisions}
-            placeholder="Add a decision…"
-            adding={!inMargo && open.has("decided")}
-            onDone={() => hide("decided")}
-            onAdd={(v) => save({ decisions: { add: [v] } })}
-            onRemove={(v) => save({ decisions: { remove: [v] } })}
-          />
-        )}
-        {hasWatch && (
-          <Items
-            label="Watch"
-            hint="Tone, sensitivities, things not to do"
-            items={brief.watch}
-            placeholder="Add something to watch…"
-            tone="warn"
-            adding={!inMargo && open.has("watch")}
-            onDone={() => hide("watch")}
-            onAdd={(v) => save({ watch: { add: [v] } })}
-            onRemove={(v) => save({ watch: { remove: [v] } })}
-          />
-        )}
         <div className="flex flex-wrap gap-1.5">
           {!hasWhere && <AddButton label="Where it's at" onClick={() => show("where")} title="The situation now, in a line or two" />}
           {!hasWaiting && <AddButton label="Waiting on" onClick={() => show("waiting")} title='Who the ball is with: a person, an organisation, or "me"' />}
-          {!inMargo && !open.has("decided") && <AddButton label="Decision" onClick={() => show("decided")} title="Decided already: not to be reopened" />}
-          {!inMargo && !open.has("watch") && <AddButton label="Watch" onClick={() => show("watch")} title="Tone, sensitivities, things not to do" />}
           {!open.has("margo") && <AddButton label="Margo case" onClick={() => show("margo")} title="Link the case in Margo this is about: decisions and things to watch are kept there" />}
         </div>
         {error && <p className="text-sm text-bad-ink">{error}</p>}
@@ -148,7 +105,7 @@ export function CardBrief({ email, snapshot, onChange }: { email: BoardEmail; sn
   );
 }
 
-type Part = "where" | "waiting" | "decided" | "watch" | "margo";
+type Part = "where" | "waiting" | "margo";
 
 // The cases in Margo this card is the correspondence for, each a link to it.
 function Cases({ email, snapshot, adding, onDone, onChange }: { email: BoardEmail; snapshot: ThreadSnapshot; adding: boolean; onDone: () => void; onChange: (e: BoardEmail) => void }) {
@@ -343,111 +300,65 @@ function Waiting({
   );
 }
 
-// A short list: each item with ✕ to take it off; a line to add one when asked for.
-function Items({
-  label,
-  hint,
-  items,
-  placeholder,
-  tone,
-  adding,
-  onDone,
-  onAdd,
-  onRemove,
-}: {
-  label: string;
-  hint: string;
-  items: string[];
-  placeholder: string;
-  tone?: "warn";
-  adding: boolean;
-  onDone: () => void;
-  onAdd: (v: string) => Promise<void>;
-  onRemove: (v: string) => Promise<void>;
-}) {
-  const [draft, setDraft] = useState("");
-  return (
-    <div>
-      <Label hint={hint}>{label}</Label>
-      {items.length > 0 && (
-        <ul className="mb-1.5 space-y-1">
-          {items.map((it) => (
-            <li key={it} className={`group flex items-start gap-2 rounded-lg px-2.5 py-1 text-sm ${tone === "warn" ? "bg-warn-bg text-warn-ink" : "bg-row text-ink"}`}>
-              <span className="min-w-0 flex-1">{tone === "warn" ? "⚠ " : "✓ "}{it}</span>
-              <button
-                onClick={() => void onRemove(it).catch(() => {})}
-                className="btn btn-icon shrink-0 opacity-0 group-hover:opacity-100 focus:opacity-100 max-md:opacity-100"
-                aria-label={`Take off: ${it}`}
-                title="Take it off"
-              >
-                ✕
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-      {adding && (
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            const v = draft.trim();
-            if (!v) return;
-            void onAdd(v).then(() => setDraft(""), () => {});
-          }}
-          className="flex gap-1.5"
-        >
-          <input
-            autoFocus
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            // Left empty, the line goes again (another can be added with its +).
-            onBlur={() => !draft.trim() && onDone()}
-            onKeyDown={(e) => {
-              if (e.key === "Escape") {
-                e.preventDefault();
-                setDraft("");
-                onDone();
-              }
-            }}
-            placeholder={placeholder}
-            aria-label={placeholder}
-            className="field min-w-0 flex-1 rounded-xl px-2.5 py-1 text-sm"
-          />
-          <button disabled={!draft.trim()} className="btn btn-add btn-icon" aria-label={`Add to ${label}`}>
-            +
-          </button>
-        </form>
-      )}
-    </div>
-  );
-}
+// What's kept with the card: documents (a Drive path, a folder) and web links in
+// one list. A web address is saved as a link, anything else as a document; both
+// show the same. Margo cases are links too, but show in the brief.
+export const plainLinks = (email: BoardEmail) => email.links.filter((l) => !readCaseUrl(l.url));
+const isUrl = (s: string) => /^(https?:\/\/|www\.)/i.test(s);
+const host = (u: string) => {
+  try {
+    return new URL(u).hostname.replace(/^www\./, "");
+  } catch {
+    return u;
+  }
+};
 
-const isUrl = (s: string) => /^https?:\/\//i.test(s);
-
-// Where the files are: a label and a place (a link when it's a web address).
-function Files({
-  files,
-  onAdd,
-  onRemove,
-}: {
-  files: { label: string; location: string }[];
-  onAdd: (f: { label: string; location: string }) => Promise<void>;
-  onRemove: (location: string) => Promise<void>;
-}) {
+export function CardFiles({ email, snapshot, onChange }: { email: BoardEmail; snapshot: ThreadSnapshot; onChange: (e: BoardEmail) => void }) {
+  const { save, error: saveError } = useSaveBrief(email, onChange);
   const [label, setLabel] = useState("");
   const [location, setLocation] = useState("");
+  const [error, setError] = useState("");
+  const items = [
+    ...email.brief.files.map((f) => ({ key: `f:${f.location || f.label}`, label: f.label, location: f.location, remove: () => save({ files: { remove: [f.location || f.label] } }) })),
+    ...plainLinks(email).map((l) => ({
+      key: `l:${l.id}`,
+      label: l.title,
+      location: l.url,
+      remove: async () => {
+        await deleteLink(l.id);
+        onChange({ ...email, links: email.links.filter((x) => x.id !== l.id) });
+      },
+    })),
+  ];
+  const add = async () => {
+    const [name, where] = [label.trim(), location.trim()];
+    if (!name && !where) return;
+    setError("");
+    try {
+      if (isUrl(where)) {
+        const res = await addLink(snapshot, where, name);
+        if (!res.link) return setError(res.error ?? "Couldn't save the link.");
+        const link = res.link;
+        onChange({ ...email, links: [...email.links.filter((l) => l.id !== link.id), link] });
+      } else await save({ files: { add: [{ label: name, location: where }] } });
+      setLabel("");
+      setLocation("");
+    } catch {
+      setError("Couldn't save. Try again.");
+    }
+  };
   return (
-    <div>
-      <p className="mb-1 text-xs text-muted">A Drive path, web address or folder on your computer.</p>
-      {files.length > 0 && (
+    <Section id="brief-files" title="Files and links" count={items.length}>
+      {items.length > 0 && (
         <ul className="mb-1.5 space-y-1">
-          {files.map((f) => (
-            <li key={f.location || f.label} className="flex items-center gap-2 rounded-lg bg-row px-2.5 py-1 text-sm">
+          {items.map((f) => (
+            <li key={f.key} className="flex items-center gap-2 rounded-lg bg-row px-2.5 py-1 text-sm">
               <span className="min-w-0 flex-1 truncate" title={f.location}>
-                📄{" "}
+                {isUrl(f.location) ? "🔗" : "📄"}{" "}
                 {isUrl(f.location) ? (
                   <a href={f.location} target="_blank" rel="noreferrer noopener" className="font-semibold text-walnut hover:text-terracotta">
-                    {f.label || f.location}
+                    {f.label || host(f.location)}
+                    {f.label && <span className="ml-1.5 text-xs font-normal text-muted">{host(f.location)}</span>}
                   </a>
                 ) : (
                   <>
@@ -456,7 +367,7 @@ function Files({
                   </>
                 )}
               </span>
-              <button onClick={() => void onRemove(f.location || f.label).catch(() => {})} className="btn btn-icon shrink-0" aria-label={`Take off ${f.label}`} title="Take it off">
+              <button onClick={() => void f.remove().catch(() => setError("Couldn't save. Try again."))} className="btn btn-icon shrink-0" aria-label={`Take off ${f.label || f.location}`} title="Take it off">
                 ✕
               </button>
             </li>
@@ -466,20 +377,17 @@ function Files({
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          if (!label.trim() && !location.trim()) return;
-          void onAdd({ label: label.trim(), location: location.trim() }).then(() => {
-            setLabel("");
-            setLocation("");
-          }, () => {});
+          void add();
         }}
         className="flex flex-wrap gap-1.5"
       >
-        <input value={label} onChange={(e) => setLabel(e.target.value)} placeholder="What it is" className="field min-w-0 flex-1 basis-28 rounded-xl px-2.5 py-1 text-sm" />
-        <input value={location} onChange={(e) => setLocation(e.target.value)} placeholder="Where (link or path)" className="field min-w-0 flex-[2] basis-40 rounded-xl px-2.5 py-1 text-sm" />
-        <button disabled={!label.trim() && !location.trim()} className="btn btn-add btn-icon" aria-label="Add a file">
+        <input value={location} onChange={(e) => setLocation(e.target.value)} placeholder="Web address, Drive path or folder" aria-label="Where it is" className="field min-w-0 flex-[2] basis-40 rounded-xl px-2.5 py-1 text-sm" />
+        <input value={label} onChange={(e) => setLabel(e.target.value)} placeholder="What it is" aria-label="What it is" className="field min-w-0 flex-1 basis-28 rounded-xl px-2.5 py-1 text-sm" />
+        <button disabled={!label.trim() && !location.trim()} className="btn btn-add btn-icon" aria-label="Add a file or link">
           +
         </button>
       </form>
-    </div>
+      {(error || saveError) && <p className="mt-1 text-sm text-bad-ink">{error || saveError}</p>}
+    </Section>
   );
 }

@@ -11,7 +11,8 @@ import { connect, testUser } from "./mcp";
 const RES = "aaaaaaaaaaaaaaaaaaaaaaaa";
 const CASE = "bbbbbbbbbbbbbbbbbbbbbbbb";
 type Card = {
-  brief: { where_its_at: string; decisions: string[]; watch: string[] };
+  brief: { where_its_at: string; waiting_on: string | null };
+  links?: { title?: string; url: string }[];
   margo_cases?: { title?: string; resident_id: string; case_id: string; url: string }[];
   notes: { id: string; text: string }[];
   notes_not_shown?: string;
@@ -55,35 +56,29 @@ describe("MCP: cards with a case in Margo", () => {
     await close();
   });
 
-  it("refuses new decisions, watch points and long positions, keeping what's there", async () => {
+  it("refuses a long position, keeping what's there", async () => {
     const { call, close, card, get, link } = await setup();
     const brief = (args: object) => call("update_brief", { card_id: card, ...args });
-    await brief({ decisions: { add: ["No visits", "Old one"] }, watch: { add: ["Tone"] }, where_its_at: "x".repeat(900) });
+    await brief({ where_its_at: "x".repeat(900) });
     await link();
-    expect((await get()).brief).toMatchObject({ decisions: ["No visits", "Old one"], watch: ["Tone"] });
-
-    await expect(brief({ decisions: { add: ["New one"] }, waiting_on: "HCC" })).rejects.toThrow(/Nothing was saved.*decisions go there/);
-    await expect(brief({ watch: { set: ["Tone", "Another"] } })).rejects.toThrow(/things to watch/);
-    await expect(brief({ where_its_at: "y".repeat(401) })).rejects.toThrow(/400 characters/);
+    await expect(brief({ where_its_at: "y".repeat(401), waiting_on: "HCC" })).rejects.toThrow(/400 characters/);
     await expect(call("update_card", { card_id: card, summary: "y".repeat(401) })).rejects.toThrow(/400 characters/);
-    await expect(call("propose_change", { card_id: card, change: { action: "update_brief", decisions: { add: ["New one"] } }, reason: "r" })).rejects.toThrow(/Margo/);
-    expect((await get()).brief).toMatchObject({ decisions: ["No visits", "Old one"], waiting_on: null });
-
-    // Taking off, the wait and a short line are fine.
-    await brief({ decisions: { remove: ["Old one"] }, watch: { set: ["Tone"] }, waiting_on: "HCC", where_its_at: "Asked HCC on Monday." });
-    expect((await get()).brief).toMatchObject({ decisions: ["No visits"], watch: ["Tone"], waiting_on: "HCC", where_its_at: "Asked HCC on Monday." });
+    await expect(call("propose_change", { card_id: card, change: { action: "update_brief", where_its_at: "y".repeat(401) }, reason: "r" })).rejects.toThrow(/Margo/);
+    expect((await get()).brief).toMatchObject({ where_its_at: "x".repeat(900), waiting_on: null });
+    await brief({ waiting_on: "HCC", where_its_at: "Asked HCC on Monday." });
+    expect((await get()).brief).toMatchObject({ waiting_on: "HCC", where_its_at: "Asked HCC on Monday." });
     await close();
   });
 
   it("refuses a proposal approved after the case was linked", async () => {
     const { user, call, close, card, get, link } = await setup();
     await runAs(user.id, () => setAgentRule("brief", "propose"));
-    const { proposal } = await call<{ proposal: string }>("propose_change", { card_id: card, change: { action: "update_brief", decisions: { add: ["New one"] } }, reason: "r" });
+    const { proposal } = await call<{ proposal: string }>("propose_change", { card_id: card, change: { action: "update_brief", where_its_at: "y".repeat(401) }, reason: "r" });
     await expect(link()).rejects.toThrow(/approval/);
     await runAs(user.id, () => setAgentRule("brief", "act"));
     await link();
     await runAs(user.id, () => decideProposal(proposal, true));
-    expect((await get()).brief.decisions).toEqual([]);
+    expect((await get()).brief.where_its_at).toBe("");
     await close();
   });
 

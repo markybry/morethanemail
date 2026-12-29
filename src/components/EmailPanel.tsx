@@ -5,7 +5,7 @@ import { startNavigation } from "./NavProgress";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useExport } from "./useExport";
-import { addChatToCard, addLink, addNote, createLabelForEmail, deleteLink, deleteNote, updateNote, removeMessageFromCard, createWorkspace, setEmailLabels, updateCard, updateTicket } from "@/app/actions";
+import { addChatToCard, addNote, createLabelForEmail, deleteNote, updateNote, removeMessageFromCard, createWorkspace, setEmailLabels, updateCard, updateTicket } from "@/app/actions";
 import { searchMail } from "@/lib/reads";
 import type { MailLabel } from "@/lib/mail";
 import type { BoardEmail, ChatDTO, ThreadSnapshot } from "@/lib/types";
@@ -15,16 +15,15 @@ import { myAddresses, wrongSender } from "@/lib/sendFrom";
 import { ThreadView } from "./ThreadView";
 import { TaskList } from "./CardTasks";
 import { Meetings } from "./CardMeetings";
-import { AddButton, BoxedSections, ConfirmButton, EditableText, InlineEdit, KebabMenu, Section, type MenuItem } from "./ui";
+import { AddButton, BoxedSections, ConfirmButton, InlineEdit, KebabMenu, Section, type MenuItem } from "./ui";
 import { Chevron } from "./PanelToggle";
 import { CardBoardContext } from "./CardFace";
 import { WaitingOnButton } from "./WaitingOn";
 import { useMail } from "./MailContext";
 import { LabelPicker } from "./LabelPicker";
 import { LabelDot } from "./LabelDot";
-import { readCaseUrl } from "@/lib/margo";
-import { BriefFiles, CardBrief } from "./CardBrief";
-import { CardHistory, CardProposals, type Decide } from "./Proposals";
+import { CardBrief, CardFiles, plainLinks } from "./CardBrief";
+import { CardProposals, type Decide } from "./Proposals";
 import type { SplitPick, SplitTo } from "@/lib/splitCard";
 import { SplitCardDialog } from "./SplitCard";
 import { GroupCardsDialog } from "./GroupCards";
@@ -207,10 +206,10 @@ export function EmailPanel(p: Props) {
 
       {/* Laid out by the room the card has (not the window's width), using all of it:
           - narrow: one column, in the order below: anything waiting on you,
-            description, tasks, brief, messages, notes, related, files, activity;
+            tasks, brief, messages, notes, related, files;
           - from 48rem: the conversation and notes on the left; on the right what it
-            is and what to do (description, tasks, brief), then what's
-            attached (related cards, files, agent activity);
+            is and what to do (tasks, brief), then what's
+            attached (related cards, files);
           - from 88rem: three columns, the right side splitting in two.
           Every section folds. */}
       <BoxedSections.Provider value={true}>
@@ -261,19 +260,6 @@ export function EmailPanel(p: Props) {
             style={{ top: railTop }}
             className="contents @3xl:sticky @3xl:flex @3xl:min-w-0 @3xl:flex-col @3xl:gap-4 @min-[88rem]:grid @min-[88rem]:grid-cols-2 @min-[88rem]:items-start @min-[88rem]:gap-6">
             <div className="contents @min-[88rem]:flex @min-[88rem]:min-w-0 @min-[88rem]:flex-col @min-[88rem]:gap-4">
-            <Slot order={1}>
-              {email.local && (
-                <TextBlock
-                  title="Description"
-                  value={email.snippet}
-                  placeholder="Details, links, anything to remember…"
-                  onSave={async (snippet) => {
-                    await updateTicket(email.threadId, { snippet });
-                    onChange({ ...email, snippet });
-                  }}
-                />
-              )}
-            </Slot>
             <Slot order={4}>
               <CardBrief email={email} snapshot={snapshot(email)} onChange={onChange} />
             </Slot>
@@ -289,9 +275,6 @@ export function EmailPanel(p: Props) {
             <Slot order={8}>
               <FilesSection email={email} onChange={onChange} />
             </Slot>
-            <Slot order={9}>
-              <CardHistory cardId={email.threadId} emails={threads.map((t) => ({ from: t.from, date: t.date, subject: t.subject }))} />
-            </Slot>
             </div>
           </aside>
         </div>
@@ -300,27 +283,21 @@ export function EmailPanel(p: Props) {
   );
 }
 
-// Its links, less the Margo cases (those show in the brief).
-const plainLinks = (email: BoardEmail) => email.links.filter((l) => !readCaseUrl(l.url));
-
-// What's attached: documents, links and meetings. Each shows once it has
+// What's attached: files and links, and meetings. Each shows once it has
 // something; until then it's a "+" to add one.
 function FilesSection({ email, onChange }: { email: BoardEmail; onChange: (e: BoardEmail) => void }) {
-  const [asked, setAsked] = useState<Set<"docs" | "links" | "meetings">>(new Set());
-  const ask = (k: "docs" | "links" | "meetings") => setAsked((prev) => new Set(prev).add(k));
-  const docs = email.brief.files.length > 0 || asked.has("docs");
-  const linkCount = plainLinks(email).length;
-  const links = linkCount > 0 || asked.has("links");
+  const [asked, setAsked] = useState<Set<"files" | "meetings">>(new Set());
+  const ask = (k: "files" | "meetings") => setAsked((prev) => new Set(prev).add(k));
+  const count = email.brief.files.length + plainLinks(email).length;
+  const files = count > 0 || asked.has("files");
   const meetings = email.events.length > 0 || asked.has("meetings");
   return (
-    <Section id="files" title="Files" count={email.brief.files.length + linkCount + email.events.length}>
-      {docs && <BriefFiles email={email} onChange={onChange} />}
-      {links && <Links email={email} onChange={onChange} />}
+    <Section id="files" title="Files" count={count + email.events.length}>
+      {files && <CardFiles email={email} snapshot={snapshot(email)} onChange={onChange} />}
       {meetings && <Meetings email={email} snapshot={snapshot(email)} onChange={onChange} />}
-      {!(docs && links && meetings) && (
-        <div className={`flex flex-wrap gap-1.5 ${docs || links || meetings ? "mt-3" : ""}`}>
-          {!docs && <AddButton label="Document" onClick={() => ask("docs")} title="A Drive path, web address or folder on your computer" />}
-          {!links && <AddButton label="Link" onClick={() => ask("links")} />}
+      {!(files && meetings) && (
+        <div className={`flex flex-wrap gap-1.5 ${files || meetings ? "mt-3" : ""}`}>
+          {!files && <AddButton label="File or link" onClick={() => ask("files")} title="A web address, a Drive path or a folder on your computer" />}
           {!meetings && <AddButton label="Meeting" onClick={() => ask("meetings")} title="Link a Google Calendar event to this card" />}
         </div>
       )}
@@ -479,21 +456,6 @@ function CardNumber({ number }: { number: number }) {
     >
       {copied ? "Copied" : `#${number}`}
     </button>
-  );
-}
-
-// A block of text kept on the card: a ticket's description. Shown as text;
-// empty, a "+" to write one.
-function TextBlock({ title, value, placeholder, onSave }: { title: string; value: string; placeholder: string; onSave: (v: string) => Promise<void> }) {
-  const [adding, setAdding] = useState(false);
-  return (
-    <Section title={title}>
-      {value.trim() || adding ? (
-        <EditableText label={title.toLowerCase()} value={value} placeholder={placeholder} rows={4} startEditing={adding} onDone={() => setAdding(false)} onSave={onSave} />
-      ) : (
-        <AddButton label={title} onClick={() => setAdding(true)} />
-      )}
-    </Section>
   );
 }
 
@@ -936,72 +898,6 @@ function Labels({
       )}
       {error && <p className="mt-1 text-sm text-red-600">{error}</p>}
     </div>
-  );
-}
-
-// Links kept with the ticket. Attachments stay in the email thread below.
-function Links({ email, onChange }: { email: BoardEmail; onChange: (e: BoardEmail) => void }) {
-  const [url, setUrl] = useState("");
-  const [title, setTitle] = useState("");
-  const [error, setError] = useState("");
-  const host = (u: string) => {
-    try {
-      return new URL(u).hostname.replace(/^www\./, "");
-    } catch {
-      return u;
-    }
-  };
-  return (
-    <Section id="links" title="Links" count={plainLinks(email).length}>
-      <ul className="space-y-1">
-        {plainLinks(email).map((l) => (
-          <li key={l.id} className="group flex items-center gap-2 text-sm">
-            <span className="text-muted">🔗</span>
-            <a href={l.url} target="_blank" rel="noreferrer noopener" className="min-w-0 flex-1 truncate text-walnut hover:text-terracotta">
-              {l.title || host(l.url)}
-              {l.title && <span className="ml-1.5 text-xs text-muted">{host(l.url)}</span>}
-            </a>
-            <button
-              onClick={async () => {
-                onChange({ ...email, links: email.links.filter((x) => x.id !== l.id) });
-                await deleteLink(l.id);
-              }}
-              className="btn btn-danger opacity-0 group-hover:opacity-100 max-md:opacity-100"
-            >
-              Remove
-            </button>
-          </li>
-        ))}
-      </ul>
-      <form
-        className="mt-2 flex flex-wrap gap-1.5"
-        onSubmit={async (e) => {
-          e.preventDefault();
-          if (!url.trim()) return;
-          setError("");
-          const res = await addLink(snapshot(email), url, title);
-          if (!res.link) return setError(res.error ?? "Couldn't save the link.");
-          onChange({ ...email, links: [...email.links.filter((l) => l.id !== res.link!.id), res.link] });
-          setUrl("");
-          setTitle("");
-        }}
-      >
-        <input
-          value={url}
-          onChange={(e) => setUrl(e.target.value)}
-          placeholder="Paste a link…"
-          className="field min-w-0 flex-[2] rounded-xl px-2.5 py-1.5 text-sm"
-        />
-        <input
-          value={title}
-          onChange={(e) => setTitle(e.target.value)}
-          placeholder="Title (optional)"
-          className="field min-w-0 flex-1 rounded-xl px-2.5 py-1.5 text-sm"
-        />
-        {url.trim() && <button className="btn-press rounded-xl btn-add px-3 py-1 text-sm font-bold">Add</button>}
-      </form>
-      {error && <p className="mt-1 text-sm text-red-600">{error}</p>}
-    </Section>
   );
 }
 

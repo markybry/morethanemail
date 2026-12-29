@@ -1,4 +1,4 @@
-// Changing the card brief's lists (decisions, watch, files) a piece at a time:
+// Changing the card brief's files a piece at a time:
 // replace the whole list, add to it, or take items off. No server code here, so
 // it can be tested on its own.
 
@@ -8,7 +8,7 @@ export type BriefFile = { label: string; location: string };
 // there yet; then `remove` takes off matching items (case and spacing ignored).
 export type ListChange<T> = { set?: T[]; add?: T[]; remove?: string[] };
 
-// The most a brief holds. Over it is refused, never cut: a decision cut mid-word
+// The most a brief holds. Over it is refused, never cut: text cut mid-word
 // can lose the part that mattered.
 export const BRIEF_MAX = { where: 5000, waitingOn: 200, item: 1000, location: 1000, items: 50 } as const;
 export function fits(what: string, text: string, max: number): string {
@@ -16,12 +16,10 @@ export function fits(what: string, text: string, max: number): string {
   return text;
 }
 // Refuses a change that wouldn't save, before it's proposed.
-export function checkBrief(c: { where_its_at?: string; waiting_on?: string; decisions?: ListChange<string>; watch?: ListChange<string>; files?: ListChange<BriefFile> }): string | null {
+export function checkBrief(c: { where_its_at?: string; waiting_on?: string; files?: ListChange<BriefFile> }): string | null {
   try {
     fits("Where it's at", c.where_its_at ?? "", BRIEF_MAX.where);
     fits("Who it's waiting on", (c.waiting_on ?? "").trim(), BRIEF_MAX.waitingOn);
-    changeTextList([], c.decisions);
-    changeTextList([], c.watch);
     changeFileList([], c.files);
     return null;
   } catch (e) {
@@ -37,15 +35,6 @@ const norm = (s: string) => s.trim().replace(/\s+/g, " ").toLowerCase();
 // The same words, whatever their case and spacing.
 export const sameText = (a: string, b: string) => !!norm(a) && norm(a) === norm(b);
 const clip = (s: string) => fits("That item", s.trim().replace(/\s+/g, " "), BRIEF_MAX.item);
-
-export function changeTextList(current: string[], change: ListChange<string> | undefined): string[] {
-  if (!change) return current;
-  let list = change.set ? change.set.map(clip).filter(Boolean) : [...current];
-  for (const item of (change.add ?? []).map(clip).filter(Boolean)) if (!list.some((x) => norm(x) === norm(item))) list.push(item);
-  const gone = new Set((change.remove ?? []).map(norm));
-  list = list.filter((x) => !gone.has(norm(x)));
-  return fitsItems(dedupe(list, norm));
-}
 
 // A file is matched for removal by its label or its location.
 export function changeFileList(current: BriefFile[], change: ListChange<BriefFile> | undefined): BriefFile[] {

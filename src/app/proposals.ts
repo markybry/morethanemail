@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { db } from "@/lib/db";
 import { requireUser } from "@/lib/session";
-import { applyChange, board, cardFor, cardHistory, note, type Change } from "@/lib/cardOps";
+import { applyChange, board, cardFor, note, type Change } from "@/lib/cardOps";
 import { expireProposals } from "@/lib/staleProposals";
 import { readRules, RULE_KINDS, type AgentRules, type Rule, type RuleKind } from "@/lib/agentRules";
 
@@ -73,12 +73,6 @@ export async function decideProposal(id: string, approve: boolean): Promise<{ st
   await note(user.id, cardId, `${failed ? "couldn't make" : "approved"} ${p.agent}'s proposal: ${p.summary}`, "proposal");
   revalidatePath("/l", "layout");
   return failed ? { status: "failed", error: done.error } : { status: "approved", result: done.did };
-}
-
-// What agents have done on a card, newest first (for its Agent activity section).
-export async function fetchCardHistory(cardId: string): Promise<{ by: string; did: string; at: string }[]> {
-  const user = await requireUser();
-  return cardHistory(user.id, cardId);
 }
 
 export async function fetchAgentRules(): Promise<AgentRules> {

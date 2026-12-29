@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { fetchCardHistory, type ProposalDTO } from "@/app/proposals";
-import { senderName, timeAgo } from "@/lib/format";
+import type { ProposalDTO } from "@/app/proposals";
+import { timeAgo } from "@/lib/format";
 import { Section } from "./ui";
 
 export type Decide = (p: ProposalDTO, approve: boolean) => void;
@@ -128,48 +128,5 @@ export function CardProposals({ proposals, onDecide }: { proposals: ProposalDTO[
         ))}
       </ul>
     </Section>
-  );
-}
-
-// What agents have done on the card, apart from its notes. Folded at first; it
-// asks for the list only when opened (a folded section isn't loaded).
-// What happened to the card, newest first: what you and agents did to it (made,
-// moved, notes, tasks, changes through MCP) and when each email came in. Folded
-// until wanted; asked for only when opened.
-export function CardHistory({ cardId, emails }: { cardId: string; emails: { from: string; date: string; subject: string }[] }) {
-  return (
-    <Section id="history" title="History" defaultOpen={false}>
-      <HistoryList cardId={cardId} emails={emails} />
-    </Section>
-  );
-}
-
-function HistoryList({ cardId, emails }: { cardId: string; emails: { from: string; date: string; subject: string }[] }) {
-  const [rows, setRows] = useState<{ by: string; did: string; at: string }[] | null>(null);
-  useEffect(() => {
-    let live = true;
-    void fetchCardHistory(cardId).then((r) => live && setRows(r), () => live && setRows([]));
-    return () => {
-      live = false;
-    };
-  }, [cardId]);
-  if (!rows) return <p className="text-sm text-muted">Loading…</p>;
-  const all = [
-    ...rows.map((r) => ({ who: r.by === "you" ? "You" : r.by, agent: r.by !== "you", did: r.did, at: r.at })),
-    ...emails.map((e) => ({ who: senderName(e.from), agent: false, did: `Email: ${e.subject}`, at: e.date })),
-  ].sort((x, y) => y.at.localeCompare(x.at));
-  if (!all.length) return <p className="text-sm text-muted">Nothing yet.</p>;
-  return (
-    <ol className="space-y-1.5 border-l-2 border-line pl-3">
-      {all.map((r, i) => (
-        <li key={i} className="relative text-sm">
-          <span aria-hidden className={`absolute top-1.5 -left-[1.03rem] h-2 w-2 rounded-full ${r.agent ? "bg-terracotta" : "bg-line-strong"}`} />
-          <span className="font-semibold text-walnut">{r.who}</span> <span className="text-ink">{r.did}</span>{" "}
-          <span className="text-xs whitespace-nowrap text-muted" title={new Date(r.at).toLocaleString()}>
-            · {timeAgo(r.at)}
-          </span>
-        </li>
-      ))}
-    </ol>
   );
 }

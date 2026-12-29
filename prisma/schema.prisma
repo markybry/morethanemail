@@ -159,8 +159,8 @@ model Email {
   waitingUntil   DateTime? // till when: a date it hangs on (an appointment, a deadline), with or without anyone named
   chasedAt       DateTime? // the day the user last chased them
   chaseAt        DateTime? // the day to ask again; until then the card stays off Chase
-  decisions      String[]  @default([]) // decided already: not to be reopened
-  watch          String[]  @default([]) // tone, sensitivities, things not to do
+  decisions      String[]  @default([]) // not used: moved into a note by 0049, kept as its backup
+  watch          String[]  @default([]) // not used, as above
   files          Json      @default("[]") // [{ label, location }]: a Drive path, URL or local path
   briefUpdatedAt DateTime? // when any part of the brief last changed
   briefUpdatedBy String    @default("") // who changed it: the user's name, or the agent's

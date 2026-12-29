@@ -36,10 +36,10 @@ describe("answers written inside the quoted email", () => {
 describe("MCP: text over a limit", () => {
   it("is refused with nothing saved, not cut", async () => {
     const { call, close, card } = await setup();
-    const long = "x".repeat(900);
-    const { brief } = await call<{ brief: { decisions: string[] } }>("update_brief", { card_id: card, decisions: { add: [long] } });
-    expect(brief.decisions).toEqual([long]);
-    await expect(call("update_brief", { card_id: card, decisions: { add: ["y".repeat(1001)] } })).rejects.toThrow(/1001 characters.*Nothing was saved/);
+    const file = (n: number) => ({ files: { add: [{ label: "x".repeat(n), location: "C:/x" }] } });
+    const { brief } = await call<{ brief: { files: { label: string }[] } }>("update_brief", { card_id: card, ...file(900) });
+    expect(brief.files[0].label).toHaveLength(900);
+    await expect(call("update_brief", { card_id: card, ...file(1001) })).rejects.toThrow(/1001 characters.*Nothing was saved/);
     await expect(call("update_brief", { card_id: card, waiting_on: "z".repeat(201) })).rejects.toThrow(/limit of 200/);
     await expect(call("propose_change", { card_id: card, change: { action: "update_brief", waiting_on: "z".repeat(201) }, reason: "x" })).rejects.toThrow(/limit of 200/);
     await close();
@@ -49,11 +49,11 @@ describe("MCP: text over a limit", () => {
 describe("MCP: update_brief's answer", () => {
   it("gives only what changed, with the day to ask again", async () => {
     const { call, close, card } = await setup();
-    await call("update_brief", { card_id: card, waiting_on: "Roofer", decisions: { add: ["Slate"] } });
+    await call("update_brief", { card_id: card, waiting_on: "Roofer", files: { add: [{ label: "Slate", location: "C:/slate" }] } });
     await call("log_chase", { card_id: card, ask_again: "2030-01-05" });
     const { brief } = await call<{ brief: Record<string, unknown> }>("update_brief", { card_id: card, where_its_at: "Quote due" });
     expect(brief).toMatchObject({ where_its_at: "Quote due", ask_again: "2030-01-05" });
-    expect(brief).not.toHaveProperty("decisions");
+    expect(brief).not.toHaveProperty("files");
     await close();
   });
 

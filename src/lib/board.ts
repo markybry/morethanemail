@@ -148,8 +148,6 @@ export function toBoardEmail(stored: EmailWithMeta | undefined, live?: ThreadSum
       waitingUntil: stored?.waitingUntil?.toISOString() ?? null,
       chasedAt: stored?.chasedAt?.toISOString() ?? null,
       chaseAt: stored?.chaseAt?.toISOString() ?? null,
-      decisions: stored?.decisions ?? [],
-      watch: stored?.watch ?? [],
       files: readFiles(stored?.files),
       updatedAt: stored?.briefUpdatedAt?.toISOString() ?? null,
       updatedBy: stored?.briefUpdatedBy ?? "",

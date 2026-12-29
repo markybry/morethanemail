@@ -82,20 +82,8 @@ export async function note(userId: string, cardId: string, detail: string, kind 
   if (row) await db.activity.create({ data: { userId, emailId: row.id, kind, detail: detail.slice(0, 120), actor: actor.slice(0, 60) } });
 }
 
-// What agents have done on a card (and the user's decisions on their
-// proposals), newest first: apart from notes and the rest of its history.
-// A card's history: what was done to it and by whom, newest first. You (in
-// the app, or approving an agent's proposal) or an agent (through MCP).
-export async function cardHistory(userId: string, cardId: string, take = 60) {
-  const rows = await db.activity.findMany({
-    where: { userId, email: { threadId: cardId } },
-    orderBy: { createdAt: "desc" },
-    take,
-    select: { kind: true, detail: true, actor: true, createdAt: true },
-  });
-  return rows.map((r) => ({ by: r.actor || (r.kind === "mcp" ? "Agent" : "you"), did: describeActivity(r.kind, r.detail), at: r.createdAt.toISOString() }));
-}
 
+// What was done to a card, in words (for a label's summary).
 export function describeActivity(kind: string, detail: string): string {
   switch (kind) {
     case "ticket":
@@ -227,8 +215,6 @@ export type Change =
       waiting_on?: string;
       waiting_since?: string;
       waiting_until?: string;
-      decisions?: ListChange<string>;
-      watch?: ListChange<string>;
       files?: ListChange<BriefFile>;
     };
 
@@ -237,8 +223,6 @@ export const briefPatchOf = (c: Extract<Change, { action: "update_brief" }>): Br
   waitingOn: c.waiting_on,
   waitingSince: c.waiting_since === undefined ? undefined : c.waiting_since || null,
   waitingUntil: c.waiting_until === undefined ? undefined : c.waiting_until || null,
-  decisions: c.decisions,
-  watch: c.watch,
   files: c.files,
 });
 
@@ -283,8 +267,6 @@ export function describeChange(b: Board, c: Change, taskTitle?: string): string 
         c.where_its_at !== undefined ? `where it's at: "${c.where_its_at}"` : "",
         c.waiting_on !== undefined ? (c.waiting_on ? `waiting on ${c.waiting_on}` : "not waiting on anyone") : "",
         c.waiting_until !== undefined ? (c.waiting_until ? `waiting until ${c.waiting_until}` : "no wait date") : "",
-        c.decisions ? "decisions" : "",
-        c.watch ? "things to watch" : "",
         c.files ? "files" : "",
       ].filter(Boolean);
       return `Brief: ${parts.join("; ") || "no change"}`;
@@ -320,7 +302,7 @@ export async function checkChange(b: Board, e: BoardEmail, c: Change): Promise<s
       return into.threadId === e.threadId ? "A card can't be linked into itself." : null;
     }
     case "split": {
-      if (!splitWords(c)) return "Say what to split off: tasks, notes, emails, chat, decisions, watch or files.";
+      if (!splitWords(c)) return "Say what to split off: tasks, notes, emails, chat or files.";
       if (!c.into_card_id) return c.title?.trim() ? null : "Give into_card_id, or a title for the new card.";
       const into = await cardFor(b.user.id, c.into_card_id);
       if (typeof into === "string") return into;
@@ -339,8 +321,13 @@ export async function checkChange(b: Board, e: BoardEmail, c: Change): Promise<s
   }
 }
 
+// Decisions and things to watch aren't kept apart from notes any more. A
+// change that still has them is refused whole, so nothing in it is lost unsaid.
+export const NOT_KEPT = "Nothing was saved. Cards no longer keep decisions, things to watch or descriptions apart: put it in a note (add_note), or, on a card with a case in Margo, in the case.";
+
 // Makes a change (an approved proposal), as the agent's own tool would have.
 export async function applyChange(b: Board, e: BoardEmail, c: Change, by: string): Promise<Done> {
+  if ("decisions" in c || "watch" in c) return { error: NOT_KEPT }; // proposed before they went
   switch (c.action) {
     case "move":
       return moveCard(b, e, c.list);

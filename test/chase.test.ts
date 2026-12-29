@@ -112,7 +112,7 @@ describe("chasing a card", () => {
 });
 
 describe("a label's summary", () => {
-  it("covers the label and those under it, without the things to watch", async () => {
+  it("covers the label and those under it, without its old things to watch", async () => {
     const user = await testUser();
     const { call, close } = await connect(user.id, "Claude");
     const labels = await runAs(user.id, () => listLabels(user));
@@ -120,13 +120,17 @@ describe("a label's summary", () => {
     const [first] = await call<{ name: string }[]>("get_board");
     const { card: id } = await call<{ card: string }>("create_ticket", { title: "In it", list: first.name, label: label.name });
     await call("create_ticket", { title: "Not in it", list: first.name });
-    await call("update_brief", { card_id: id, where_its_at: "Agreed → soon", waiting_on: "HCC", watch: { add: ["SECRET"] } });
+    await call("update_brief", { card_id: id, where_its_at: "Agreed → soon", waiting_on: "HCC" });
+    const row = await db.email.findFirstOrThrow({ where: { userId: user.id, threadId: id } });
+    await db.note.create({ data: { id: `brief_${row.id}`, emailId: row.id, body: "WATCH\n- SECRET" } });
+    await call("add_note", { card_id: id, text: "Rang them" });
     await call("add_task", { card_id: id, title: "Send the form", owner: "Sini" });
     const s = (await runAs(user.id, () => labelSummary(label.id)))!;
     expect(s.cards.map((c) => c.title)).toContain("In it");
     expect(s.cards.map((c) => c.title)).not.toContain("Not in it");
     expect(s.owed.map((o) => o.who)).toEqual(expect.arrayContaining(["Sini", "HCC"]));
     expect(JSON.stringify(s)).not.toContain("SECRET");
+    expect(JSON.stringify(s.timeline)).toContain("Rang them");
     expect(Buffer.from(await summaryPdf(s)).subarray(0, 4).toString()).toBe("%PDF");
     expect(await runAs(user.id, () => labelSummary("nope"))).toBeNull();
     await close();

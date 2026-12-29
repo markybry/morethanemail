@@ -50,8 +50,6 @@ export type Brief = {
   waitingUntil: string | null; // till when (an appointment, a deadline), ISO date
   chasedAt: string | null; // the day they were last chased, ISO date
   chaseAt: string | null; // the day to ask again (see lib/chase), ISO date
-  decisions: string[]; // decided already: not to be reopened
-  watch: string[]; // tone, sensitivities, things not to do
   files: { label: string; location: string }[];
   updatedAt: string | null;
   updatedBy: string;
@@ -80,7 +78,7 @@ export type BoardEmail = ThreadSnapshot & {
   events: EventDTO[]; // linked calendar events, soonest first
   messages: ChatMessageDTO[]; // instant messages split out onto the card, oldest first
   newReply: boolean; // has messages newer than the user last opened
-  local: boolean; // a ticket with no email: subject is its title, snippet its description
+  local: boolean; // a ticket with no email: subject is its title, snippet empty
   homeId: string | null; // the workflow it sits in a status of, if any (a card has one home)
   number: number | null; // the card's number (#42), to refer to it by: it never changes. Null until it's on the board
   title: string; // the card's title: its own, or the first thread's subject

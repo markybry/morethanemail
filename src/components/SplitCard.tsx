@@ -42,8 +42,6 @@ export function SplitCardDialog({ email, choices, onSplit, onGroup, onClose }: {
       ],
     },
     { kind: "notes", name: "Notes", items: email.notes.map((n) => ({ id: n.id, text: n.body, note: `${shortDay(n.createdAt)}${n.superseded ? " · out of date" : ""}` })) },
-    { kind: "decisions", name: "Decisions", items: email.brief.decisions.map((d) => ({ id: d, text: d })) },
-    { kind: "watch", name: "Things to watch", items: email.brief.watch.map((d) => ({ id: d, text: d })) },
     { kind: "files", name: "Files", items: email.brief.files.map((f) => ({ id: f.location || f.label, text: f.label || f.location })) },
     { kind: "links", name: "Links", items: email.links.map((l) => ({ id: l.id, text: l.title || l.url })) },
     { kind: "chat", name: "WhatsApp", items: email.messages.map((m) => ({ id: m.id, text: m.text, note: `${m.sender} · ${shortDay(m.sentAt)}` })) },

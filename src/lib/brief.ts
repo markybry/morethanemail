@@ -1,8 +1,8 @@
 import "server-only";
 import { db } from "./db";
-import { BRIEF_MAX, changeFileList, changeTextList, fits, readFiles, type BriefFile, type ListChange } from "./briefOps";
+import { BRIEF_MAX, changeFileList, fits, readFiles, type BriefFile, type ListChange } from "./briefOps";
 
-// A change to a card's brief: only what's given changes. Lists change by
+// A change to a card's brief: only what's given changes. Its files change by
 // set/add/remove (see briefOps). waitingSince is a date (YYYY-MM-DD or ISO);
 // setting waitingOn without it starts the wait today, and clearing waitingOn
 // clears it.
@@ -11,8 +11,6 @@ export type BriefPatch = {
   waitingOn?: string;
   waitingSince?: string | null;
   waitingUntil?: string | null; // a date it hangs on; null clears it
-  decisions?: ListChange<string>;
-  watch?: ListChange<string>;
   files?: ListChange<BriefFile>;
 };
 
@@ -23,8 +21,6 @@ export type SavedBrief = {
   waitingUntil: string | null;
   chasedAt: string | null;
   chaseAt: string | null;
-  decisions: string[];
-  watch: string[];
   files: BriefFile[];
   updatedAt: string | null;
   updatedBy: string;
@@ -70,8 +66,6 @@ export async function saveBrief(userId: string, threadId: string, patch: BriefPa
       waitingSince,
       waitingUntil,
       ...(newWait ? { chasedAt: null, chaseAt: null } : {}),
-      decisions: changeTextList(card.decisions, patch.decisions),
-      watch: changeTextList(card.watch, patch.watch),
       files: changeFileList(readFiles(card.files), patch.files),
       briefUpdatedAt: new Date(),
       briefUpdatedBy: by.trim().slice(0, 60),
@@ -84,8 +78,6 @@ export async function saveBrief(userId: string, threadId: string, patch: BriefPa
     waitingUntil: saved.waitingUntil?.toISOString() ?? null,
     chasedAt: saved.chasedAt?.toISOString() ?? null,
     chaseAt: saved.chaseAt?.toISOString() ?? null,
-    decisions: saved.decisions,
-    watch: saved.watch,
     files: readFiles(saved.files),
     updatedAt: saved.briefUpdatedAt?.toISOString() ?? null,
     updatedBy: saved.briefUpdatedBy,

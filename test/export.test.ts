@@ -62,7 +62,7 @@ describe("MCP: export a card", () => {
     const { card } = await call<{ card: string }>("create_ticket", { title: "Flat 3 lease", description: "Renew the lease for Flat 3." });
     await call("add_task", { card_id: card, title: "Send signed lease back", owner: "me" });
     await call("add_note", { card_id: card, text: "Rent stays at £950." });
-    await call("update_brief", { card_id: card, where_its_at: "Signed, filed.", decisions: { add: ["Two-year term"] } });
+    await call("update_brief", { card_id: card, where_its_at: "Signed, filed." });
     await call("add_email", { card_id: card, thread_id: "att-1" });
 
     const got = await call<{ download_url: string; file: string; contains: { attachments: string[] }; note?: string }>("export_card", { card_id: card });
@@ -84,7 +84,7 @@ describe("MCP: export a card", () => {
     const pdf = files[`${folder}/${folder}.pdf`];
     expect(Buffer.from(pdf.slice(0, 5)).toString()).toBe("%PDF-");
     const text = pdfText(pdf);
-    for (const want of ["Flat 3 lease", "Renew the lease for Flat 3.", "Send signed lease back", "Rent stays at £950.", "Signed, filed.", "Two-year term", "Here's the lease to sign.", "Signed copy attached.", "2026-12-01 lease.pdf"])
+    for (const want of ["Flat 3 lease", "Renew the lease for Flat 3.", "Send signed lease back", "Rent stays at £950.", "Signed, filed.", "Here's the lease to sign.", "Signed copy attached.", "2026-12-01 lease.pdf"])
       expect(text).toContain(want);
     expect(text).not.toContain("old text"); // quoted history is cut: the earlier message is there in full
     await close();
