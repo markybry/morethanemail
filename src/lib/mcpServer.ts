@@ -2,7 +2,7 @@ import "server-only";
 import { randomUUID } from "crypto";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { addChatToCard, addNote, addThreadToCard, createTicket, deleteNote, fetchInboxTriage, fetchOffBoardTaskCards, fetchTodayEvents, searchEverything, updateCard, updateNote, updateTask, updateTicket } from "@/app/actions";
+import { addChatToCard, addLink, addNote, addThreadToCard, createTicket, deleteLink, deleteNote, fetchInboxTriage, fetchOffBoardTaskCards, fetchTodayEvents, searchEverything, updateCard, updateNote, updateTask, updateTicket } from "@/app/actions";
 import { cardIdByNumber } from "./board";
 import { saveBrief, type SavedBrief } from "./brief";
 import { db } from "./db";
@@ -36,6 +36,7 @@ import {
   type Board,
   type Change,
 } from "./cardOps";
+import { belongsInMargo, caseUrl, margoCases, readCaseUrl } from "./margo";
 import { isLocalThread } from "./format";
 import type { BriefFile, ListChange } from "./briefOps";
 import { ownerMatches } from "./owners";
@@ -109,6 +110,11 @@ const as =
 // When they were last chased, and the day to ask again.
 const chaseDates = (e: BoardEmail) => ({ last_chased: e.brief.chasedAt?.slice(0, 10) ?? undefined, ask_again: e.brief.chaseAt?.slice(0, 10) ?? undefined });
 
+const caseIds = (e: BoardEmail) => {
+  const ids = margoCases(e.links).map((c) => c.caseId);
+  return ids.length ? ids : undefined;
+};
+
 const summary = (b: Board, e: BoardEmail) => {
   const lane = listOf(b, e.threadId);
   const next = e.tasks.find((t) => !t.done);
@@ -129,6 +135,7 @@ const summary = (b: Board, e: BoardEmail) => {
     waiting_since: e.brief.waitingOn ? e.brief.waitingSince?.slice(0, 10) : undefined,
     waiting_until: e.brief.waitingUntil?.slice(0, 10) ?? undefined,
     ...chaseDates(e),
+    margo_cases: caseIds(e),
     nextTask: next ? { id: next.id, title: next.title, due: next.dueDate, owner: next.owner || undefined } : undefined,
     ...briefAge(e),
   };
@@ -246,6 +253,22 @@ function briefAge(e: BoardEmail, now = Date.now()) {
 // Added to what a change tool answers: the brief may need to follow.
 const BRIEF_HINT = { hint: "Remember to update the brief if where it's at has changed." };
 
+// The same, for a note: on a card with a Margo case, the case's facts go there.
+const IN_MARGO = "This card has a case in Margo: facts, decisions, risks and incidents belong there, not in notes here.";
+const noteHint = (e: BoardEmail) => (margoCases(e.links).length ? { hint: `${BRIEF_HINT.hint} ${IN_MARGO}` } : BRIEF_HINT);
+
+// The notes get_card gives: a card with a long history of them is mostly notes,
+// so only the newest few still current, saying how many more there are.
+const RECENT_NOTES = 5;
+function notesOut(e: BoardEmail, all?: boolean) {
+  const recent = all || e.notes.length <= RECENT_NOTES ? e.notes : e.notes.filter((n) => !n.superseded).slice(0, RECENT_NOTES);
+  const left = e.notes.length - recent.length;
+  return {
+    notes: recent.map((n) => ({ id: n.id, at: n.createdAt, text: n.body, ...(n.superseded ? { superseded: true } : {}) })),
+    ...(left ? { notes_not_shown: `${left} more (older or superseded): get_card with all_notes true gives them all. Do that before saying something isn't on this card.` } : {}),
+  };
+}
+
 // The whole brief, as get_card and update_brief give it.
 const briefOut = (b: { whereItsAt: string; waitingOn: string; waitingSince: string | null; waitingUntil: string | null; decisions: string[]; watch: string[]; files: { label: string; location: string }[]; updatedAt: string | null; updatedBy: string }) => ({
   where_its_at: b.whereItsAt,
@@ -297,10 +320,10 @@ export function mcpServer(ctx: Ctx) {
 
   const server = new McpServer(
     // Raise the version when the tools change: some clients fetch the list again then.
-    { name: "more-than-email", version: "1.8.0" },
+    { name: "more-than-email", version: "1.9.0" },
     {
       instructions:
-        "More Than Email: the user's Gmail as one board. Cards (an email thread, several linked, or a ticket with no email) sit in lists (statuses such as Not started, Active, Waiting, Done; a list can have sections). New mail not on the board yet waits in the Inbox, to be archived under labels or tracked on the board (triage). Labels are Gmail labels, nested with '/'. A card is one piece of work, with one next step. When one has grown into several (it waits on different people for different things, or parts could finish at different times), split_card the pieces off and hold them together with a label: group_cards makes it, under the client's label, and get_board with that label shows them together. link_cards is only for the same piece of work; relate_cards is for a card that bears on another but doesn't belong with it. For a daily summary, or what needs doing or chasing, start with get_today; when the user says they chased someone or heard back, use log_chase. Use get_board or get_triage to find card ids (a card's number, such as #42 or 42, works as its id too), get_card for a card's brief, tasks, notes and emails, read_email for an email's full text. Each card has a brief (where it's at, who it's waiting on, decisions, things to watch, files): read it first, and keep it current with update_brief when things change. Cards with new_reply or is_new need the user's attention. Keep the brief saying what's true now rather than piling up notes; mark a note superseded (update_note) when it no longer holds. After any work on a card (drafting or sending an email, changing a document, making a decision, finishing a task), update that card before you reply to the user: its brief (update_brief: where_its_at, waiting_on, decisions, files), its tasks (tick what's done, add what's next) and a short note of what changed. get_card and get_board say brief_stale when the card has moved on since the brief. If add_task has no owner field or update_brief is missing, your copy of the tool list is out of date: ask the user to refresh it before changing anything. Changes show on the card. The brief, tasks and notes need no approval unless a tool says so. Moving, linking, archiving and relabelling may: then use propose_change with a reason. Once the user approves one, you can make that kind of change yourself for a day without asking again, except a bulk change (more than a few cards at once), which you propose in one propose_change call.",
+        "More Than Email: the user's Gmail as one board. Cards (an email thread, several linked, or a ticket with no email) sit in lists (statuses such as Not started, Active, Waiting, Done; a list can have sections). New mail not on the board yet waits in the Inbox, to be archived under labels or tracked on the board (triage). Labels are Gmail labels, nested with '/'. A card is one piece of work, with one next step. When one has grown into several (it waits on different people for different things, or parts could finish at different times), split_card the pieces off and hold them together with a label: group_cards makes it, under the client's label, and get_board with that label shows them together. link_cards is only for the same piece of work; relate_cards is for a card that bears on another but doesn't belong with it. For a daily summary, or what needs doing or chasing, start with get_today; when the user says they chased someone or heard back, use log_chase. Use get_board or get_triage to find card ids (a card's number, such as #42 or 42, works as its id too), get_card for a card's brief, tasks, notes and emails, read_email for an email's full text. Each card has a brief (where it's at, who it's waiting on, decisions, things to watch, files): read it first, and keep it current with update_brief when things change. Cards with new_reply or is_new need the user's attention. Keep the brief saying what's true now rather than piling up notes; mark a note superseded (update_note) when it no longer holds. After any work on a card (drafting or sending an email, changing a document, making a decision, finishing a task), update that card before you reply to the user: its brief (update_brief: where_its_at, waiting_on, decisions, files), and its tasks (tick what's done, add what's next). Add a note only for something worth keeping that the brief, tasks and emails don't show: never for an email drafted or sent, or a check that found nothing. Some cards have a case in Margo (margo_cases), PAL's care records app. Margo holds the case: background, full position, decisions, risks, things to watch, incidents, dated events. The card holds the correspondence: emails, who it's waiting on and since when, when to chase, the user's own tasks, and a line or two on where the conversation is. Put each fact in one place only. When news on such a card changes the case, update the case with Margo's save_client_case and tell the user it's waiting there for approval; without Margo's tools, tell them what to add. When a card is about a client and has no margo_cases, look for its case with Margo's list_client_cases and link it with link_margo_case. Leave older decisions, watch points and notes on a card until the user asks for them to be moved, and check each is in Margo before taking it off. get_card and get_board say brief_stale when the card has moved on since the brief. If add_task has no owner field or update_brief is missing, your copy of the tool list is out of date: ask the user to refresh it before changing anything. Changes show on the card. The brief, tasks and notes need no approval unless a tool says so. Moving, linking, archiving and relabelling may: then use propose_change with a reason. Once the user approves one, you can make that kind of change yourself for a day without asking again, except a bulk change (more than a few cards at once), which you propose in one propose_change call.",
     },
   );
 
@@ -452,15 +475,16 @@ export function mcpServer(ctx: Ctx) {
     {
       title: "Get a card",
       description:
-        "One card in full, brief first (where it's at, who it's waiting on, decisions, things to watch, files), then its tasks in order, related cards, notes, emails (newest first, with their attachments' names), chat, proposals waiting for the user, what agents last did on it, and history. send_from is the address the user sends from for this card: draft and send its emails from that one, and say so if one went from another (sent_from_wrong_address).",
-      inputSchema: { card_id: z.string() },
+        "One card in full, brief first (where it's at, who it's waiting on, decisions, things to watch, files), then its cases in Margo if it has any (margo_cases: Margo holds the case, this card the correspondence), its tasks in order, related cards, its newest notes (all_notes gives every one), emails (newest first, with their attachments' names), chat, proposals waiting for the user, what agents last did on it, and history. send_from is the address the user sends from for this card: draft and send its emails from that one, and say so if one went from another (sent_from_wrong_address).",
+      inputSchema: { card_id: z.string(), all_notes: z.boolean().optional().describe("every note, not only the newest few") },
       annotations: { readOnlyHint: true },
     },
-    as(ctx, async ({ card_id }: { card_id: string }) => {
+    as(ctx, async ({ card_id, all_notes }: { card_id: string; all_notes?: boolean }) => {
       const b = await board();
       const e = await cardFor(b.user.id, card_id);
       if (typeof e === "string") return fail(e);
       const lane = listOf(b, e.threadId);
+      const cases = margoCases(e.links);
       const sender = senderCheck(b, cardLabelIds(e));
       return ok({
         id: e.threadId,
@@ -475,10 +499,11 @@ export function mcpServer(ctx: Ctx) {
         // What's going on: read this first.
         brief: { ...briefOut({ ...e.brief, whereItsAt: e.summary }), ...chaseDates(e) },
         ...briefAge(e),
+        margo_cases: cases.length ? cases.map((c) => ({ title: c.title || undefined, resident_id: c.residentId, case_id: c.caseId, url: c.url })) : undefined,
         description: e.local ? e.snippet : undefined,
         tasks: e.tasks.map((t) => ({ id: t.id, title: t.title, done: t.done, due: t.dueDate, owner: t.owner || undefined, notes: t.notes || undefined })),
         related: await relatedOut(b.user.id, e.threadId),
-        notes: e.notes.map((n) => ({ id: n.id, at: n.createdAt, text: n.body, ...(n.superseded ? { superseded: true } : {}) })),
+        ...notesOut(e, all_notes),
         threads: await Promise.all(
           e.threads
             .filter((t) => !isLocalThread(t.threadId))
@@ -781,7 +806,7 @@ export function mcpServer(ctx: Ctx) {
 
   server.registerTool(
     "add_note",
-    { title: "Add a note", description: "Add a note to a card.", inputSchema: { card_id: z.string(), text: z.string().min(1) }, annotations: CHANGES },
+    { title: "Add a note", description: "Add a note to a card: something worth keeping that nothing else on it shows. Not for \"email sent\", \"drafted\" or \"checked, nothing new\".", inputSchema: { card_id: z.string(), text: z.string().min(1) }, annotations: CHANGES },
     as(ctx, async ({ card_id, text }: { card_id: string; text: string }) => {
       const userId = (await requireUser()).id;
       const e = await cardFor(userId, card_id);
@@ -789,7 +814,7 @@ export function mcpServer(ctx: Ctx) {
       if (await mustPropose(userId, "notes")) return fail("Agents may not add notes here (the user turned it off in Settings).");
       const n = await addNote(snapshot(e), text);
       await log(userId, e.threadId, `note added: ${text.trim().slice(0, 80)}`);
-      return ok({ card: card_id, note: n.id, ...BRIEF_HINT });
+      return ok({ card: card_id, note: n.id, ...noteHint(e) });
     }),
   );
 
@@ -845,6 +870,8 @@ export function mcpServer(ctx: Ctx) {
       const userId = (await requireUser()).id;
       const e = await cardFor(userId, card_id);
       if (typeof e === "string") return fail(e);
+      const refused = sum !== undefined ? belongsInMargo(e, { where_its_at: sum }) : null;
+      if (refused) return fail(refused);
       if (e.local && (title || description !== undefined)) await updateTicket(card_id, { ...(title ? { subject: title } : {}), ...(description !== undefined ? { snippet: description } : {}) });
       if (!e.local && title !== undefined) await updateCard(card_id, { title });
       if (sum !== undefined) {
@@ -861,7 +888,7 @@ export function mcpServer(ctx: Ctx) {
     {
       title: "Update a card's brief",
       description:
-        "Change part of a card's brief; what's left out stays, and only what changed comes back. Text over a limit is refused, never cut (waiting_on 200 characters, each list item 1000, where_its_at 5000). Lists (decisions, watch, files) take set (replace), add, or remove (by text; a file by its label or location). Setting waiting_on starts waiting_since today unless given; \"\" clears it.",
+        "Change part of a card's brief; what's left out stays, and only what changed comes back. Text over a limit is refused, never cut (waiting_on 200 characters, each list item 1000, where_its_at 5000). On a card with a case in Margo (margo_cases) where_its_at is 400 at most, and new decisions and things to watch are refused: they go in Margo. Lists (decisions, watch, files) take set (replace), add, or remove (by text; a file by its label or location). Setting waiting_on starts waiting_since today unless given; \"\" clears it.",
       inputSchema: {
         card_id: z.string(),
         where_its_at: z.string().optional().describe("the situation now, in a line or two"),
@@ -890,9 +917,47 @@ export function mcpServer(ctx: Ctx) {
       if (await mustPropose(userId, "brief")) return needsApproval(userId, "brief", '{ "action": "update_brief", ... }');
       const { card_id: _card, ...change } = args;
       void _card;
+      const refused = belongsInMargo(e, change);
+      if (refused) return fail(refused);
       const saved = await saveBrief(userId, e.threadId, briefPatchOf({ action: "update_brief", ...change }), ctx.agent ?? "Agent");
       await log(userId, e.threadId, "brief updated");
       return ok({ card: e.threadId, brief: briefChanged(saved, change) });
+    }),
+  );
+
+  server.registerTool(
+    "link_margo_case",
+    {
+      title: "Link a Margo case",
+      description:
+        "Tie a card to the case in Margo it's the correspondence for (or with unlink, untie it). Take both ids from Margo's list_client_cases; a case's sourceReference such as \"Ticket 67\" names its card. A card can have several, one call each. Nothing on the card or in Margo is moved.",
+      inputSchema: {
+        card_id: z.string(),
+        resident_id: z.string().regex(/^[\w-]+$/).describe("the client's id in Margo (residentId)"),
+        case_id: z.string().regex(/^[\w-]+$/).describe("the case's id in Margo"),
+        title: z.string().max(200).optional().describe("the case's title, as shown on the card"),
+        unlink: z.boolean().optional().describe("take the link off the card"),
+      },
+      annotations: CHANGES,
+    },
+    as(ctx, async ({ card_id, resident_id, case_id, title, unlink }: { card_id: string; resident_id: string; case_id: string; title?: string; unlink?: boolean }) => {
+      const userId = (await requireUser()).id;
+      const e = await cardFor(userId, card_id);
+      if (typeof e === "string") return fail(e);
+      if (await mustPropose(userId, "brief")) return fail("Agents may not change this here (Settings has brief changes wait for approval): give the user the case's address to add with + Margo case on the card.");
+      const there = margoCases(e.links).find((c) => c.caseId === case_id);
+      if (unlink) {
+        if (!there) return fail("That case isn't linked to this card.");
+        await deleteLink(there.linkId);
+        await log(userId, e.threadId, `Margo case unlinked: ${there.title || case_id}`);
+        return ok({ card: e.threadId, unlinked: case_id });
+      }
+      const url = caseUrl(resident_id, case_id);
+      if (!readCaseUrl(url)) return fail("Those ids don't make a Margo case address.");
+      const res = await addLink(snapshot(e), url, title ?? there?.title ?? "");
+      if (!res.link) return fail(res.error ?? "Couldn't save the link.");
+      await log(userId, e.threadId, `Margo case linked: ${res.link.title || case_id}`);
+      return ok({ card: e.threadId, margo_case: { title: res.link.title || undefined, resident_id, case_id, url } });
     }),
   );
 

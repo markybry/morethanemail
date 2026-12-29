@@ -1,10 +1,11 @@
 "use client";
 
 import { useState } from "react";
-import { updateBrief } from "@/app/actions";
+import { addLink, deleteLink, updateBrief } from "@/app/actions";
 import type { BriefPatch } from "@/lib/brief";
 import { BRIEF_STALE_DAYS, briefAgeDays } from "@/lib/briefOps";
-import type { BoardEmail } from "@/lib/types";
+import { margoCases, readCaseUrl } from "@/lib/margo";
+import type { BoardEmail, ThreadSnapshot } from "@/lib/types";
 import { shortDate, shortDay } from "@/lib/format";
 import { AddButton, EditableText, Section } from "./ui";
 
@@ -42,7 +43,7 @@ export function BriefFiles({ email, onChange }: { email: BoardEmail; onChange: (
   );
 }
 
-export function CardBrief({ email, onChange }: { email: BoardEmail; onChange: (e: BoardEmail) => void }) {
+export function CardBrief({ email, snapshot, onChange }: { email: BoardEmail; snapshot: ThreadSnapshot; onChange: (e: BoardEmail) => void }) {
   const { save, error } = useSaveBrief(email, onChange);
   const { brief } = email;
   const age = briefAgeDays(brief.updatedAt);
@@ -53,8 +54,12 @@ export function CardBrief({ email, onChange }: { email: BoardEmail; onChange: (e
   // What's filled in shows as text; what isn't is a "+" to add it, all on one row.
   const hasWhere = !!email.summary.trim() || open.has("where");
   const hasWaiting = !!brief.waitingOn || !!brief.waitingUntil || open.has("waiting");
-  const hasDecided = brief.decisions.length > 0 || open.has("decided");
-  const hasWatch = brief.watch.length > 0 || open.has("watch");
+  // With a case in Margo, decisions and things to watch are kept there: what's
+  // here already still shows, but there's no adding to it.
+  const cases = margoCases(email.links);
+  const inMargo = cases.length > 0;
+  const hasDecided = brief.decisions.length > 0 || (!inMargo && open.has("decided"));
+  const hasWatch = brief.watch.length > 0 || (!inMargo && open.has("watch"));
   const show = (part: Part) => setOpen((prev) => new Set(prev).add(part));
   const hide = (part: Part) =>
     setOpen((prev) => {
@@ -66,13 +71,16 @@ export function CardBrief({ email, onChange }: { email: BoardEmail; onChange: (e
   return (
     <Section title="Brief">
       <div className="space-y-3">
+        {(inMargo || open.has("margo")) && (
+          <Cases email={email} snapshot={snapshot} adding={open.has("margo")} onDone={() => hide("margo")} onChange={onChange} />
+        )}
         {hasWhere && (
           <div>
             <Label>Where it&apos;s at</Label>
             <EditableText
               label="where it's at"
               value={email.summary}
-              placeholder="The situation now, in a line or two…"
+              placeholder={inMargo ? "Where the conversation is, in a line or two…" : "The situation now, in a line or two…"}
               startEditing={open.has("where") && !email.summary.trim()}
               onDone={() => hide("where")}
               onSave={(v) => save({ whereItsAt: v })}
@@ -96,7 +104,7 @@ export function CardBrief({ email, onChange }: { email: BoardEmail; onChange: (e
             hint="Decided already: not to be reopened"
             items={brief.decisions}
             placeholder="Add a decision…"
-            adding={open.has("decided")}
+            adding={!inMargo && open.has("decided")}
             onDone={() => hide("decided")}
             onAdd={(v) => save({ decisions: { add: [v] } })}
             onRemove={(v) => save({ decisions: { remove: [v] } })}
@@ -109,7 +117,7 @@ export function CardBrief({ email, onChange }: { email: BoardEmail; onChange: (e
             items={brief.watch}
             placeholder="Add something to watch…"
             tone="warn"
-            adding={open.has("watch")}
+            adding={!inMargo && open.has("watch")}
             onDone={() => hide("watch")}
             onAdd={(v) => save({ watch: { add: [v] } })}
             onRemove={(v) => save({ watch: { remove: [v] } })}
@@ -118,8 +126,9 @@ export function CardBrief({ email, onChange }: { email: BoardEmail; onChange: (e
         <div className="flex flex-wrap gap-1.5">
           {!hasWhere && <AddButton label="Where it's at" onClick={() => show("where")} title="The situation now, in a line or two" />}
           {!hasWaiting && <AddButton label="Waiting on" onClick={() => show("waiting")} title='Who the ball is with: a person, an organisation, or "me"' />}
-          {!open.has("decided") && <AddButton label="Decision" onClick={() => show("decided")} title="Decided already: not to be reopened" />}
-          {!open.has("watch") && <AddButton label="Watch" onClick={() => show("watch")} title="Tone, sensitivities, things not to do" />}
+          {!inMargo && !open.has("decided") && <AddButton label="Decision" onClick={() => show("decided")} title="Decided already: not to be reopened" />}
+          {!inMargo && !open.has("watch") && <AddButton label="Watch" onClick={() => show("watch")} title="Tone, sensitivities, things not to do" />}
+          {!open.has("margo") && <AddButton label="Margo case" onClick={() => show("margo")} title="Link the case in Margo this is about: decisions and things to watch are kept there" />}
         </div>
         {error && <p className="text-sm text-bad-ink">{error}</p>}
         {stale ? (
@@ -139,7 +148,87 @@ export function CardBrief({ email, onChange }: { email: BoardEmail; onChange: (e
   );
 }
 
-type Part = "where" | "waiting" | "decided" | "watch";
+type Part = "where" | "waiting" | "decided" | "watch" | "margo";
+
+// The cases in Margo this card is the correspondence for, each a link to it.
+function Cases({ email, snapshot, adding, onDone, onChange }: { email: BoardEmail; snapshot: ThreadSnapshot; adding: boolean; onDone: () => void; onChange: (e: BoardEmail) => void }) {
+  const [url, setUrl] = useState("");
+  const [title, setTitle] = useState("");
+  const [error, setError] = useState("");
+  const cases = margoCases(email.links);
+  const add = async () => {
+    setError("");
+    if (!readCaseUrl(url)) return setError("Paste the address of a case's page in Margo.");
+    try {
+      const res = await addLink(snapshot, url.trim(), title);
+      if (!res.link) return setError(res.error ?? "Couldn't save the link.");
+      const link = res.link;
+      onChange({ ...email, links: [...email.links.filter((l) => l.id !== link.id), link] });
+      setUrl("");
+      setTitle("");
+      onDone();
+    } catch {
+      setError("Couldn't save. Try again.");
+    }
+  };
+  const remove = async (linkId: string) => {
+    setError("");
+    try {
+      await deleteLink(linkId);
+      onChange({ ...email, links: email.links.filter((l) => l.id !== linkId) });
+    } catch {
+      setError("Couldn't save. Try again.");
+    }
+  };
+  return (
+    <div>
+      <Label hint="Background, decisions, things to watch and incidents are kept in Margo">{cases.length > 1 ? "Cases in Margo" : "Case in Margo"}</Label>
+      {cases.length > 0 && (
+        <ul className="mb-1.5 space-y-1">
+          {cases.map((c) => (
+            <li key={c.linkId} className="group flex items-start gap-2 rounded-lg bg-row px-2.5 py-1 text-sm">
+              <a href={c.url} target="_blank" rel="noreferrer noopener" className="min-w-0 flex-1 font-semibold break-words text-walnut hover:text-terracotta">
+                {c.title || "Open the case"} ↗
+              </a>
+              <button
+                onClick={() => void remove(c.linkId)}
+                className="btn btn-icon shrink-0 opacity-0 group-hover:opacity-100 focus:opacity-100 max-md:opacity-100"
+                aria-label={`Unlink the case ${c.title}`}
+                title="Unlink it from this card (the case stays in Margo)"
+              >
+                ✕
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {adding && (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void add();
+          }}
+          onKeyDown={(e) => {
+            if (e.key !== "Escape") return;
+            e.preventDefault();
+            onDone();
+          }}
+          className="flex flex-wrap gap-1.5"
+        >
+          <input autoFocus value={url} onChange={(e) => setUrl(e.target.value)} placeholder="The case's address in Margo" aria-label="The case's address in Margo" className="field min-w-0 flex-[2] basis-40 rounded-xl px-2.5 py-1 text-sm" />
+          <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="What it's about" aria-label="What the case is about" className="field min-w-0 flex-1 basis-28 rounded-xl px-2.5 py-1 text-sm" />
+          <button disabled={!url.trim()} className="btn btn-add btn-icon" aria-label="Link the case">
+            +
+          </button>
+          <button type="button" onClick={onDone} className="btn text-sm">
+            Cancel
+          </button>
+        </form>
+      )}
+      {error && <p className="mt-1 text-sm text-bad-ink">{error}</p>}
+    </div>
+  );
+}
 
 const Label = ({ children, hint }: { children: React.ReactNode; hint?: string }) => (
   <div className="mb-1 text-xs font-bold tracking-wide text-muted uppercase" title={hint}>

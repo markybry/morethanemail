@@ -268,6 +268,17 @@ This would change two earlier decisions: that a project is only a label, and tha
 
 **If it goes ahead, a likely order:** the matter's page and adding tickets to it; the matters board; Today, Calendar, Chase and Claude's tools; then retiring ticket lanes, last because it's the hardest to undo.
 
+## Part 4: cases live in Margo (built, 29 December 2026)
+
+Margo now keeps clients' cases, so the app no longer holds a second copy. **Margo holds the case**: background, the full position, decisions, risks, things to watch, incidents and dated events. **A card holds the correspondence**: emails and chats, who it's waiting on and when to chase, the user's own tasks (Today and Chase need them), and a line or two on where the conversation is.
+
+- **A card links to its Margo cases**: several if need be, as one concern can be a case for each of two clients. It's an ordinary link whose address is a Margo case (`src/lib/margo.ts`), so merging, splitting and undo carry it. If Margo's addresses change, that file is the place to change.
+- **On a linked card** the brief shows the case, and decisions and things to watch can't be added. Ones already there stay until they're taken off. Agents are held to 400 characters for where it's at.
+- **Agents** are told to put case facts in Margo, and not to write notes for emails sent or checks that found nothing. `get_card` gives the newest five current notes, and the rest when asked.
+- **Cards with no case** (suppliers, court claims, family) keep the full brief.
+
+**Still to do:** link the cards that have a case, then clear their old decisions, watch points and notes one card at a time, checking each is in Margo first.
+
 ## Later, only if needed
 
 - **Its own statuses for one label**, if a job ever truly needs different steps. Left out on purpose: every project uses the same workflow today.

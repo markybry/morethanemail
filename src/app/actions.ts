@@ -41,6 +41,7 @@ import { isEmptyCustom, withDescendants } from "@/lib/lanes";
 import { cleanLabelName, isLocalThread, LOCAL_PREFIX, senderName } from "@/lib/format";
 import { senderAddress } from "@/lib/cards";
 import { saveBrief, type BriefPatch, type SavedBrief } from "@/lib/brief";
+import { margoCases, readCaseUrl } from "@/lib/margo";
 import { logChase, restoreChase, type ChaseLog, type ChaseState } from "@/lib/chaseSave";
 import { AGENT, isMine, normaliseOwner } from "@/lib/owners";
 import { createHash, randomUUID } from "crypto";
@@ -1761,7 +1762,12 @@ export async function addLink(thread: ThreadSnapshot, rawUrl: string, title: str
   const url = cleanUrl(rawUrl);
   if (!url || url.length > 2000) return { error: "That doesn't look like a web link." };
   const email = await upsertEmail(user.id, thread);
-  const link = await db.ticketLink.create({ data: { emailId: email.id, url, title: title.trim().slice(0, 200) } });
+  const name = title.trim().slice(0, 200);
+  // The same Margo case again: the one link, with its new title.
+  const same = readCaseUrl(url) ? margoCases(await db.ticketLink.findMany({ where: { emailId: email.id } })).find((c) => c.caseId === readCaseUrl(url)!.caseId) : undefined;
+  const link = same
+    ? await db.ticketLink.update({ where: { id: same.linkId }, data: { url, ...(name ? { title: name } : {}) } })
+    : await db.ticketLink.create({ data: { emailId: email.id, url, title: name } });
   return { link: { id: link.id, url: link.url, title: link.title } };
 }
 

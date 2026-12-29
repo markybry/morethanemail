@@ -10,6 +10,7 @@ import {
 } from "@/app/actions";
 import { boardEmailsFor, ensureMainWorkflow, loadWorkspace } from "./board";
 import { saveBrief, type BriefPatch } from "./brief";
+import { belongsInMargo } from "./margo";
 import { checkBrief, type BriefFile, type ListChange } from "./briefOps";
 import { db } from "./db";
 import { listLabels, type MailLabel } from "./mail";
@@ -334,7 +335,7 @@ export async function checkChange(b: Board, e: BoardEmail, c: Change): Promise<s
     case "archive":
       return null;
     case "update_brief":
-      return checkBrief(c);
+      return checkBrief(c) ?? belongsInMargo(e, c);
   }
 }
 
@@ -369,6 +370,8 @@ export async function applyChange(b: Board, e: BoardEmail, c: Change, by: string
       return { ok: { task: c.task_id, updated: true }, did: "task changed" };
     }
     case "update_brief": {
+      const refused = belongsInMargo(e, c); // a case may have been linked since it was proposed
+      if (refused) return { error: refused };
       const brief = await saveBrief(b.user.id, e.threadId, briefPatchOf(c), by);
       return { ok: { brief }, did: "brief updated" };
     }

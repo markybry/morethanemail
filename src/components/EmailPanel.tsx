@@ -22,6 +22,7 @@ import { WaitingOnButton } from "./WaitingOn";
 import { useMail } from "./MailContext";
 import { LabelPicker } from "./LabelPicker";
 import { LabelDot } from "./LabelDot";
+import { readCaseUrl } from "@/lib/margo";
 import { BriefFiles, CardBrief } from "./CardBrief";
 import { CardHistory, CardProposals, type Decide } from "./Proposals";
 import type { SplitPick, SplitTo } from "@/lib/splitCard";
@@ -274,7 +275,7 @@ export function EmailPanel(p: Props) {
               )}
             </Slot>
             <Slot order={4}>
-              <CardBrief email={email} onChange={onChange} />
+              <CardBrief email={email} snapshot={snapshot(email)} onChange={onChange} />
             </Slot>
             </div>
             {/* Tasks head their own column when there are three, so the brief's long lists don't bury them. */}
@@ -299,16 +300,20 @@ export function EmailPanel(p: Props) {
   );
 }
 
+// Its links, less the Margo cases (those show in the brief).
+const plainLinks = (email: BoardEmail) => email.links.filter((l) => !readCaseUrl(l.url));
+
 // What's attached: documents, links and meetings. Each shows once it has
 // something; until then it's a "+" to add one.
 function FilesSection({ email, onChange }: { email: BoardEmail; onChange: (e: BoardEmail) => void }) {
   const [asked, setAsked] = useState<Set<"docs" | "links" | "meetings">>(new Set());
   const ask = (k: "docs" | "links" | "meetings") => setAsked((prev) => new Set(prev).add(k));
   const docs = email.brief.files.length > 0 || asked.has("docs");
-  const links = email.links.length > 0 || asked.has("links");
+  const linkCount = plainLinks(email).length;
+  const links = linkCount > 0 || asked.has("links");
   const meetings = email.events.length > 0 || asked.has("meetings");
   return (
-    <Section id="files" title="Files" count={email.brief.files.length + email.links.length + email.events.length}>
+    <Section id="files" title="Files" count={email.brief.files.length + linkCount + email.events.length}>
       {docs && <BriefFiles email={email} onChange={onChange} />}
       {links && <Links email={email} onChange={onChange} />}
       {meetings && <Meetings email={email} snapshot={snapshot(email)} onChange={onChange} />}
@@ -947,9 +952,9 @@ function Links({ email, onChange }: { email: BoardEmail; onChange: (e: BoardEmai
     }
   };
   return (
-    <Section id="links" title="Links" count={email.links.length}>
+    <Section id="links" title="Links" count={plainLinks(email).length}>
       <ul className="space-y-1">
-        {email.links.map((l) => (
+        {plainLinks(email).map((l) => (
           <li key={l.id} className="group flex items-center gap-2 text-sm">
             <span className="text-muted">🔗</span>
             <a href={l.url} target="_blank" rel="noreferrer noopener" className="min-w-0 flex-1 truncate text-walnut hover:text-terracotta">
@@ -976,7 +981,7 @@ function Links({ email, onChange }: { email: BoardEmail; onChange: (e: BoardEmai
           setError("");
           const res = await addLink(snapshot(email), url, title);
           if (!res.link) return setError(res.error ?? "Couldn't save the link.");
-          onChange({ ...email, links: [...email.links, res.link] });
+          onChange({ ...email, links: [...email.links.filter((l) => l.id !== res.link!.id), res.link] });
           setUrl("");
           setTitle("");
         }}

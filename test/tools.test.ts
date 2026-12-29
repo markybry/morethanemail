@@ -26,6 +26,7 @@ describe("MCP: tool list", () => {
         "get_triage",
         "group_cards",
         "link_cards",
+        "link_margo_case",
         "list_labels",
         "log_chase",
         "move_card",
