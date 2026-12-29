@@ -207,14 +207,15 @@ export function EmailPanel(p: Props) {
       {/* Laid out by the room the card has (not the window's width), using all of it:
           - narrow: one column, in the order below: anything waiting on you,
             tasks, brief, messages, notes, related, files;
-          - from 48rem: the conversation and notes on the left; on the right what it
-            is and what to do (tasks, brief), then what's
-            attached (related cards, files);
-          - from 88rem: three columns, the right side splitting in two.
+          - from 48rem: the conversation on the left; on the right what to do and
+            where it's at (tasks, brief), what's attached (related cards, files),
+            then notes;
+          - from 88rem: three columns, the right side splitting in two: brief and
+            notes, then tasks, related cards and files.
           Every section folds. */}
       <BoxedSections.Provider value={true}>
         <div className="flex w-full flex-col gap-4 p-3 md:p-6 @3xl:grid @3xl:grid-cols-[minmax(0,1fr)_minmax(18rem,1fr)] @3xl:items-start @3xl:gap-6 @min-[88rem]:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
-          {/* What grows and is read: the conversation, notes. */}
+          {/* What grows and is read: the conversation. */}
           <div className="contents @3xl:flex @3xl:min-w-0 @3xl:flex-col @3xl:gap-4">
             <Slot order={0}>{p.proposals && p.onDecide && <CardProposals proposals={p.proposals} onDecide={p.onDecide} />}</Slot>
             <Slot order={5}>
@@ -249,9 +250,6 @@ export function EmailPanel(p: Props) {
                 </div>
               </Section>
             </Slot>
-            <Slot order={6}>
-              <Notes email={email} onChange={onChange} />
-            </Slot>
           </div>
           {/* What it is and what to do, then what's attached to it. */}
           {/* Stays in view as the conversation scrolls (see useStickyRail). */}
@@ -263,8 +261,11 @@ export function EmailPanel(p: Props) {
             <Slot order={4}>
               <CardBrief email={email} snapshot={snapshot(email)} onChange={onChange} />
             </Slot>
+            <Slot order={6} className="@3xl:order-9">
+              <Notes email={email} onChange={onChange} />
+            </Slot>
             </div>
-            {/* Tasks head their own column when there are three, so the brief's long lists don't bury them. */}
+            {/* With three columns: tasks and what's attached here, the brief and notes beside them. */}
             <div className="contents @min-[88rem]:flex @min-[88rem]:min-w-0 @min-[88rem]:flex-col @min-[88rem]:gap-4">
             <Slot order={3}>
               <TaskList email={email} snapshot={snapshot(email)} onChange={onChange} />
@@ -356,12 +357,12 @@ function StatusLine({ email, newest, waiting }: { email: BoardEmail; newest?: { 
   );
 }
 
-// Where a section goes when the columns run together (one column, or messages
-// and notes sharing the left one). Tailwind needs each class written out whole.
+// Where a section goes when the columns run together (one column, or the
+// two right-hand ones sharing one). Tailwind needs each class written out whole.
 const ORDER = ["order-0", "order-1", "order-2", "order-3", "order-4", "order-5", "order-6", "order-7", "order-8", "order-9"];
-function Slot({ order, children }: { order: number; children: React.ReactNode }) {
+function Slot({ order, className = "", children }: { order: number; className?: string; children: React.ReactNode }) {
   // A section with nothing to show renders nothing: then its slot takes no room.
-  return <div className={`min-w-0 empty:hidden ${ORDER[order]}`}>{children}</div>;
+  return <div className={`min-w-0 empty:hidden ${ORDER[order]} ${className}`}>{children}</div>;
 }
 
 // The card fills the board's place (the whole screen on a phone), with the board
