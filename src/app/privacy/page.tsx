@@ -8,7 +8,7 @@ export const metadata: Metadata = {
   description: "What More Than Email collects, including Google user data, how it is used, shared, kept and deleted.",
 };
 
-const UPDATED = "23 November 2026";
+const UPDATED = "30 December 2026";
 
 const A = "font-semibold text-terracotta hover:underline";
 
@@ -63,8 +63,11 @@ export default function Privacy() {
             <strong>Gmail, read and modify</strong> (<code>https://www.googleapis.com/auth/gmail.modify</code>). Read
             access is used to list your threads and labels, and to show a thread&rsquo;s messages and attachments when
             you open it. Modify access is used only when you take an action in the app: adding or removing a label,
-            archiving a thread (removing the Inbox label) or moving a thread to Trash. The app does not send email, and
-            never deletes email permanently.
+            archiving a thread (removing the Inbox label), moving a thread to Trash, or saving, sending or deleting a
+            draft. Your drafts and the addresses you can send from are read so you can check and edit a draft in the app.
+            An email is sent only when you press Send. An assistant you connect can save drafts for you, but can&rsquo;t
+            send them through the app. Drafts and sent mail stay in Gmail: the app keeps only a record that a draft was
+            sent, so it can&rsquo;t go twice. Sent and received email is never deleted permanently.
           </li>
           <li>
             <strong>Google Calendar events</strong> (<code>https://www.googleapis.com/auth/calendar.events</code>),

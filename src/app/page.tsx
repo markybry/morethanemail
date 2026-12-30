@@ -79,7 +79,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
         <ul className="mt-2 list-disc space-y-1 pl-5">
           <li>
             <strong>Gmail</strong>, to show your threads and labels on the board, and, when you ask, to add or remove a
-            label, archive a thread or move it to Trash.
+            label, archive a thread or move it to Trash, and to edit and send your drafts.
           </li>
           <li>
             <strong>Google Calendar</strong> (optional), to link a meeting to a card or create one from a card.
@@ -90,7 +90,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
         </ul>
         <h2 className="mt-5 text-lg font-semibold text-walnut">What it never does</h2>
         <ul className="mt-2 list-disc space-y-1 pl-5">
-          <li>It doesn&rsquo;t send email or permanently delete mail.</li>
+          <li>It never sends an email unless you press Send, and never permanently deletes a sent or received one.</li>
           <li>It never sells or shares your data, or uses it for advertising.</li>
           <li>
             It uses no AI. Your Google data is never sent to AI services or used to train AI models.

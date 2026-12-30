@@ -38,7 +38,7 @@ import {
   type Change,
 } from "./cardOps";
 import { belongsInMargo, caseUrl, margoCases, readCaseUrl } from "./margo";
-import { isLocalThread } from "./format";
+import { DRAFT_ONLY, isLocalThread } from "./format";
 import type { BriefFile, ListChange } from "./briefOps";
 import { ownerMatches } from "./owners";
 import { chaseList, taskIsMine, taskLate } from "./chase";
@@ -51,6 +51,9 @@ import { hasInlineReplies, stripQuoted } from "./quoted";
 import { expireProposals } from "./staleProposals";
 import { getAttachmentBytes, getThread, mailErrorMessage, threadAttachments } from "./mail";
 import { attachmentText } from "./attachmentText";
+import { agentDraft, cardDrafts } from "./drafts";
+import { draftBox } from "./draftBox";
+import { appUrl } from "./google";
 import { exportName, exportToken, exportUrl } from "./cardExport";
 
 // The board over MCP: the same lists, cards, labels, tasks and notes as the
@@ -168,6 +171,13 @@ async function pendingFor(userId: string, cardId: string) {
     select: { id: true, summary: true, reason: true, agent: true, createdAt: true },
   });
   return rows.length ? rows.map((r) => ({ id: r.id, change: r.summary, reason: r.reason, by: r.agent, at: r.createdAt.toISOString() })) : undefined;
+}
+
+// Emails on a card not sent yet, with where the user checks and sends each.
+const draftLink = (cardId: string, draftId: string) => `${appUrl()}/l/INBOX?thread=${encodeURIComponent(cardId)}&draft=${encodeURIComponent(draftId)}`;
+async function draftsOut(user: Board["user"], cardId: string) {
+  const { drafts } = await cardDrafts(user, cardId).catch(() => ({ drafts: [] }));
+  return drafts.length ? drafts.map((d) => ({ draft_id: d.id, version: d.messageId, thread_id: d.threadId, from: d.from, to: d.to, subject: d.subject, snippet: d.snippet, link: draftLink(cardId, d.id) })) : undefined;
 }
 
 // What a proposal is about, for a newer one to replace it: moving, archiving
@@ -319,10 +329,10 @@ export function mcpServer(ctx: Ctx) {
 
   const server = new McpServer(
     // Raise the version when the tools change: some clients fetch the list again then.
-    { name: "more-than-email", version: "2.0.0" },
+    { name: "more-than-email", version: "2.1.0" },
     {
       instructions:
-        "More Than Email: the user's Gmail as one board. Cards (an email thread, several linked, or a ticket with no email) sit in lists (statuses such as Not started, Active, Waiting, Done; a list can have sections). New mail not on the board yet waits in the Inbox, to be archived under labels or tracked on the board (triage). Labels are Gmail labels, nested with '/'. A card is one piece of work, with one next step. When one has grown into several (it waits on different people for different things, or parts could finish at different times), split_card the pieces off and hold them together with a label: group_cards makes it, under the client's label, and get_board with that label shows them together. link_cards is only for the same piece of work; relate_cards is for a card that bears on another but doesn't belong with it. For a daily summary, or what needs doing or chasing, start with get_today; when the user says they chased someone or heard back, use log_chase. Use get_board or get_triage to find card ids (a card's number, such as #42 or 42, works as its id too), get_card for a card's brief, tasks, notes and emails, read_email for an email's full text. Each card has a brief (where it's at, who it's waiting on, files): read it first, with the newest notes, and keep it current with update_brief when things change. Cards with new_reply or is_new need the user's attention. Keep the brief saying what's true now rather than piling up notes; mark a note superseded (update_note) when it no longer holds. After any work on a card (drafting or sending an email, changing a document, making a decision, finishing a task), update that card before you reply to the user: its brief (update_brief: where_its_at, waiting_on, files), and its tasks (tick what's done, add what's next). Add a note only for something worth keeping that the brief, tasks and emails don't show, such as a decision or a point to be careful about on a card with no Margo case: never for an email drafted or sent, or a check that found nothing. Some cards have a case in Margo (margo_cases), PAL's care records app. Margo holds the case: background, full position, decisions, risks, things to watch, incidents, dated events. The card holds the correspondence: emails, who it's waiting on and since when, when to chase, the user's own tasks, and a line or two on where the conversation is. Put each fact in one place only. When news on such a card changes the case, update the case with Margo's save_client_case and tell the user it's waiting there for approval; without Margo's tools, tell them what to add. When a card is about a client and has no margo_cases, look for its case with Margo's list_client_cases and link it with link_margo_case. Leave older notes on a card, such as the one its old decisions and watch points were moved into, until the user asks for them to be moved, and check each is in Margo before taking it off. get_card and get_board say brief_stale when the card has moved on since the brief. If add_task has no owner field or update_brief is missing, your copy of the tool list is out of date: ask the user to refresh it before changing anything. Changes show on the card. The brief, tasks and notes need no approval unless a tool says so. Moving, linking, archiving and relabelling may: then use propose_change with a reason. Once the user approves one, you can make that kind of change yourself for a day without asking again, except a bulk change (more than a few cards at once), which you propose in one propose_change call.",
+        "More Than Email: the user's Gmail as one board. Cards (an email thread, several linked, or a ticket with no email) sit in lists (statuses such as Not started, Active, Waiting, Done; a list can have sections). New mail not on the board yet waits in the Inbox, to be archived under labels or tracked on the board (triage). Labels are Gmail labels, nested with '/'. A card is one piece of work, with one next step. When one has grown into several (it waits on different people for different things, or parts could finish at different times), split_card the pieces off and hold them together with a label: group_cards makes it, under the client's label, and get_board with that label shows them together. link_cards is only for the same piece of work; relate_cards is for a card that bears on another but doesn't belong with it. For a daily summary, or what needs doing or chasing, start with get_today; when the user says they chased someone or heard back, use log_chase. Use get_board or get_triage to find card ids (a card's number, such as #42 or 42, works as its id too), get_card for a card's brief, tasks, notes and emails, read_email for an email's full text. To write an email for the user, use save_draft: it puts a draft on the card, from the card's send_from, for them to check and send. You can't send: give them the link and say which address it's from. Each card has a brief (where it's at, who it's waiting on, files): read it first, with the newest notes, and keep it current with update_brief when things change. Cards with new_reply or is_new need the user's attention. Keep the brief saying what's true now rather than piling up notes; mark a note superseded (update_note) when it no longer holds. After any work on a card (drafting or sending an email, changing a document, making a decision, finishing a task), update that card before you reply to the user: its brief (update_brief: where_its_at, waiting_on, files), and its tasks (tick what's done, add what's next). Add a note only for something worth keeping that the brief, tasks and emails don't show, such as a decision or a point to be careful about on a card with no Margo case: never for an email drafted or sent, or a check that found nothing. Some cards have a case in Margo (margo_cases), PAL's care records app. Margo holds the case: background, full position, decisions, risks, things to watch, incidents, dated events. The card holds the correspondence: emails, who it's waiting on and since when, when to chase, the user's own tasks, and a line or two on where the conversation is. Put each fact in one place only. When news on such a card changes the case, update the case with Margo's save_client_case and tell the user it's waiting there for approval; without Margo's tools, tell them what to add. When a card is about a client and has no margo_cases, look for its case with Margo's list_client_cases and link it with link_margo_case. Leave older notes on a card, such as the one its old decisions and watch points were moved into, until the user asks for them to be moved, and check each is in Margo before taking it off. get_card and get_board say brief_stale when the card has moved on since the brief. If add_task has no owner field or update_brief is missing, your copy of the tool list is out of date: ask the user to refresh it before changing anything. Changes show on the card. The brief, tasks and notes need no approval unless a tool says so. Moving, linking, archiving and relabelling may: then use propose_change with a reason. Once the user approves one, you can make that kind of change yourself for a day without asking again, except a bulk change (more than a few cards at once), which you propose in one propose_change call.",
     },
   );
 
@@ -474,7 +484,7 @@ export function mcpServer(ctx: Ctx) {
     {
       title: "Get a card",
       description:
-        "One card in full, brief first (where it's at, who it's waiting on, files), then its web links, its cases in Margo if it has any (margo_cases: Margo holds the case, this card the correspondence), its tasks in order, related cards, its newest notes (all_notes gives every one), emails (newest first, with their attachments' names), chat, proposals waiting for the user, and what agents last did on it. send_from is the address the user sends from for this card: draft and send its emails from that one, and say so if one went from another (sent_from_wrong_address).",
+        "One card in full, brief first (where it's at, who it's waiting on, files), then its web links, its cases in Margo if it has any (margo_cases: Margo holds the case, this card the correspondence), its tasks in order, related cards, its newest notes (all_notes gives every one), emails (newest first, with their attachments' names), chat, proposals waiting for the user, and what agents last did on it. send_from is the address the user sends from for this card: its emails go from that one (save_draft sets it), and say so if one went from another (sent_from_wrong_address). drafts are emails not sent yet.",
       inputSchema: { card_id: z.string(), all_notes: z.boolean().optional().describe("every note, not only the newest few") },
       annotations: { readOnlyHint: true },
     },
@@ -523,6 +533,7 @@ export function mcpServer(ctx: Ctx) {
             }),
         ),
         chat: e.messages.length ? e.messages.map((m) => ({ id: m.id, from: m.sender, at: m.sentAt, text: m.text })) : undefined,
+        drafts: await draftsOut(b.user, e.threadId),
         proposals: await pendingFor(b.user.id, e.threadId),
         agent_activity: await agentActivity(b.user.id, e.threadId),
       });
@@ -534,7 +545,7 @@ export function mcpServer(ctx: Ctx) {
     {
       title: "Read an email thread",
       description:
-        "The messages in one email thread (a threadId from get_card or search): sender, recipients, date and text, newest last. Quoted earlier messages are cut from each reply unless full is true, or the sender answered inside the quote (has_inline_replies: the whole message is given); last gives only the newest few. Reading doesn't mark anything seen or opened.",
+        "The messages in one email thread (a threadId from get_card or search): sender, recipients, date and text, newest last. Quoted earlier messages are cut from each reply unless full is true, or the sender answered inside the quote (has_inline_replies: the whole message is given); last gives only the newest few. Unsent drafts in it are given apart, as drafts. Reading doesn't mark anything seen or opened.",
       inputSchema: {
         thread_id: z.string(),
         last: z.number().int().min(1).max(100).optional().describe("only the newest this many messages"),
@@ -570,7 +581,58 @@ export function mcpServer(ctx: Ctx) {
       if (last) msgs = msgs.slice(-last);
       // Kept within reach: the oldest go first when it's too long.
       while (msgs.length > 1 && msgs.reduce((n, m) => n + m.text.length, 0) > 60_000) msgs = msgs.slice(1);
-      return ok({ subject: thread.subject, send_from: sender.send_from, messages: msgs, ...(msgs.length < total ? { earlier_not_shown: total - msgs.length } : {}) });
+      const ids = thread.drafts?.length ? new Map((await draftBox(user).list()).map((d) => [d.messageId, d.id])) : null;
+      const drafts = (thread.drafts ?? []).map((m) => ({ draft_id: ids?.get(m.id), version: m.id, from: m.from, to: m.to, text: textOf(m).slice(0, 20_000) }));
+      return ok({ subject: thread.subject, send_from: sender.send_from, messages: msgs, ...(drafts.length ? { drafts } : {}), ...(msgs.length < total ? { earlier_not_shown: total - msgs.length } : {}) });
+    }),
+  );
+
+  server.registerTool(
+    "save_draft",
+    {
+      title: "Write a draft email",
+      description:
+        "Save an email as a Gmail draft on a card, for the user to check and send themselves (nothing here sends). From is set to the card's send_from. For a reply give thread_id (one of the card's threads): recipient and subject follow from it unless given. Without it, it's a new email: give to and subject. To change a draft give draft_id and its version (from get_card or read_email): body replaces only the words above the quoted text, and attachments stay; it's refused if the draft changed since. Answers with the From address and a link to it on the card: give the user both.",
+      inputSchema: {
+        card_id: z.string(),
+        body: z.string().max(100_000).optional().describe("plain text; needed for a new draft"),
+        thread_id: z.string().optional().describe("the thread on the card to reply to"),
+        to: z.string().max(5_000).optional().describe('addresses, comma-separated: "Sarah Chen <sarah@acme.co>, tom@x.com"'),
+        cc: z.string().max(5_000).optional(),
+        subject: z.string().max(500).optional().describe("leave out for a reply: a different subject starts a new conversation"),
+        draft_id: z.string().optional().describe("change this draft rather than make one"),
+        version: z.string().optional().describe("the version of the draft you read"),
+      },
+      annotations: CHANGES,
+    },
+    as(ctx, async (a: { card_id: string; body?: string; thread_id?: string; to?: string; cc?: string; subject?: string; draft_id?: string; version?: string }) => {
+      const user = await requireUser();
+      const e = await cardFor(user.id, a.card_id);
+      if (typeof e === "string") return fail(e);
+      const res = await agentDraft(
+        user,
+        { cardId: e.threadId, draftId: a.draft_id, version: a.version, threadId: a.thread_id, to: a.to, cc: a.cc, subject: a.subject, body: a.body },
+        async (threadId, subject) => (await addThreadToCard(e.threadId, { threadId, subject, from: user.email, snippet: "", date: new Date().toISOString(), labelIds: [DRAFT_ONLY] })).error,
+      );
+      if ("error" in res) return fail(res.error);
+      await log(user.id, e.threadId, `${a.draft_id ? "changed the draft" : "drafted an email"}: ${res.subject}`);
+      const [right] = res.sendFrom;
+      return ok({
+        draft_id: res.id,
+        version: res.version,
+        from: res.from || null,
+        ...(res.sendFrom.length !== 1
+          ? { from_note: `This card has ${right ? "more than one address" : "no address set"} to send from, so the user has to pick one before it can go. Tell them.` }
+          : res.from !== right
+            ? { from_note: `The card's address, ${right}, isn't one Gmail can send from, so the user has to pick another. Tell them.` }
+            : {}),
+        to: res.to,
+        subject: res.subject,
+        link: draftLink(e.threadId, res.id),
+        sent: false,
+        ...(res.warning ? { warning: res.warning } : {}),
+        ...BRIEF_HINT,
+      });
     }),
   );
 

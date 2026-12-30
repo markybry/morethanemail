@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import * as actions from "@/app/actions";
+import * as drafts from "@/app/drafts";
 import { READ_NAMES, type ReadName } from "@/lib/readNames";
 
 // The read-only server functions, called with fetch so they run side by side
@@ -9,7 +10,7 @@ export async function POST(req: Request) {
   const body = (await req.json().catch(() => null)) as { fn?: unknown; args?: unknown } | null;
   const name = body?.fn as ReadName;
   if (!READ_NAMES.includes(name) || !Array.isArray(body?.args)) return NextResponse.json({ error: "Unknown read" }, { status: 400 });
-  const fn = actions[name] as (...args: unknown[]) => Promise<unknown>;
+  const fn = { ...actions, ...drafts }[name] as (...args: unknown[]) => Promise<unknown>;
   try {
     return NextResponse.json((await fn(...body.args)) ?? null);
   } catch (e) {

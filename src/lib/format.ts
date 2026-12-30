@@ -46,6 +46,9 @@ export function timeAgo(iso: string) {
 export const LOCAL_PREFIX = "local:";
 export const isLocalThread = (threadId: string) => threadId.startsWith(LOCAL_PREFIX);
 
+// Kept with a thread's labels when it holds only a draft, nothing sent (see lib/mail).
+export const DRAFT_ONLY = "DRAFT_ONLY";
+
 export const gmailLink = (threadId: string) => `https://mail.google.com/mail/u/0/#all/${threadId}`;
 
 // A day rather than a moment (waiting since, a due date): "today",

@@ -1,9 +1,10 @@
 import { senderAddress } from "./cards";
 
 // The address mail about a label goes out from (work mail from the work address).
-// Set per label in Settings; a label with none of its own takes its parent's. The
-// app doesn't send mail, so it says which address to use before the user replies in
-// Gmail, and points out a message that went from another one. No server code here.
+// Set per label in Settings; a label with none of its own takes its parent's. A
+// draft sent from a card is checked against it first (lib/drafts); for a reply in
+// Gmail, the card says which address to use, and points out a message that went
+// from another one. No server code here.
 
 export type SendFrom = Record<string, string>; // label id -> address
 
@@ -43,5 +44,9 @@ export function wrongSender(m: { from: string; sent?: boolean }, right: string[]
   if (right.includes(from)) return null;
   return m.sent || mine.includes(from) ? from : null;
 }
+
+// Whether the user has to say who a draft goes from before it's sent: the card has
+// no one address, or the draft is from another.
+export const mustChooseFrom = (right: string[], draftFrom: string) => right.length !== 1 || (!!draftFrom && draftFrom !== right[0]);
 
 export const myAddresses = (me: string, rules: SendFrom) => [me.toLowerCase(), ...Object.values(rules)];

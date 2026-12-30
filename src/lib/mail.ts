@@ -3,6 +3,7 @@ import type { User } from "@prisma/client";
 import type { gmail_v1 } from "googleapis";
 import { gmailFor } from "./google";
 import { db } from "./db";
+import { DRAFT_ONLY } from "./format";
 import { parseMessageParts, type Attachment } from "./mime";
 import { demoCreateLabel, demoDeleteLabel, demoLabels, demoModifyLabels, demoRenameLabel, demoThreadDetail, demoThreads } from "./demo-mail";
 
@@ -16,6 +17,7 @@ export type ThreadSummary = {
   messageCount: number;
   labelIds: string[];
   historyId?: string; // Gmail's version of the thread when fetched
+  sent?: boolean; // the latest message is the user's own, from any of their addresses
 };
 
 // Gmail limits quota units per user per minute (a thread lookup costs 10), and
@@ -84,9 +86,25 @@ export type MessageDetail = {
   sent?: boolean; // the user sent it, from any of their addresses
 };
 
-export type ThreadDetail = { threadId: string; subject: string; messages: MessageDetail[]; unread?: boolean }; // unread: a message is unread in Gmail
+export type ThreadDetail = { threadId: string; subject: string; messages: MessageDetail[]; drafts?: MessageDetail[]; unread?: boolean }; // drafts: not sent, so not among the messages; unread: a message is unread in Gmail
 
 export const INBOX = "INBOX";
+
+// The app's own mark, kept with a thread's labels: nothing in it has been sent
+// or received yet, only a draft. (Gmail's DRAFT label is on any thread with a draft.)
+export { DRAFT_ONLY } from "./format";
+
+// A draft isn't a message until it's sent: it never counts as a thread's latest
+// email, or a reply the user hasn't sent would clear "New reply".
+const isDraft = (m: gmail_v1.Schema$Message) => !!m.labelIds?.includes("DRAFT");
+function realMessages(all: gmail_v1.Schema$Message[]) {
+  const sent = all.filter((m) => !isDraft(m));
+  return sent.length ? { messages: sent, draftOnly: false } : { messages: all, draftOnly: all.length > 0 };
+}
+function threadLabelIds(all: gmail_v1.Schema$Message[]): string[] {
+  const { messages, draftOnly } = realMessages(all);
+  return [...new Set([...messages.flatMap((m) => m.labelIds ?? []), ...(draftOnly ? [DRAFT_ONLY] : [])])];
+}
 
 // Gmail's search name for a label: "Clients/JR Lease" is label:clients-jr-lease.
 const searchName = (name: string) => name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "");
@@ -448,7 +466,7 @@ export async function trashThread(user: User, threadId: string, trash: boolean):
   const res = trash
     ? await gmail.users.threads.trash({ userId: "me", id: threadId })
     : await gmail.users.threads.untrash({ userId: "me", id: threadId });
-  return [...new Set((res.data.messages ?? []).flatMap((m) => m.labelIds ?? []))];
+  return threadLabelIds(res.data.messages ?? []);
 }
 
 // Apply and remove labels on a whole thread. Returns the thread's labels afterwards.
@@ -459,7 +477,7 @@ export async function modifyThreadLabels(user: User, threadId: string, add: stri
     id: threadId,
     requestBody: { addLabelIds: add, removeLabelIds: remove },
   });
-  return [...new Set((res.data.messages ?? []).flatMap((m) => m.labelIds ?? []))];
+  return threadLabelIds(res.data.messages ?? []);
 }
 
 // A new Gmail label, which is also a new workspace. "Parent/Child" nests it.
@@ -546,7 +564,7 @@ export async function threadAttachments(user: User, threadId: string): Promise<{
     userId: "me",
     id: threadId,
     format: "full",
-    fields: `messages/payload(${part},parts(${part},parts(${part},parts(${part},parts(${part})))))`,
+    fields: `messages(labelIds,payload(${part},parts(${part},parts(${part},parts(${part},parts(${part}))))))`,
   });
   type Part = { filename?: string | null; mimeType?: string | null; body?: { size?: number | null; attachmentId?: string | null } | null; parts?: Part[] | null };
   const out: { name: string; type: string; size: number }[] = [];
@@ -555,7 +573,7 @@ export async function threadAttachments(user: User, threadId: string): Promise<{
     if (p.filename && p.body?.attachmentId) out.push({ name: p.filename, type: p.mimeType ?? "", size: p.body.size ?? 0 });
     p.parts?.forEach(walk);
   };
-  for (const m of res.data.messages ?? []) walk(m.payload as Part);
+  for (const m of res.data.messages ?? []) if (!isDraft(m)) walk(m.payload as Part);
   return out;
 }
 
@@ -571,7 +589,7 @@ export async function getThread(user: User, threadId: string): Promise<ThreadDet
 
   const gmail = gmailFor(user);
   const t = await gmail.users.threads.get({ userId: "me", id: threadId, format: "full" });
-  const messages = (t.data.messages ?? []).map((m) => ({
+  const all = (t.data.messages ?? []).map((m) => ({
     id: m.id!,
     from: header(m, "From"),
     to: header(m, "To"),
@@ -579,9 +597,12 @@ export async function getThread(user: User, threadId: string): Promise<ThreadDet
     subject: header(m, "Subject"),
     ...parseMessageParts(m.id!, m.payload),
     sent: !!m.labelIds?.includes("SENT"),
+    draft: isDraft(m),
   }));
+  const only = (draft: boolean) => all.filter((m) => m.draft === draft).map((m): MessageDetail => ({ id: m.id, from: m.from, to: m.to, date: m.date, subject: m.subject, html: m.html, text: m.text, attachments: m.attachments, sent: m.sent }));
+  const [messages, drafts] = [only(false), only(true)];
   const unread = (t.data.messages ?? []).some((m) => m.labelIds?.includes("UNREAD"));
-  return { threadId, subject: messages[0]?.subject || "(no subject)", messages, unread };
+  return { threadId, subject: all[0]?.subject || "(no subject)", messages, drafts, unread };
 }
 
 // Production hides the text of errors thrown from server actions, so mail
@@ -626,7 +647,8 @@ function errorDetail(e: unknown): string {
 }
 
 function summarize(thread: gmail_v1.Schema$Thread): ThreadSummary {
-  const messages = thread.messages ?? [];
+  const all = thread.messages ?? [];
+  const { messages, draftOnly } = realMessages(all);
   const first = messages[0];
   const last = messages[messages.length - 1];
   return {
@@ -637,7 +659,8 @@ function summarize(thread: gmail_v1.Schema$Thread): ThreadSummary {
     date: last ? messageDate(last) : new Date().toISOString(),
     unread: messages.some((m) => m.labelIds?.includes("UNREAD")),
     messageCount: messages.length,
-    labelIds: [...new Set(messages.flatMap((m) => m.labelIds ?? []))],
+    labelIds: threadLabelIds(all),
+    sent: !draftOnly && !!last?.labelIds?.includes("SENT"),
     historyId: thread.historyId ?? undefined,
   };
 }

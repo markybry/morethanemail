@@ -38,14 +38,14 @@ import { senderKey } from "@/lib/senders";
 import type { BoardEmail, CalendarEntryDTO, ChatDTO, ChatMessageDTO, CalendarEvent, CalendarMeetingDTO, EventDTO, FiledCard, LaneCustom, LaneDTO, LinkUndo, LaneTemplateDTO, LinkDTO, NoteDTO, TaskDTO, TemplateLane, ThreadSnapshot } from "@/lib/types";
 import { parseTemplateLanes } from "@/lib/laneTemplates";
 import { isEmptyCustom, withDescendants } from "@/lib/lanes";
-import { cleanLabelName, isLocalThread, LOCAL_PREFIX, senderName } from "@/lib/format";
+import { cleanLabelName, DRAFT_ONLY, isLocalThread, LOCAL_PREFIX, senderName } from "@/lib/format";
 import { senderAddress } from "@/lib/cards";
 import { saveBrief, type BriefPatch, type SavedBrief } from "@/lib/brief";
 import { margoCases, readCaseUrl } from "@/lib/margo";
 import { logChase, restoreChase, type ChaseLog, type ChaseState } from "@/lib/chaseSave";
 import { AGENT, isMine, normaliseOwner } from "@/lib/owners";
 import { createHash, randomUUID } from "crypto";
-import { boardEmailsFor, customisedBoards, emailInclude, ensureMainWorkflow, ensureTemplates, type CustomisedBoard, eventDTO, laneDTO, numberCards, cardIdByNumber, parseLaneCustom, snapshotData, toBoardEmail, upsertEmail } from "@/lib/board";
+import { boardEmailsFor, customisedBoards, emailInclude, ensureMainWorkflow, ensureTemplates, type CustomisedBoard, eventDTO, laneDTO, markSeen, numberCards, cardIdByNumber, parseLaneCustom, snapshotData, toBoardEmail, upsertEmail } from "@/lib/board";
 import { calendarErrorMessage, createEvent, getEvent, listEvents, listEventsBetween } from "@/lib/calendar";
 
 // ---------- ownership guards ----------
@@ -282,7 +282,7 @@ export async function refreshEmails(threadIds: string[]): Promise<{ emails: Boar
       for (const t of live) if (out[t.threadId]) t.labelIds = out[t.threadId];
     }
     // Answered by the user (their message is the latest): no longer a new reply.
-    const mine = live.filter((t) => senderAddress(t.from) === user.email.toLowerCase()).map((t) => t.threadId);
+    const mine = live.filter((t) => t.sent || (senderAddress(t.from) === user.email.toLowerCase() && !t.labelIds.includes(DRAFT_ONLY))).map((t) => t.threadId);
     if (mine.length) await markSeen(user.id, { threadIds: mine });
     // Confirmed unchanged up to now: move their version on, so the next check starts from here.
     if (current && unchanged.length)
@@ -425,7 +425,7 @@ export async function fetchThread(threadId: string): Promise<{ thread: ThreadDet
           from: last.from,
           date: new Date(last.date),
           openedAt: new Date(),
-          ...(senderAddress(last.from) === user.email.toLowerCase() ? { lastSeenAt: new Date(last.date) } : {}),
+          ...(last.sent || senderAddress(last.from) === user.email.toLowerCase() ? { lastSeenAt: new Date(last.date) } : {}),
         },
       });
     }
@@ -2688,18 +2688,6 @@ export async function triageWaiting(threadIds: string[]): Promise<{ emails: Boar
 export async function markOpened(threadId: string): Promise<void> {
   const user = await requireUser();
   await db.email.updateMany({ where: { userId: user.id, threadId }, data: { openedAt: new Date() } });
-}
-
-// Cards (with their emails) seen up to their latest message, and no longer New.
-// By card row id, or by thread id (a thread stands for its card).
-async function markSeen(userId: string, by: { ids?: string[]; threadIds?: string[] }) {
-  const rows = by.threadIds?.length
-    ? await db.email.findMany({ where: { userId, threadId: { in: by.threadIds } }, select: { id: true, parentId: true } })
-    : [];
-  const cards = [...new Set([...(by.ids ?? []), ...rows.map((r) => r.parentId ?? r.id)])];
-  if (!cards.length) return;
-  await db.$executeRaw`UPDATE "Email" SET "lastSeenAt" = "date" WHERE "userId" = ${userId} AND ("id" = ANY(${cards}) OR "parentId" = ANY(${cards}))`;
-  await db.placement.updateMany({ where: { emailId: { in: cards }, fresh: true }, data: { fresh: false } });
 }
 
 // "Got it": the card's new reply (or its New mark) has been dealt with, without

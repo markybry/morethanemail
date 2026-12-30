@@ -1,7 +1,7 @@
 import "server-only";
 import type { CardEvent, Email, Note, Task, TicketLink, User } from "@prisma/client";
 import { db } from "./db";
-import { isLocalThread } from "./format";
+import { DRAFT_ONLY, isLocalThread } from "./format";
 import { getLabelName, INBOX, labelChain, type ThreadSummary } from "./mail";
 import { BUILT_IN_TEMPLATES, parseTemplateLanes } from "./laneTemplates";
 import { readFiles } from "./briefOps";
@@ -101,7 +101,8 @@ export function toBoardEmail(stored: EmailWithMeta | undefined, live?: ThreadSum
   const threads = [
     first,
     // A ticket linked into the card has no email to list: its notes and tasks are on the card.
-    ...(stored?.threads ?? []).filter((t) => !isLocalThread(t.threadId)).map((t) => ({
+    // Nor has a new email still in Drafts: the card shows it as a draft until it's sent.
+    ...(stored?.threads ?? []).filter((t) => !isLocalThread(t.threadId) && !t.labelIds.includes(DRAFT_ONLY)).map((t) => ({
       threadId: t.threadId,
       subject: t.subject,
       from: t.from,
@@ -383,4 +384,16 @@ export async function loadWorkspace(
     },
     emails,
   };
+}
+
+// Cards (with their emails) seen up to their latest message, and no longer New.
+// By card row id, or by thread id (a thread stands for its card).
+export async function markSeen(userId: string, by: { ids?: string[]; threadIds?: string[] }) {
+  const rows = by.threadIds?.length
+    ? await db.email.findMany({ where: { userId, threadId: { in: by.threadIds } }, select: { id: true, parentId: true } })
+    : [];
+  const cards = [...new Set([...(by.ids ?? []), ...rows.map((r) => r.parentId ?? r.id)])];
+  if (!cards.length) return;
+  await db.$executeRaw`UPDATE "Email" SET "lastSeenAt" = "date" WHERE "userId" = ${userId} AND ("id" = ANY(${cards}) OR "parentId" = ANY(${cards}))`;
+  await db.placement.updateMany({ where: { emailId: { in: cards }, fresh: true }, data: { fresh: false } });
 }

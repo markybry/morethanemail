@@ -215,7 +215,7 @@ The biggest pieces of work so far. Steps 1 to 3 are a few days. Steps 4 and 5 ar
 | Labels for Gmail accounts: kept in step with Gmail, or app-only? | Kept in step, so Gmail's own apps still show them. |
 | How often to check for new mail? | Every 5 minutes, plus straight away when a page opens. |
 | How far back to sync on first connect? | 12 months (older mail is found through search, live). |
-| Can the app send mail? | Still no. Replies stay in your mail app. SMTP could come later. |
+| Can the app send mail? | Drafts only, and only when you press Send (30 December 2026). Agents can't. |
 
 ## Part 3: matters (probably not needed: labels first)
 
@@ -282,7 +282,7 @@ Margo now keeps clients' cases, so the app no longer holds a second copy. **Marg
 ## Later, only if needed
 
 - **Its own statuses for one label**, if a job ever truly needs different steps. Left out on purpose: every project uses the same workflow today.
-- **Reply from inside the app.** Today "Open in Gmail" does this job.
+- **Start a new email or reply inside the app.** Drafts made in Gmail or by an agent can be checked, edited and sent from their card (30 December 2026, `src/lib/drafts.ts`); starting one is still done in Gmail, and so are attachments.
 - **Work-in-progress limits** on statuses.
 - **A saved Gmail search as a lens**, as well as labels (for example everything from one sender).
 

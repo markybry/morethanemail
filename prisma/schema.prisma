@@ -42,6 +42,7 @@ model User {
   oauthGrants    OAuthGrant[]
   proposals      ChangeProposal[]
   relations      CardRelation[]
+  draftSends     DraftSend[]
 }
 
 // What Gmail last said about a thread (its subject, senders, dates and labels,
@@ -409,4 +410,18 @@ model CardRelation {
 
   @@unique([aId, bId])
   @@index([bId])
+}
+
+// A draft sent (or being sent) from a card: taken before Gmail is asked, so two
+// clicks, tabs or servers can't send it twice. Gmail keeps the email itself.
+model DraftSend {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  draftId   String
+  status    String   @default("sending") // sending | unsure (Gmail didn't answer) | sent
+  messageId String? // the sent email, in Gmail
+  startedAt DateTime @default(now())
+
+  @@unique([userId, draftId])
 }

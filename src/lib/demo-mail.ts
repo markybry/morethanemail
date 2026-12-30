@@ -20,6 +20,7 @@ type DemoThread = {
   hoursAgo: number;
   unread?: boolean;
   labels?: string[];
+  replies?: { id: string; from: string; to: string; subject: string; text: string; at: string }[]; // sent from a draft
 };
 
 const SEED_THREADS: DemoThread[] = [
@@ -75,16 +76,20 @@ export function demoThreads(labelId?: string, primaryOnly = false, query?: strin
     if (labelId && !has(labelId)) return false;
     if (primaryOnly && OTHER_TABS.some(has)) return false;
     return !q || `${d.from} ${d.subject} ${d.body}`.toLowerCase().includes(q);
-  }).map((d) => ({
-    threadId: d.id,
-    subject: d.subject,
-    from: d.from,
-    snippet: d.body.replace(/\s+/g, " ").slice(0, 140),
-    date: at(d.hoursAgo),
-    unread: !!d.unread,
-    messageCount: 1,
-    labelIds: d.labels ?? [],
-  }));
+  }).map((d) => {
+    const last = d.replies?.at(-1);
+    return {
+      threadId: d.id,
+      subject: d.subject,
+      from: last?.from ?? d.from,
+      snippet: (last?.text ?? d.body).replace(/\s+/g, " ").slice(0, 140),
+      date: last?.at ?? at(d.hoursAgo),
+      unread: !!d.unread,
+      messageCount: 1 + (d.replies?.length ?? 0),
+      labelIds: d.labels ?? [],
+      sent: !!last,
+    };
+  });
 }
 
 export const demoLabels = () => LABELS;
@@ -124,6 +129,20 @@ export function demoThreadDetail(threadId: string): ThreadDetail | null {
   return {
     threadId,
     subject: d.subject,
-    messages: [{ id: d.id, from: d.from, to: "you@example.com", date: at(d.hoursAgo), subject: d.subject, html: null, text: d.body, attachments: [] }],
+    messages: [
+      ...(d.body ? [{ id: d.id, from: d.from, to: "you@example.com", date: at(d.hoursAgo), subject: d.subject, html: null, text: d.body, attachments: [] }] : []),
+      ...(d.replies ?? []).map((r) => ({ id: r.id, from: r.from, to: r.to, date: r.at, subject: r.subject, html: null, text: r.text, attachments: [], sent: true })),
+    ],
   };
+}
+
+// A new email in Drafts, and one sent from there (see demo-drafts).
+export function demoAddThread(id: string, subject: string, from: string) {
+  if (!DEMO.some((d) => d.id === id)) DEMO.push({ id, from, subject, body: "", hoursAgo: 0, labels: ["DRAFT", "DRAFT_ONLY"] });
+}
+export function demoSend(threadId: string, m: { id: string; from: string; to: string; subject: string; text: string }) {
+  const d = DEMO.find((x) => x.id === threadId);
+  if (!d) return;
+  d.replies = [...(d.replies ?? []), { ...m, at: new Date().toISOString() }];
+  d.labels = [...(d.labels ?? []).filter((l) => !l.startsWith("DRAFT") && l !== "SENT"), "SENT"];
 }

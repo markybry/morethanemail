@@ -9,7 +9,7 @@ import { addChatToCard, addNote, createLabelForEmail, deleteNote, updateNote, re
 import { searchMail } from "@/lib/reads";
 import type { MailLabel } from "@/lib/mail";
 import type { BoardEmail, ChatDTO, ThreadSnapshot } from "@/lib/types";
-import { gmailLink, isLocalThread, senderName, shortDate, shortDay } from "@/lib/format";
+import { DRAFT_ONLY, gmailLink, isLocalThread, senderName, shortDate, shortDay } from "@/lib/format";
 import { cardLabelIds, senderAddress } from "@/lib/cards";
 import { myAddresses, wrongSender } from "@/lib/sendFrom";
 import { ThreadView } from "./ThreadView";
@@ -29,6 +29,7 @@ import { SplitCardDialog } from "./SplitCard";
 import { GroupCardsDialog } from "./GroupCards";
 import { RelatedCards } from "./RelatedCards";
 import { ChatImport } from "./ChatImport";
+import { AttachDraft, Drafts, useCardDrafts } from "./Drafts";
 import { fetchChats } from "@/lib/reads";
 import type { ProposalDTO } from "@/app/proposals";
 import { GmailIcon } from "./GmailIcon";
@@ -60,6 +61,7 @@ type Props = {
   onDecide?: Decide;
   onClose: () => void; // back to the board (its tab stays open)
   tabs?: React.ReactNode; // the open-cards strip, shown at the top on a phone
+  initialDraftId?: string; // a draft on it to open straight away (a link from an agent)
   nav?: CardNav; // stepping to the cards either side of it in its list
 };
 
@@ -79,7 +81,10 @@ const snapshot = (e: BoardEmail): ThreadSnapshot => ({
 export function EmailPanel(p: Props) {
   const { email, onChange, onClose } = p;
   const cardBoard = useContext(CardBoardContext);
-  const threads = email.threads.filter((t) => !isLocalThread(t.threadId));
+  // A card that began as a draft: nothing on it has been sent yet.
+  const threads = email.threads.filter((t) => !isLocalThread(t.threadId) && !t.labelIds.includes(DRAFT_ONLY));
+  const drafts = useCardDrafts(email.threadId, onChange);
+  const [sent, setSent] = useState(0); // the conversation is loaded again after one
   const emailCount = threads.length;
   const newest = threads[0];
   const { rightSender, me, sendFrom } = useMail();
@@ -218,6 +223,9 @@ export function EmailPanel(p: Props) {
           {/* What grows and is read: the conversation. */}
           <div className="contents @3xl:flex @3xl:min-w-0 @3xl:flex-col @3xl:gap-4">
             <Slot order={0}>{p.proposals && p.onDecide && <CardProposals proposals={p.proposals} onDecide={p.onDecide} />}</Slot>
+            <Slot order={1}>
+              <Drafts cardId={email.threadId} box={drafts} right={right} initialDraftId={p.initialDraftId} onSent={() => setSent((n) => n + 1)} />
+            </Slot>
             <Slot order={5}>
               {/* One conversation: the latest email open with its reply beside it, then
                   earlier and linked emails as a line each, then WhatsApp; ways to add
@@ -226,7 +234,7 @@ export function EmailPanel(p: Props) {
                 {newest ? (
                   <div>
                     <ThreadView
-                      key={newest.threadId}
+                      key={`${newest.threadId}:${sent}`}
                       threadId={newest.threadId}
                       onLoaded={() => p.onSeenThread(newest.threadId)}
                       rightSender={right}
@@ -244,6 +252,7 @@ export function EmailPanel(p: Props) {
                 <Linked email={email} rightSender={right} newestId={newest?.threadId} onSeenThread={p.onSeenThread} onRemoveThread={p.onRemoveThread} />
                 {email.messages.length > 0 && <Messages email={email} onChange={onChange} />}
                 <div className="mt-3 flex flex-wrap items-start gap-1.5 border-t border-dashed border-line pt-3">
+                  <AttachDraft cardId={email.threadId} onCard={onChange} onAttached={() => void drafts.reload()} />
                   <AddEmail onCard={new Set(threads.map((t) => t.threadId))} onAdd={p.onAddThread} />
                   <AddToCard email={email} choices={email.local ? [] : p.cardChoices} onAdd={p.onAddToCard} />
                   <PasteChat email={email} onChange={onChange} />
@@ -545,7 +554,7 @@ function Linked({
   onSeenThread: (threadId: string) => void;
   onRemoveThread: (threadId: string) => Promise<string | undefined>;
 }) {
-  const threads = email.threads.filter((t) => !isLocalThread(t.threadId));
+  const threads = email.threads.filter((t) => !isLocalThread(t.threadId) && !t.labelIds.includes(DRAFT_ONLY));
   const [open, setOpen] = useState<Set<string>>(new Set());
   const [error, setError] = useState("");
   const listed = threads.filter((t) => t.threadId !== newestId);

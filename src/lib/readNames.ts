@@ -27,6 +27,9 @@ export const READ_NAMES = [
   "fetchWaitingNames",
   "suggestLabels",
   "fetchRecentlyArchived",
+  "fetchDrafts",
+  "fetchLooseDrafts",
+  "openDraft",
 ] as const;
 
 export type ReadName = (typeof READ_NAMES)[number];

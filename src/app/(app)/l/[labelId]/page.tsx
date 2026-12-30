@@ -10,11 +10,11 @@ export default async function LabelPage({
   searchParams,
 }: {
   params: Promise<{ labelId: string }>;
-  searchParams: Promise<{ thread?: string }>;
+  searchParams: Promise<{ thread?: string; draft?: string }>;
 }) {
   const user = await requireUser();
   const labelId = decodeURIComponent((await params).labelId);
-  const { thread } = await searchParams;
+  const { thread, draft } = await searchParams;
 
   let view;
   try {
@@ -37,6 +37,7 @@ export default async function LabelPage({
       workspace={board.workspace}
       initialEmails={board.emails}
       initialThreadId={openThread}
+      initialDraftId={draft}
       templates={templates}
       ignoredSenders={user.ignoredSenders}
       knownSenders={user.knownSenders}

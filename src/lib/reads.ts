@@ -1,8 +1,10 @@
 import type * as Actions from "@/app/actions";
+import type * as Drafts from "@/app/drafts";
 import type { ReadName } from "./readNames";
 
 // The read-only server functions, the same to call as importing them from
 // "@/app/actions", but fetched from /api/read so they don't hold up saves.
+type Fns = typeof Actions & typeof Drafts;
 const read = <K extends ReadName>(fn: K) =>
   (async (...args: unknown[]) => {
     const res = await fetch("/api/read", {
@@ -12,7 +14,7 @@ const read = <K extends ReadName>(fn: K) =>
     });
     if (!res.ok) throw new Error(`Couldn't load ${fn} (${res.status})`);
     return res.json();
-  }) as unknown as (typeof Actions)[K];
+  }) as unknown as Fns[K];
 
 export const fetchLabelEmails = read("fetchLabelEmails");
 export const fetchInboxTriage = read("fetchInboxTriage");
@@ -37,3 +39,6 @@ export const fetchRecentlyOpened = read("fetchRecentlyOpened");
 export const fetchWaitingNames = read("fetchWaitingNames");
 export const suggestLabels = read("suggestLabels");
 export const fetchRecentlyArchived = read("fetchRecentlyArchived");
+export const fetchDrafts = read("fetchDrafts");
+export const fetchLooseDrafts = read("fetchLooseDrafts");
+export const openDraft = read("openDraft");

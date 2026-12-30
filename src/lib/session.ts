@@ -39,6 +39,9 @@ export async function clearSession() {
 const actingAs = new AsyncLocalStorage<string>();
 export const runAs = <T,>(userId: string, fn: () => Promise<T>) => actingAs.run(userId, fn);
 
+// Asked by an agent rather than the page: some things only the user does (sending an email).
+export const isAgentRequest = () => actingAs.getStore() !== undefined;
+
 export async function getSessionUserId(): Promise<string | null> {
   const acting = actingAs.getStore();
   if (acting) return acting;

@@ -128,6 +128,7 @@ export function LabelBoard({
   workspace,
   initialEmails,
   initialThreadId,
+  initialDraftId,
   templates: initialTemplates,
   ignoredSenders: initialIgnored,
   knownSenders: initialKnown,
@@ -136,6 +137,7 @@ export function LabelBoard({
   workspace: WorkspaceDTO;
   initialEmails: Record<string, BoardEmail>;
   initialThreadId?: string;
+  initialDraftId?: string; // a draft on that card to open
   templates: LaneTemplateDTO[];
   ignoredSenders: string[];
   knownSenders: string[];
@@ -2144,6 +2146,7 @@ export function LabelBoard({
           <EmailPanel
             key={selectedEmail.threadId}
             email={selectedEmail}
+            initialDraftId={selectedEmail.threadId === initialThreadId ? initialDraftId : undefined}
             workspaceLabelId={sourceLabelId}
             onLabelsChange={(byThread) => {
               const t = selectedEmail.threadId;

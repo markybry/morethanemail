@@ -34,6 +34,7 @@ describe("MCP: tool list", () => {
         "read_email",
         "relate_cards",
         "remove_label",
+        "save_draft",
         "search", "split_card",
         "unrelate_cards",
         "withdraw_proposal",
