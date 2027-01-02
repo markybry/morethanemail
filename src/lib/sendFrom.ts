@@ -45,8 +45,12 @@ export function wrongSender(m: { from: string; sent?: boolean }, right: string[]
   return m.sent || mine.includes(from) ? from : null;
 }
 
-// Whether the user has to say who a draft goes from before it's sent: the card has
-// no one address, or the draft is from another.
-export const mustChooseFrom = (right: string[], draftFrom: string) => right.length !== 1 || (!!draftFrom && draftFrom !== right[0]);
+// The address filled in for a draft: the card's, or the draft's own when nothing
+// says what the card's is. "" when the card has several.
+export const filledFrom = (right: string[], draftFrom: string) => (right.length > 1 ? "" : (right[0] ?? draftFrom));
+
+// Whether the user has to say who a draft goes from before it's sent: there's no
+// one address to fill in, or the draft is from another.
+export const mustChooseFrom = (right: string[], draftFrom: string) => !filledFrom(right, draftFrom) || (!!draftFrom && draftFrom !== filledFrom(right, draftFrom));
 
 export const myAddresses = (me: string, rules: SendFrom) => [me.toLowerCase(), ...Object.values(rules)];

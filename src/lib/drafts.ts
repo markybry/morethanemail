@@ -5,11 +5,11 @@ import { boardEmailsFor, markSeen, upsertEmail } from "./board";
 import { cardLabelIds, senderAddress } from "./cards";
 import { db } from "./db";
 import { draftBox, statusOf, type DraftBox, type RawDraft } from "./draftBox";
-import { addressesHeader, encodeWords, headerOf, newMessage, readAddresses, readBody, setHeaders, showAddress, versionOf, writeBody, type Address } from "./draftMime";
+import { addressesHeader, encodeWords, headerOf, newMessage, readAddresses, readBody, setHeaders, showAddress, signed, versionOf, writeBody, type Address } from "./draftMime";
 import type { DraftDetail, DraftInput, DraftProblem, DraftSent, DraftSummary, SendAs } from "./draftTypes";
 import { DRAFT_ONLY, isLocalThread } from "./format";
 import { listLabels, mailErrorMessage, summarizeThreads } from "./mail";
-import { mustChooseFrom, readSendFrom, sendFromFor } from "./sendFrom";
+import { filledFrom, mustChooseFrom, readSendFrom, sendFromFor } from "./sendFrom";
 import { isAgentRequest } from "./session";
 import type { BoardEmail } from "./types";
 
@@ -24,7 +24,7 @@ const CARD_GONE: DraftProblem = { error: "This draft isn't on this card any more
 
 const failed = (e: unknown): DraftProblem => ({ error: mailErrorMessage(e).replace("Couldn't load email from Gmail just now.", "Gmail didn't accept that.") });
 
-type OnCard = { card: BoardEmail; rowId: string; threadIds: string[]; sendFrom: string[] };
+type OnCard = { card: BoardEmail; rowId: string; threadIds: string[]; sendFrom: string[]; ruled: boolean }; // ruled: the user set the address for its label
 
 // A card, every thread on it (ones holding only a draft too), and its address.
 async function onCard(user: User, cardId: string): Promise<OnCard | null> {
@@ -38,7 +38,8 @@ async function onCard(user: User, cardId: string): Promise<OnCard | null> {
   }
   if (!row || row.parentId) return null;
   const [card] = await boardEmailsFor(user.id, live, live.length ? [] : [cardId]);
-  return { card, rowId: row.id, threadIds: [cardId, ...row.threads.map((t) => t.threadId)].filter((t) => !isLocalThread(t)), sendFrom: await cardAddress(user, cardLabelIds(card)) };
+  const set = await cardAddress(user, cardLabelIds(card));
+  return { card, rowId: row.id, threadIds: [cardId, ...row.threads.map((t) => t.threadId)].filter((t) => !isLocalThread(t)), sendFrom: set.length ? set : await usualAddress(user, card), ruled: set.length > 0 };
 }
 
 async function cardAddress(user: User, labelIds: string[]): Promise<string[]> {
@@ -46,6 +47,41 @@ async function cardAddress(user: User, labelIds: string[]): Promise<string[]> {
   if (!Object.keys(rules).length) return [];
   const names = new Map((await listLabels(user)).map((l) => [l.id, l.name]));
   return sendFromFor(labelIds, (id) => names.get(id), rules).map((a) => a.toLowerCase());
+}
+
+// With no address set for the card's labels: the one the user last sent from on the
+// card, else under its label, else under the label above that. None if never.
+async function usualAddress(user: User, card: BoardEmail): Promise<string[]> {
+  try {
+    const mine = (await draftBox(user).addresses()).map((a) => a.address);
+    if (mine.length < 2) return mine;
+    const isMine = (e: { from: string }) => mine.includes(senderAddress(e.from));
+    // An email that's only a draft hasn't been sent from anywhere.
+    const last = [card, ...card.threads].filter((t) => !t.labelIds.includes(DRAFT_ONLY) && isMine(t)).sort((a, b) => (b.date ?? "").localeCompare(a.date ?? ""))[0];
+    if (last) return [senderAddress(last.from)];
+    const labels = await listLabels(user);
+    const on = new Set(cardLabelIds(card));
+    const paths = labels.filter((l) => l.id.startsWith("Label_") && on.has(l.id)).map((l) => l.name.split("/")).sort((a, b) => b.length - a.length);
+    const tried = new Set<string>();
+    for (const path of paths)
+      for (let n = path.length; n > 0; n--) {
+        const name = path.slice(0, n).join("/");
+        if (tried.has(name)) continue;
+        tried.add(name);
+        const ids = labels.filter((l) => l.name === name || l.name.startsWith(`${name}/`)).map((l) => l.id);
+        const rows = await db.email.findMany({
+          where: { userId: user.id, labelIds: { hasSome: ids }, NOT: { labelIds: { has: DRAFT_ONLY } }, OR: mine.map((a) => ({ from: { contains: a, mode: "insensitive" as const } })) },
+          orderBy: { date: "desc" },
+          take: 10,
+          select: { from: true },
+        });
+        const hit = rows.find(isMine);
+        if (hit) return [senderAddress(hit.from)];
+      }
+  } catch (e) {
+    console.error("usualAddress failed", e); // only a guess: without it the draft's own address is used
+  }
+  return [];
 }
 
 const isNewThread = async (user: User, threadId: string) =>
@@ -170,7 +206,7 @@ async function current(user: User, box: DraftBox, cardId: string, draftId: strin
 const beingSent = (userId: string, draftId: string) => db.draftSend.findUnique({ where: { userId_draftId: { userId, draftId } } });
 
 // The draft with the user's changes in. Only what they changed is touched.
-async function composed(user: User, box: DraftBox, d: RawDraft, v: Pick<DraftInput, "to" | "cc" | "bcc" | "subject" | "own" | "from">, asText = false): Promise<{ raw: string; recipients: number; draftFrom: string } | DraftProblem> {
+async function composed(user: User, box: DraftBox, d: RawDraft, v: Pick<DraftInput, "to" | "cc" | "bcc" | "subject" | "own" | "from">): Promise<{ raw: string; recipients: number; draftFrom: string } | DraftProblem> {
   const was = await readRaw(d.raw);
   const set: Record<string, string> = {};
   let recipients = 0;
@@ -194,7 +230,7 @@ async function composed(user: User, box: DraftBox, d: RawDraft, v: Pick<DraftInp
   let raw = d.raw;
   if (v.own !== undefined) {
     if (readBody(raw).format === "locked") return { error: "This draft's text can only be edited in Gmail." };
-    raw = writeBody(raw, v.own, asText);
+    raw = writeBody(raw, v.own);
   }
   return { raw: Object.keys(set).length ? setHeaders(raw, set) : raw, recipients, draftFrom: was.from };
 }
@@ -281,7 +317,7 @@ export async function sendDraftFor(user: User, v: DraftInput): Promise<DraftSent
   let ready: Exclude<Awaited<ReturnType<typeof composedFrom>>, DraftProblem>;
   try {
     const c = await composedFrom(user, box, v);
-    const problem = "error" in c ? c : c.recipients === 0 ? { error: "Add someone to send it to." } : !v.from || (mustChooseFrom(c.on.sendFrom, c.draftFrom) && !v.fromChosen) || (!v.fromChosen && v.from.toLowerCase() !== c.on.sendFrom[0]) ? { error: "Choose the address it goes from first." } : null;
+    const problem = "error" in c ? c : c.recipients === 0 ? { error: "Add someone to send it to." } : !v.from || (mustChooseFrom(c.on.sendFrom, c.draftFrom) && !v.fromChosen) || (!v.fromChosen && v.from.toLowerCase() !== filledFrom(c.on.sendFrom, c.draftFrom)) ? { error: "Choose the address it goes from first." } : null;
     if (held.again && problem?.gone) {
       await db.draftSend.updateMany({ where: { id: held.id }, data: { status: "sent" } });
       return { gone: true, error: "It has gone from your drafts, so the first try most likely sent it. It wasn't sent again: check the conversation." };
@@ -363,6 +399,7 @@ export async function agentDraft(
     if (!on) return { error: `No card ${v.cardId}.` };
     const addresses = await box.addresses();
     const right = on.sendFrom.length === 1 ? addresses.find((a) => a.address === on.sendFrom[0]) : undefined;
+    const usual = addresses.find((a) => a.isDefault) ?? addresses[0]; // what Gmail uses when none is given
     let id = v.draftId;
     let warning: string | undefined;
     if (id) {
@@ -374,7 +411,11 @@ export async function agentDraft(
       if (!v.version || (v.version !== version && v.version !== d.messageId))
         return { error: "Nothing was saved: the draft has changed since you read it (the user may have edited it), or no version was given. Read it again with read_email, and keep what the user wrote." };
       const was = await readRaw(d.raw);
-      const c = await composed(user, box, d, { to: v.to ?? was.to, cc: v.cc ?? was.cc, bcc: was.bcc, subject: v.subject ?? was.subject, own: v.body, from: right?.address ?? "" }, true);
+      // An address only worked out from past mail doesn't replace one the user may have picked.
+      const from = on.ruled ? (right?.address ?? "") : "";
+      const rich = readBody(d.raw).format === "html";
+      const words = v.body === undefined ? undefined : signed(v.body, addresses.find((a) => a.address === (from || was.from))?.signature);
+      const c = await composed(user, box, d, { to: v.to ?? was.to, cc: v.cc ?? was.cc, bcc: was.bcc, subject: v.subject ?? was.subject, own: rich ? words?.html : words?.text, from });
       if ("error" in c) return { error: c.error };
       const { threadId } = await box.update(id, c.raw, d.threadId);
       await keepOnCard(user, on, d.threadId, threadId, v.subject ?? was.subject);
@@ -390,7 +431,7 @@ export async function agentDraft(
       const bad = to.bad ?? cc.bad;
       if (bad) return { error: `“${bad.slice(0, 80)}” isn't an email address.` };
       const raw = newMessage({
-        text: v.body,
+        ...signed(v.body, (right ?? usual)?.signature),
         headers: {
           ...(right ? { From: addressesHeader([{ name: right.name, address: right.address }]) } : {}),
           To: addressesHeader(to.list),

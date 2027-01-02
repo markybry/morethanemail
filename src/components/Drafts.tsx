@@ -6,7 +6,7 @@ import { attachDraft, deleteDraft, saveDraft, sendDraft } from "@/app/drafts";
 import { fetchDrafts, fetchLooseDrafts, openDraft, refreshEmails } from "@/lib/reads";
 import type { DraftDetail, DraftInput, DraftProblem, DraftSummary } from "@/lib/draftTypes";
 import { gmailLink, shortDate } from "@/lib/format";
-import { mustChooseFrom } from "@/lib/sendFrom";
+import { filledFrom, mustChooseFrom } from "@/lib/sendFrom";
 import type { BoardEmail } from "@/lib/types";
 import { GmailIcon } from "./GmailIcon";
 import { AddButton, ConfirmButton, Section } from "./ui";
@@ -176,8 +176,8 @@ function DraftEditor({
     setFields({ to: d.to, cc: d.cc, bcc: d.bcc, subject: d.subject });
     setText(d.own);
     const can = (a: string) => d.addresses.some((x) => x.address === a);
-    const [right] = d.sendFrom;
-    setFrom(d.sendFrom.length === 1 && can(right) ? right : "");
+    const fill = filledFrom(d.sendFrom, d.from);
+    setFrom(can(fill) ? fill : "");
     setChosen(false);
   }, []);
 
@@ -319,12 +319,15 @@ function DraftEditor({
   };
 
   const right = draft?.sendFrom ?? [];
-  const unusable = right.filter((a) => !draft?.addresses.some((x) => x.address === a));
+  const unusable = (right.length || !draft?.from ? right : [draft.from]).filter((a) => !draft?.addresses.some((x) => x.address === a));
   const mustChoose = !!draft && (mustChooseFrom(right, draft.from) || unusable.length > 0);
   const now = draft?.from ? ` The draft is from ${draft.from}.` : "";
   const pick = (a: string) => {
     setFrom(a);
     setChosen(!!a);
+    // The signature goes with the address, as it does in Gmail.
+    const sign = frame.current?.contentDocument?.querySelector(".gmail_signature");
+    if (a && a !== from && sign) sign.innerHTML = draft?.addresses.find((x) => x.address === a)?.signature ?? "";
   };
   const stopped = !!problem?.changed || !!problem?.gone;
   const canSend = !!draft && !busy && !stopped && !!from && (!mustChoose || chosen) && !!(fields.to + fields.cc + fields.bcc).trim();
@@ -449,9 +452,9 @@ function DraftEditor({
                 <div className="mb-2 text-sm text-ink">
                   <p className="font-semibold break-words text-bad-ink">
                     {unusable.length
-                      ? `⚠ This card sends from ${unusable.join(" or ")}, but Gmail isn't set up to send from it. Choose another.`
+                      ? `⚠ This would go from ${unusable.join(" or ")}, but Gmail isn't set up to send from it. Choose another.`
                       : right.length === 1
-                        ? `⚠ This card sends from ${right[0]}, but the draft is from ${draft.from}. Which should it be?`
+                        ? `⚠ This card's mail goes from ${right[0]}, but the draft is from ${draft.from}. Which should it be?`
                         : right.length
                           ? `⚠ This card's labels send from different addresses.${now} Choose one.`
                           : `This card has no set address.${now} Choose who it's from.`}

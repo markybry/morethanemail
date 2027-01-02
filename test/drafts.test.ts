@@ -49,10 +49,28 @@ describe("the From check", () => {
     expect(await sendDraftFor(user, input(d, { from: "me@home.example", fromChosen: true }))).toEqual({ sent: true, from: "me@home.example", threadId: "t1", note: undefined });
     expect(headerOf(fake.state.sent[0].raw, "From")).toBe("Mark <me@home.example>");
   });
-  it("makes the user pick when the card has no address, or two", async () => {
+  it("uses the draft's own address when nothing says what the card's is", async () => {
     const { d } = await setup(null, "mark@work.example");
     expect(d.sendFrom).toEqual([]);
-    expect(await sendDraftFor(user, input(d))).toMatchObject({ error: expect.stringContaining("Choose") });
+    expect(await sendDraftFor(user, input(d, { from: "me@home.example" }))).toMatchObject({ error: expect.stringContaining("Choose") });
+    expect(await sendDraftFor(user, input(d))).toMatchObject({ sent: true, from: "mark@work.example" });
+  });
+  it("with no address set, goes by what was last sent on the card, then under its label", async () => {
+    const { d } = await setup(null, "me@home.example");
+    const add = (threadId: string, from: string, labelIds: string[], parentId?: string) => db.email.create({ data: { userId: user.id, threadId, subject: "S", from, snippet: "", date: new Date(), labelIds, parentId, lastSeenAt: new Date(0) } });
+    await add("t7", "Mark <me@home.example>", ["Label_2"]); // another label
+    await add("t8", "me@home.example", ["Label_1", "DRAFT_ONLY"]);
+    expect((await open(d.id)).sendFrom).toEqual([]);
+    await add("t9", "Mark <mark@work.example>", ["Label_1"]);
+    const now = await open(d.id);
+    expect(now.sendFrom).toEqual(["mark@work.example"]);
+    expect(await sendDraftFor(user, input(now))).toMatchObject({ error: expect.stringContaining("Choose") }); // the draft says another
+    const top = await db.email.findFirstOrThrow({ where: { userId: user.id, threadId: "t1" } });
+    await add("t10", "me@home.example", ["Label_1"], top.id);
+    expect((await open(d.id)).sendFrom).toEqual(["me@home.example"]);
+  });
+  it("makes the user pick when the card has two addresses", async () => {
+    const { d } = await setup(null, "mark@work.example");
     await db.email.updateMany({ where: { userId: user.id }, data: { labelIds: ["Label_1", "Label_2"], historyId: "1" } });
     user = await db.user.update({ where: { id: user.id }, data: { sendFrom: { Label_1: "mark@work.example", Label_2: "me@home.example" } } });
     expect((await open(d.id)).sendFrom).toHaveLength(2);
@@ -252,11 +270,35 @@ describe("agents", () => {
     await expect(call("save_draft", { card_id: "t1", draft_id: id, version: theirs.version, body: "Again" })).rejects.toThrow(/has changed/);
     await close();
   });
-  it("put a new email on the card, and say when the user has to pick the address", async () => {
+  it("sign a draft with its address's Gmail signature, once", async () => {
+    await setup("mark@work.example");
+    const { call, close } = await connect(user.id);
+    const made = await call<Saved>("save_draft", { card_id: "t1", to: "x@y.co", subject: "Hi", body: "Hello" });
+    const count = (s: string) => s.split("Private & confidential").length - 1;
+    const both = () => {
+      const raw = fake.state.raw(made.draft_id)!;
+      const parts = [...raw.matchAll(/base64\r\n\r\n([A-Za-z0-9+/=\r\n]+)/g)].map((m) => Buffer.from(m[1], "base64").toString("utf8"));
+      return { text: parts[0], html: parts[1].replace(/&amp;/g, "&") };
+    };
+    expect(both().html).toContain('class="gmail_signature"');
+    expect([count(both().text), count(both().html)]).toEqual([1, 1]);
+    // Changed by an agent that sends back the words it read, signature and all.
+    const again = await call<Saved>("save_draft", { card_id: "t1", draft_id: made.draft_id, version: made.version, body: both().text.replace("Hello", "Hello again") });
+    expect(both().text).toContain("Hello again");
+    expect([count(both().text), count(both().html)]).toEqual([1, 1]);
+    // And saved by the user.
+    const d = await open(made.draft_id);
+    expect(d.own).toContain("gmail_signature");
+    expect(await saveDraftFor(user, input(d, { own: d.own.replace("Hello again", "Hi") }))).toHaveProperty("draft");
+    expect([count(both().text), count(both().html)]).toEqual([1, 1]);
+    expect(again.from).toBe("mark@work.example");
+    await close();
+  });
+  it("put a new email on the card, and say when the address needs checking", async () => {
     await setup(null);
     const { call, close } = await connect(user.id);
     const made = await call<Saved>("save_draft", { card_id: "t1", to: "x@y.co", subject: "Hi", body: "Hello" });
-    expect(made.from_note).toMatch(/pick/);
+    expect(made.from_note).toMatch(/check/);
     const card = await call<{ drafts: { draft_id: string }[] }>("get_card", { card_id: "t1" });
     expect(card.drafts.map((x) => x.draft_id)).toContain(made.draft_id);
     await expect(call("save_draft", { card_id: "t1", to: "nope", subject: "Hi", body: "Hello" })).rejects.toThrow(/isn't an email address/);

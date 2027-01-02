@@ -122,7 +122,7 @@ export function draftBox(user: User): DraftBox {
       // Only ones Gmail will really send from: it swaps in the default for an unverified one.
       const list = (res.data.sendAs ?? [])
         .filter((a) => a.sendAsEmail && (a.isPrimary || a.verificationStatus === "accepted"))
-        .map((a) => ({ address: a.sendAsEmail!.toLowerCase(), name: a.displayName || user.name || "", isDefault: !!a.isDefault }));
+        .map((a) => ({ address: a.sendAsEmail!.toLowerCase(), name: a.displayName || user.name || "", isDefault: !!a.isDefault, signature: a.signature || undefined }));
       if (addressCache.size > 500) addressCache.clear();
       addressCache.set(user.id, { list, at: Date.now() });
       return list;

@@ -31,7 +31,7 @@ export function fakeGmail() {
     onSend: undefined as undefined | ((go: () => void) => void | Promise<void>), // go: it reaches Gmail; then throw to lose the answer
     sendAs: [
       { sendAsEmail: "me@home.example", isPrimary: true, displayName: "Mark" },
-      { sendAsEmail: "mark@work.example", isDefault: true, verificationStatus: "accepted", displayName: "Mark at Work" },
+      { sendAsEmail: "mark@work.example", isDefault: true, verificationStatus: "accepted", displayName: "Mark at Work", signature: "<div><b>Mark Bryant</b><br>Work Ltd (UK)</div><div>_________</div><div>Private &amp; confidential</div>" },
       { sendAsEmail: "old@pending.example", verificationStatus: "pending" },
     ] as Record<string, unknown>[],
     received(threadId: string, from: string, subject = "Lease") {

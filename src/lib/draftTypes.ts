@@ -1,6 +1,6 @@
 // What the drafts on a card look like to the page. No server code here.
 
-export type SendAs = { address: string; name: string; isDefault: boolean };
+export type SendAs = { address: string; name: string; isDefault: boolean; signature?: string }; // signature: the HTML set for it in Gmail
 
 // One in the card's list.
 export type DraftSummary = { id: string; threadId: string; messageId: string; from: string; to: string; subject: string; snippet: string; date: string; isNew: boolean }; // isNew: not a reply to anything
@@ -20,7 +20,7 @@ export type DraftDetail = {
   own: string;
   quoted: string;
   files: { name: string; size: number }[];
-  sendFrom: string[]; // the card's own address: none or several means the user picks
+  sendFrom: string[]; // where the card's mail goes from, by its labels or else by what was sent before: none means the draft's own address, several means the user picks
   addresses: SendAs[]; // what Gmail lets them send from
 };
 

@@ -592,7 +592,7 @@ export function mcpServer(ctx: Ctx) {
     {
       title: "Write a draft email",
       description:
-        "Save an email as a Gmail draft on a card, for the user to check and send themselves (nothing here sends). From is set to the card's send_from. For a reply give thread_id (one of the card's threads): recipient and subject follow from it unless given. Without it, it's a new email: give to and subject. To change a draft give draft_id and its version (from get_card or read_email): body replaces only the words above the quoted text, and attachments stay; it's refused if the draft changed since. Answers with the From address and a link to it on the card: give the user both.",
+        "Save an email as a Gmail draft on a card, for the user to check and send themselves (nothing here sends). From is set to the card's send_from, or else the address the user last sent from on the card or its label. That address's Gmail signature is added under the body, so don't write one. For a reply give thread_id (one of the card's threads): recipient and subject follow from it unless given. Without it, it's a new email: give to and subject. To change a draft give draft_id and its version (from get_card or read_email): body replaces only the words above the quoted text, and attachments stay; it's refused if the draft changed since. Answers with the From address and a link to it on the card: give the user both.",
       inputSchema: {
         card_id: z.string(),
         body: z.string().max(100_000).optional().describe("plain text; needed for a new draft"),
@@ -621,10 +621,12 @@ export function mcpServer(ctx: Ctx) {
         draft_id: res.id,
         version: res.version,
         from: res.from || null,
-        ...(res.sendFrom.length !== 1
-          ? { from_note: `This card has ${right ? "more than one address" : "no address set"} to send from, so the user has to pick one before it can go. Tell them.` }
-          : res.from !== right
-            ? { from_note: `The card's address, ${right}, isn't one Gmail can send from, so the user has to pick another. Tell them.` }
+        ...(res.sendFrom.length > 1
+          ? { from_note: "This card has more than one address to send from, so the user has to pick one before it can go. Tell them." }
+          : !right
+            ? { from_note: "Nothing says which address this card sends from, so the draft keeps Gmail's choice. Ask the user to check it." }
+            : res.from !== right
+            ? { from_note: `The card's mail goes from ${right}, but this draft doesn't, so the user has to pick one before it can go. Tell them.` }
             : {}),
         to: res.to,
         subject: res.subject,

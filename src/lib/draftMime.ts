@@ -163,6 +163,20 @@ export const htmlToText = (html: string): string =>
 export const textToHtml = (text: string) =>
   `<div dir="ltr">${text.replace(/\r\n/g, "\n").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\n/g, "<br>")}</div>`;
 
+// An agent's words with the address's Gmail signature under them, marked as Gmail
+// marks its own: Gmail only adds one to emails written there. The block is there
+// even when empty, so picking another address can put that one's in.
+export function signed(body: string, signature = ""): { text: string; html: string } {
+  const sign = htmlToText(signature);
+  // Words read back from a draft come with the signature already on.
+  const words = sign.split(/\s+/).filter(Boolean).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  const text = (words.length ? body.replace(/\r\n/g, "\n").replace(new RegExp(`(?:^|\\s+)(?:--\\s+)?${words.join("\\s+")}\\s*$`), "") : body).trimEnd();
+  return {
+    text: sign ? `${text}\n\n${sign}` : text,
+    html: `${textToHtml(text)}${sign || signature ? "<br>" : ""}<div class="gmail_signature" data-smartmail="gmail_signature">${signature}</div>`,
+  };
+}
+
 const base64Lines = (bytes: Buffer) => bytes.toString("base64").replace(/.{76}(?=.)/g, "$&\r\n");
 
 function putText(raw: string, leaf: Leaf, text: string): string {
@@ -172,16 +186,17 @@ function putText(raw: string, leaf: Leaf, text: string): string {
   return `${raw.slice(0, leaf.start)}${head}\r\n\r\n${base64Lines(Buffer.from(text.replace(/\r?\n/g, "\r\n"), "utf8"))}${raw.slice(leaf.end)}`;
 }
 
-// The user's own words replaced. `asText`: they were written as plain text
-// (an agent's), whatever the draft is in.
-export function writeBody(raw: string, own: string, asText = false): string {
+// The user's own words replaced, in the draft's own format.
+export function writeBody(raw: string, own: string): string {
   const s = splitsOf(raw);
   if (s.locked) throw new Error("This draft's text can only be edited in Gmail.");
   const edits: { leaf: Leaf; text: string }[] = [];
-  if (s.html && s.rich) edits.push({ leaf: s.html, text: s.rich.before + (asText ? textToHtml(own) : own) + s.rich.quoted });
+  if (s.html && s.rich) edits.push({ leaf: s.html, text: s.rich.before + own + s.rich.quoted });
   if (s.text && s.plain) {
-    const words = s.html && !asText ? htmlToText(own) : own;
-    edits.push({ leaf: s.text, text: s.plain.quoted ? `${words.trimEnd()}\n\n${s.plain.quoted}` : words });
+    const words = s.html ? htmlToText(own) : own;
+    // With nothing quoted in the HTML, what looks quoted here is a signature's ruled line.
+    const quoted = s.rich && !htmlToText(s.rich.quoted) ? "" : s.plain.quoted;
+    edits.push({ leaf: s.text, text: quoted ? `${words.trimEnd()}\n\n${quoted}` : words });
   }
   // The later one first, so the earlier one's place doesn't shift.
   return edits.sort((a, b) => b.leaf.start - a.leaf.start).reduce((r, e) => putText(r, e.leaf, e.text), raw);
@@ -244,11 +259,11 @@ export function setHeaders(raw: string, set: Record<string, string>): string {
 }
 export const headerOf = (raw: string, name: string) => valueOf(headersOf(raw.slice(0, splitHead(raw, 0, raw.length).headEnd)), name.toLowerCase());
 
-export function newMessage(m: { headers: Record<string, string>; text: string }): string {
+export function newMessage(m: { headers: Record<string, string>; text: string; html?: string }): string {
   const boundary = `mte_${createHash("sha256").update(`${Date.now()}${Math.random()}`).digest("hex").slice(0, 24)}`;
   const part = (type: string, body: string) =>
     `--${boundary}\r\nContent-Type: ${type}; charset="UTF-8"\r\nContent-Transfer-Encoding: base64\r\n\r\n${base64Lines(Buffer.from(body.replace(/\r?\n/g, "\r\n"), "utf8"))}\r\n`;
-  const raw = `MIME-Version: 1.0\r\nContent-Type: multipart/alternative; boundary="${boundary}"\r\n\r\n${part("text/plain", m.text)}${part("text/html", textToHtml(m.text))}--${boundary}--\r\n`;
+  const raw = `MIME-Version: 1.0\r\nContent-Type: multipart/alternative; boundary="${boundary}"\r\n\r\n${part("text/plain", m.text)}${part("text/html", m.html ?? textToHtml(m.text))}--${boundary}--\r\n`;
   return setHeaders(raw, m.headers);
 }
 
